@@ -1,0 +1,23 @@
+# Compiled binaries & build artifacts
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+dist/
+
+# Keep embedded Windows icon & manifest resource tracked for zero-tool `go build`
+!resource_windows_amd64.syso
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp

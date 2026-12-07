@@ -1,0 +1,711 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"syscall"
+	"unsafe"
+)
+
+const (
+	wmDestroy        = 0x0002
+	wmNull           = 0x0000
+	wmTimer          = 0x0113
+	wmPowerBroadcast = 0x0218
+	wmApp            = 0x8000
+	wmTrayCallback   = wmApp + 1
+
+	wmLButtonUp = 0x0202
+	wmRButtonUp = 0x0205
+
+	nimAdd    = 0x00000000
+	nimModify = 0x00000001
+	nimDelete = 0x00000002
+
+	nifMessage = 0x00000001
+	nifIcon    = 0x00000002
+	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifInfo    = 0x00000001
+	niifError   = 0x00000003
+	niifNoSound = 0x00000010
+
+	mfString    = 0x00000000
+	mfGrayed    = 0x00000001
+	mfDisabled  = 0x00000002
+	mfChecked   = 0x00000008
+	mfSeparator = 0x00000800
+
+	miimState   = 0x00000001
+	miimID      = 0x00000002
+	miimSubMenu = 0x00000004
+	miimString  = 0x00000040
+	miimBitmap  = 0x00000080
+	mfsGrayed   = 0x00000003
+	mfsDisabled = 0x00000003
+
+	mimStyle      = 0x00000010
+	mnsCheckOrBmp = 0x04000000
+
+	tpmRightButton = 0x0002
+	tpmNoNotify    = 0x0080
+	tpmReturnCmd   = 0x0100
+	tpmBottomAlign = 0x0020
+
+	swpNoSize     = 0x0001
+	swpNoZOrder   = 0x0004
+	swpNoActivate = 0x0010
+
+	menuIDStatus          = 1001
+	menuIDConservation    = 1002
+	menuIDNormal          = 1003
+	menuIDRapid           = 1004
+	menuIDRefresh         = 1005
+	menuIDAutoStart       = 1006
+	menuIDExit            = 1007
+	menuIDPerfQuiet       = 1011
+	menuIDPerfBalanced    = 1012
+	menuIDPerfPerformance = 1013
+
+	timerRefreshID = 1
+	refreshMs      = 15000
+
+	errorAlreadyExists = 183
+	mbOK               = 0x00000000
+	mbIconInformation  = 0x00000040
+	mbIconError        = 0x00000010
+)
+
+var (
+	modUser32                 = syscall.NewLazyDLL("user32.dll")
+	modShell32                = syscall.NewLazyDLL("shell32.dll")
+	procGetModuleHandleW      = modKernel32.NewProc("GetModuleHandleW")
+	procCreateMutexW          = modKernel32.NewProc("CreateMutexW")
+	procRegisterClassExW      = modUser32.NewProc("RegisterClassExW")
+	procCreateWindowExW       = modUser32.NewProc("CreateWindowExW")
+	procDestroyWindow         = modUser32.NewProc("DestroyWindow")
+	procDefWindowProcW        = modUser32.NewProc("DefWindowProcW")
+	procGetMessageW           = modUser32.NewProc("GetMessageW")
+	procTranslateMessage      = modUser32.NewProc("TranslateMessage")
+	procDispatchMessageW      = modUser32.NewProc("DispatchMessageW")
+	procPostQuitMessage       = modUser32.NewProc("PostQuitMessage")
+	procPostMessageW          = modUser32.NewProc("PostMessageW")
+	procRegisterWindowMessage = modUser32.NewProc("RegisterWindowMessageW")
+	procSetTimer              = modUser32.NewProc("SetTimer")
+	procKillTimer             = modUser32.NewProc("KillTimer")
+	procCreatePopupMenu       = modUser32.NewProc("CreatePopupMenu")
+	procAppendMenuW           = modUser32.NewProc("AppendMenuW")
+	procInsertMenuItemW       = modUser32.NewProc("InsertMenuItemW")
+	procSetMenuInfo           = modUser32.NewProc("SetMenuInfo")
+	procDestroyMenu           = modUser32.NewProc("DestroyMenu")
+	procTrackPopupMenuEx      = modUser32.NewProc("TrackPopupMenuEx")
+	procGetCursorPos          = modUser32.NewProc("GetCursorPos")
+	procSetWindowPos          = modUser32.NewProc("SetWindowPos")
+	procSetForegroundWindow   = modUser32.NewProc("SetForegroundWindow")
+	procMessageBoxW           = modUser32.NewProc("MessageBoxW")
+	procShellNotifyIconW      = modShell32.NewProc("Shell_NotifyIconW")
+)
+
+type point struct {
+	X, Y int32
+}
+
+type msg struct {
+	HWnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      point
+}
+
+type wndClassEx struct {
+	CbSize        uint32
+	Style         uint32
+	LpfnWndProc   uintptr
+	CbClsExtra    int32
+	CbWndExtra    int32
+	HInstance     uintptr
+	HIcon         uintptr
+	HCursor       uintptr
+	HbrBackground uintptr
+	LpszMenuName  *uint16
+	LpszClassName *uint16
+	HIconSm       uintptr
+}
+
+type notifyIconData struct {
+	CbSize           uint32
+	HWnd             uintptr
+	UID              uint32
+	UFlags           uint32
+	UCallbackMessage uint32
+	HIcon            uintptr
+	SzTip            [128]uint16
+	DwState          uint32
+	DwStateMask      uint32
+	SzInfo           [256]uint16
+	UVersion         uint32
+	SzInfoTitle      [64]uint16
+	DwInfoFlags      uint32
+	GuidItem         [16]byte
+	HBalloonIcon     uintptr
+}
+
+type menuItemInfo struct {
+	CbSize        uint32
+	FMask         uint32
+	FType         uint32
+	FState        uint32
+	WID           uint32
+	HSubMenu      uintptr
+	HbmpChecked   uintptr
+	HbmpUnchecked uintptr
+	DwItemData    uintptr
+	DwTypeData    *uint16
+	Cch           uint32
+	HbmpItem      uintptr
+}
+
+type menuInfo struct {
+	CbSize          uint32
+	FMask           uint32
+	DwStyle         uint32
+	CyMax           uint32
+	HbrBack         uintptr
+	DwContextHelpID uint32
+	DwMenuData      uintptr
+}
+
+type trayApp struct {
+	hwnd             uintptr
+	taskbarCreatedID uint32
+	appIcon          uintptr
+	state            BatteryModeInfo
+	perf             PerfModeInfo
+	power            SystemPowerInfo
+	lastErr          error
+	perfErr          error
+	menuOpen         bool
+}
+
+var globalTray *trayApp
+
+func acquireSingleInstance() (syscall.Handle, bool) {
+	name, _ := syscall.UTF16PtrFromString(`Local\ThinkBookTools_SingleInstance`)
+	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
+	if h == 0 {
+		return 0, true
+	}
+	if errno, ok := err.(syscall.Errno); ok && errno == errorAlreadyExists {
+		syscall.CloseHandle(syscall.Handle(h))
+		return 0, false
+	}
+	return syscall.Handle(h), true
+}
+
+func showMessageBox(title, text string, flags uint32) {
+	t, _ := syscall.UTF16PtrFromString(title)
+	m, _ := syscall.UTF16PtrFromString(text)
+	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), uintptr(flags))
+}
+
+func copyUTF16(dst []uint16, s string) {
+	for i := range dst {
+		dst[i] = 0
+	}
+	src, err := syscall.UTF16FromString(s)
+	if err != nil {
+		return
+	}
+	maxLen := len(dst) - 1
+	if len(src)-1 < maxLen {
+		maxLen = len(src) - 1
+	}
+	for i := 0; i < maxLen; i++ {
+		dst[i] = src[i]
+	}
+}
+
+func runTray() error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	enableDPIAwareness()
+
+	mutexHandle, ok := acquireSingleInstance()
+	if !ok {
+		showMessageBox("ThinkBook Tools", "程序已在系统托盘中运行，请点击右下角托盘图标进行操作。", mbOK|mbIconInformation)
+		return nil
+	}
+	if mutexHandle != 0 {
+		defer syscall.CloseHandle(mutexHandle)
+	}
+
+	trayIconSize := getSmallIconSizeForWindow(0)
+	if trayIconSize < 32 {
+		trayIconSize = 32
+	}
+	app := &trayApp{
+		appIcon: CreateAppIcon(trayIconSize),
+	}
+	defer DestroyIconHandle(app.appIcon)
+	globalTray = app
+
+	taskbarMsgName, _ := syscall.UTF16PtrFromString("TaskbarCreated")
+	rMsg, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(taskbarMsgName)))
+	app.taskbarCreatedID = uint32(rMsg)
+
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	className, _ := syscall.UTF16PtrFromString("ThinkBookToolsClass")
+	winTitle, _ := syscall.UTF16PtrFromString("ThinkBookTools")
+
+	wc := wndClassEx{
+		CbSize:        uint32(unsafe.Sizeof(wndClassEx{})),
+		LpfnWndProc:   syscall.NewCallback(trayWndProc),
+		HInstance:     hInst,
+		HIcon:         app.appIcon,
+		HIconSm:       app.appIcon,
+		LpszClassName: className,
+	}
+	atom, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	if atom == 0 {
+		return fmt.Errorf("注册窗口类失败: %w", err)
+	}
+
+	hwnd, _, err := procCreateWindowExW.Call(
+		0,
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(winTitle)),
+		0,
+		0, 0, 0, 0,
+		0, 0, hInst, 0,
+	)
+	if hwnd == 0 {
+		return fmt.Errorf("创建隐藏窗口失败: %w", err)
+	}
+	app.hwnd = hwnd
+
+	app.refreshState()
+	if err := app.addTrayIcon(); err != nil {
+		procDestroyWindow.Call(hwnd)
+		return err
+	}
+	defer app.removeTrayIcon()
+
+	procSetTimer.Call(hwnd, timerRefreshID, refreshMs, 0)
+	defer procKillTimer.Call(hwnd, timerRefreshID)
+
+	var m msg
+	for {
+		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(ret) <= 0 {
+			break
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	return nil
+}
+
+func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	app := globalTray
+	if app != nil {
+		if app.taskbarCreatedID != 0 && message == app.taskbarCreatedID {
+			app.refreshState()
+			_ = app.addTrayIcon()
+			return 0
+		}
+
+		switch message {
+		case wmTrayCallback:
+			evt := uint32(lParam & 0xFFFF)
+			if evt == wmRButtonUp || evt == wmLButtonUp {
+				app.showContextMenu()
+			}
+			return 0
+
+		case wmTimer:
+			if wParam == timerRefreshID {
+				app.refreshState()
+				app.updateTrayIcon("", "", 0)
+			}
+			return 0
+
+		case wmPowerBroadcast:
+			app.refreshState()
+			app.updateTrayIcon("", "", 0)
+			return 1
+
+		case wmDestroy:
+			procPostQuitMessage.Call(0)
+			return 0
+		}
+	}
+
+	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+	return ret
+}
+
+func (a *trayApp) refreshState() {
+	info, err := GetBatteryMode()
+	a.state = info
+	a.lastErr = err
+	a.perf, a.perfErr = GetPerformanceMode()
+	a.power = GetSystemPowerInfo()
+}
+
+func (a *trayApp) tooltipText() string {
+	powerText := ""
+	if a.power.Percent >= 0 {
+		plug := "电池供电"
+		if a.power.PluggedIn {
+			plug = "已插电"
+		}
+		powerText = fmt.Sprintf(" | 电量 %d%% (%s)", a.power.Percent, plug)
+	}
+	perfText := ""
+	if a.perfErr == nil && a.perf.Mode != PerfUnknown {
+		perfText = " / " + a.perf.Mode.Label()
+	}
+	if a.lastErr != nil {
+		return "ThinkBook 控制 - 充电状态读取失败" + perfText + powerText
+	}
+	return fmt.Sprintf("ThinkBook 控制 - %s%s%s", a.state.Mode.Label(), perfText, powerText)
+}
+
+func (a *trayApp) currentIcon() uintptr {
+	return a.appIcon
+}
+
+func (a *trayApp) addTrayIcon() error {
+	var nid notifyIconData
+	nid.CbSize = uint32(unsafe.Sizeof(nid))
+	nid.HWnd = a.hwnd
+	nid.UID = 1
+	nid.UFlags = nifMessage | nifIcon | nifTip
+	nid.UCallbackMessage = wmTrayCallback
+	nid.HIcon = a.currentIcon()
+	copyUTF16(nid.SzTip[:], a.tooltipText())
+
+	ret, _, err := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
+	if ret == 0 {
+		return fmt.Errorf("添加托盘图标失败: %w", err)
+	}
+	return nil
+}
+
+func (a *trayApp) updateTrayIcon(balloonTitle, balloonText string, balloonFlags uint32) {
+	var nid notifyIconData
+	nid.CbSize = uint32(unsafe.Sizeof(nid))
+	nid.HWnd = a.hwnd
+	nid.UID = 1
+	nid.UFlags = nifIcon | nifTip
+	nid.HIcon = a.currentIcon()
+	copyUTF16(nid.SzTip[:], a.tooltipText())
+
+	if balloonText != "" {
+		nid.UFlags |= nifInfo
+		copyUTF16(nid.SzInfoTitle[:], balloonTitle)
+		copyUTF16(nid.SzInfo[:], balloonText)
+		nid.DwInfoFlags = balloonFlags
+	}
+
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+}
+
+func (a *trayApp) removeTrayIcon() {
+	var nid notifyIconData
+	nid.CbSize = uint32(unsafe.Sizeof(nid))
+	nid.HWnd = a.hwnd
+	nid.UID = 1
+	procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
+}
+
+func appendMenuItem(menu uintptr, flags uint32, id uintptr, text string) {
+	if flags&mfSeparator != 0 {
+		procAppendMenuW.Call(menu, uintptr(mfSeparator), 0, 0)
+		return
+	}
+	p, _ := syscall.UTF16PtrFromString(text)
+	procAppendMenuW.Call(menu, uintptr(flags), id, uintptr(unsafe.Pointer(p)))
+}
+
+func appendMenuItemWithBitmap(menu uintptr, id uint32, text string, state uint32, hSubMenu uintptr, hBmp uintptr) bool {
+	p, _ := syscall.UTF16PtrFromString(text)
+	mii := menuItemInfo{
+		CbSize:     uint32(unsafe.Sizeof(menuItemInfo{})),
+		FMask:      miimString,
+		DwTypeData: p,
+	}
+	if id != 0 {
+		mii.FMask |= miimID
+		mii.WID = id
+	}
+	if state != 0 {
+		mii.FMask |= miimState
+		mii.FState = state
+	}
+	if hSubMenu != 0 {
+		mii.FMask |= miimSubMenu
+		mii.HSubMenu = hSubMenu
+	}
+	if hBmp != 0 {
+		mii.FMask |= miimBitmap
+		mii.HbmpItem = hBmp
+	}
+	ret, _, _ := procInsertMenuItemW.Call(menu, uintptr(^uint32(0)), 1, uintptr(unsafe.Pointer(&mii)))
+	return ret != 0
+}
+
+func setMenuCheckOrBmpStyle(menu uintptr) {
+	mi := menuInfo{
+		CbSize:  uint32(unsafe.Sizeof(menuInfo{})),
+		FMask:   mimStyle,
+		DwStyle: mnsCheckOrBmp,
+	}
+	procSetMenuInfo.Call(menu, uintptr(unsafe.Pointer(&mi)))
+}
+
+func (a *trayApp) showContextMenu() {
+	if a.menuOpen {
+		return
+	}
+	a.menuOpen = true
+	defer func() { a.menuOpen = false }()
+
+	// 打开菜单前实时读取一次硬件状态，确保勾选与图标状态准确
+	a.refreshState()
+	a.updateTrayIcon("", "", 0)
+
+	var pt point
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	// 先将隐藏宿主窗口同步到光标所在屏幕，确保菜单及图标均按目标屏幕 DPI 渲染
+	procSetWindowPos.Call(
+		a.hwnd,
+		0,
+		uintptr(pt.X),
+		uintptr(pt.Y),
+		0,
+		0,
+		uintptr(swpNoSize|swpNoZOrder|swpNoActivate),
+	)
+
+	iconSize := getSmallIconSizeForWindow(a.hwnd)
+	appBmp := CreateAppMenuBitmap(iconSize)
+	chargeBmp := CreateChargeMenuBitmap(a.state.Mode, iconSize)
+	perfBmp := CreatePerfMenuBitmap(a.perf.Mode, iconSize)
+	// 先注册位图销毁，后注册菜单销毁（LIFO 顺序确保先 DestroyMenu 再 DeleteObject）
+	defer DestroyBitmapHandle(appBmp)
+	defer DestroyBitmapHandle(chargeBmp)
+	defer DestroyBitmapHandle(perfBmp)
+
+	hMenu, _, _ := procCreatePopupMenu.Call()
+	if hMenu == 0 {
+		return
+	}
+	defer procDestroyMenu.Call(hMenu)
+	setMenuCheckOrBmpStyle(hMenu)
+
+	chargeShort := shortChargeLabel(a.state.Mode, a.lastErr != nil)
+	perfShort := shortPerfLabel(a.perf.Mode, a.perfErr != nil)
+
+	statusLine := "ThinkBook Tools"
+	if a.power.Percent >= 0 {
+		plug := "电池"
+		if a.power.PluggedIn {
+			plug = "已插电"
+		}
+		statusLine = fmt.Sprintf("电量 %d%% · %s", a.power.Percent, plug)
+	}
+
+	appendMenuItemWithBitmap(hMenu, menuIDStatus, statusLine, mfsGrayed|mfsDisabled, 0, appBmp)
+	appendMenuItem(hMenu, mfSeparator, 0, "")
+
+	// 二级菜单：充电模式（使用原电池图标）
+	hChargeMenu, _, _ := procCreatePopupMenu.Call()
+	if hChargeMenu != 0 {
+		consFlags := uint32(mfString)
+		if a.state.Mode == ModeConservation {
+			consFlags |= mfChecked
+		}
+		appendMenuItem(hChargeMenu, consFlags, menuIDConservation, "养护模式（限充）")
+
+		normFlags := uint32(mfString)
+		if a.state.Mode == ModeNormal {
+			normFlags |= mfChecked
+		}
+		appendMenuItem(hChargeMenu, normFlags, menuIDNormal, "常规模式（满充）")
+
+		rapidFlags := uint32(mfString)
+		if a.state.Mode == ModeRapid {
+			rapidFlags |= mfChecked
+		}
+		if a.lastErr == nil && !a.state.RapidSupported {
+			rapidFlags |= mfGrayed | mfDisabled
+		}
+		appendMenuItem(hChargeMenu, rapidFlags, menuIDRapid, "智能快充")
+
+		chargeTitle := fmt.Sprintf("充电模式 · %s", chargeShort)
+		if !appendMenuItemWithBitmap(hMenu, 0, chargeTitle, 0, hChargeMenu, chargeBmp) {
+			procDestroyMenu.Call(hChargeMenu)
+		}
+	}
+
+	// 二级菜单：性能模式（使用新生成的仪表盘图标）
+	hPerfMenu, _, _ := procCreatePopupMenu.Call()
+	if hPerfMenu != 0 {
+		quietFlags := uint32(mfString)
+		if a.perfErr == nil && a.perf.Mode == PerfQuiet {
+			quietFlags |= mfChecked
+		}
+		appendMenuItem(hPerfMenu, quietFlags, menuIDPerfQuiet, "节能模式（省电）")
+
+		balancedFlags := uint32(mfString)
+		if a.perfErr == nil && a.perf.Mode == PerfBalanced {
+			balancedFlags |= mfChecked
+		}
+		appendMenuItem(hPerfMenu, balancedFlags, menuIDPerfBalanced, "智能模式（平衡）")
+
+		perfFlags := uint32(mfString)
+		if a.perfErr == nil && a.perf.Mode == PerfPerformance {
+			perfFlags |= mfChecked
+		}
+		appendMenuItem(hPerfMenu, perfFlags, menuIDPerfPerformance, "性能模式（高性能）")
+
+		perfTitle := fmt.Sprintf("性能模式 · %s", perfShort)
+		if !appendMenuItemWithBitmap(hMenu, 0, perfTitle, 0, hPerfMenu, perfBmp) {
+			procDestroyMenu.Call(hPerfMenu)
+		}
+	}
+
+	appendMenuItem(hMenu, mfSeparator, 0, "")
+	appendMenuItem(hMenu, mfString, menuIDRefresh, "刷新状态")
+
+	autoFlags := uint32(mfString)
+	if IsAutoStartEnabled() {
+		autoFlags |= mfChecked
+	}
+	appendMenuItem(hMenu, autoFlags, menuIDAutoStart, "开机自启")
+
+	appendMenuItem(hMenu, mfSeparator, 0, "")
+	appendMenuItem(hMenu, mfString, menuIDExit, "退出")
+
+	procSetForegroundWindow.Call(a.hwnd)
+
+	cmd, _, _ := procTrackPopupMenuEx.Call(
+		hMenu,
+		uintptr(tpmRightButton|tpmReturnCmd|tpmNoNotify|tpmBottomAlign),
+		uintptr(pt.X),
+		uintptr(pt.Y),
+		a.hwnd,
+		0,
+	)
+	procPostMessageW.Call(a.hwnd, wmNull, 0, 0)
+
+	switch uint32(cmd) {
+	case menuIDConservation:
+		a.switchMode(ModeConservation)
+	case menuIDNormal:
+		a.switchMode(ModeNormal)
+	case menuIDRapid:
+		a.switchMode(ModeRapid)
+	case menuIDPerfQuiet:
+		a.switchPerfMode(PerfQuiet)
+	case menuIDPerfBalanced:
+		a.switchPerfMode(PerfBalanced)
+	case menuIDPerfPerformance:
+		a.switchPerfMode(PerfPerformance)
+	case menuIDRefresh:
+		a.refreshState()
+		a.updateTrayIcon("", "", 0)
+	case menuIDAutoStart:
+		next := !IsAutoStartEnabled()
+		if err := SetAutoStart(next); err != nil {
+			a.updateTrayIcon("开机自启设置失败", err.Error(), niifError|niifNoSound)
+		} else if next {
+			a.updateTrayIcon("ThinkBook Tools", "已开启开机自动启动", niifInfo|niifNoSound)
+		} else {
+			a.updateTrayIcon("ThinkBook Tools", "已取消开机自动启动", niifInfo|niifNoSound)
+		}
+	case menuIDExit:
+		procDestroyWindow.Call(a.hwnd)
+	}
+}
+
+func shortChargeLabel(m ChargeMode, hasErr bool) string {
+	if hasErr {
+		return "异常"
+	}
+	switch m {
+	case ModeConservation:
+		return "养护"
+	case ModeNormal:
+		return "常规"
+	case ModeRapid:
+		return "快充"
+	default:
+		return "未知"
+	}
+}
+
+func shortPerfLabel(m PerfMode, hasErr bool) string {
+	if hasErr {
+		return "未知"
+	}
+	switch m {
+	case PerfQuiet:
+		return "节能"
+	case PerfBalanced:
+		return "智能"
+	case PerfPerformance:
+		return "性能"
+	default:
+		return "未知"
+	}
+}
+
+func (a *trayApp) switchMode(target ChargeMode) {
+	info, err := SetBatteryMode(target)
+	a.power = GetSystemPowerInfo()
+	if err != nil {
+		a.lastErr = err
+		a.updateTrayIcon("切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.state = info
+	a.lastErr = nil
+	if info.Mode != target {
+		a.updateTrayIcon(
+			"模式未变更",
+			fmt.Sprintf("已发送指令，但当前硬件仍报告：%s（Raw=0x%08X）", info.Mode.Label(), info.Raw),
+			niifError|niifNoSound,
+		)
+		return
+	}
+	a.updateTrayIcon("ThinkBook Tools", "已切换至："+info.Mode.Description(), niifInfo|niifNoSound)
+}
+
+func (a *trayApp) switchPerfMode(target PerfMode) {
+	info, err := SetPerformanceMode(target)
+	a.power = GetSystemPowerInfo()
+	if err != nil {
+		a.perfErr = err
+		a.updateTrayIcon("性能模式切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.perf = info
+	a.perfErr = nil
+	if info.Mode != target {
+		a.updateTrayIcon(
+			"性能模式未变更",
+			fmt.Sprintf("已发送指令，但当前系统报告：%s（DYTC=0x%08X）", info.Mode.Label(), info.DYTCRaw),
+			niifError|niifNoSound,
+		)
+		return
+	}
+	a.updateTrayIcon("ThinkBook Tools", "已切换至："+info.Mode.Description(), niifInfo|niifNoSound)
+}
