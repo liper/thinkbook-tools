@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"thinkbook-tools/internal/winreg"
 )
 
 const (
@@ -78,7 +80,6 @@ const (
 	wcaAccentPolicy               = 19
 	accentDisabled                = 0
 	accentEnableAcrylicBlurBehind = 4
-	regDword                      = 4
 	htClient                      = 1
 	flyoutWidthDIP                = 312
 	flyoutHeightDIP               = 428
@@ -507,30 +508,7 @@ func contrastTextColor(bg rgba) rgba {
 }
 
 func queryPersonalizeDWORD(name string, defaultVal uint32) uint32 {
-	subKey, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
-	valName, _ := syscall.UTF16PtrFromString(name)
-	var hKey uintptr
-	ret, _, _ := procRegOpenKeyExW.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subKey)), 0, keyQueryValue, uintptr(unsafe.Pointer(&hKey)))
-	if ret != 0 {
-		return defaultVal
-	}
-	defer procRegCloseKey.Call(hKey)
-
-	var typ uint32
-	var val uint32
-	size := uint32(unsafe.Sizeof(val))
-	ret, _, _ = procRegQueryValueExW.Call(
-		hKey,
-		uintptr(unsafe.Pointer(valName)),
-		0,
-		uintptr(unsafe.Pointer(&typ)),
-		uintptr(unsafe.Pointer(&val)),
-		uintptr(unsafe.Pointer(&size)),
-	)
-	if ret != 0 || typ != regDword {
-		return defaultVal
-	}
-	return val
+	return winreg.GetDWORD(winreg.CurrentUser, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, name, defaultVal)
 }
 
 func isSystemDarkTheme() bool {
@@ -543,29 +521,12 @@ func isSystemTransparencyEnabled() bool {
 
 func getSystemAccentColor() rgba {
 	// 1. 优先读取 HKCU\Software\Microsoft\Windows\DWM\AccentColor (0xAABBGGRR)
-	subKey, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\DWM`)
-	valName, _ := syscall.UTF16PtrFromString(`AccentColor`)
-	var hKey uintptr
-	if ret, _, _ := procRegOpenKeyExW.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subKey)), 0, keyQueryValue, uintptr(unsafe.Pointer(&hKey))); ret == 0 {
-		var typ uint32
-		var val uint32
-		size := uint32(unsafe.Sizeof(val))
-		qret, _, _ := procRegQueryValueExW.Call(
-			hKey,
-			uintptr(unsafe.Pointer(valName)),
-			0,
-			uintptr(unsafe.Pointer(&typ)),
-			uintptr(unsafe.Pointer(&val)),
-			uintptr(unsafe.Pointer(&size)),
-		)
-		procRegCloseKey.Call(hKey)
-		if qret == 0 && typ == regDword && (val&0x00FFFFFF) != 0 {
-			return rgba{
-				R: uint8(val & 0xFF),
-				G: uint8((val >> 8) & 0xFF),
-				B: uint8((val >> 16) & 0xFF),
-				A: 255,
-			}
+	if val := winreg.GetDWORD(winreg.CurrentUser, `Software\Microsoft\Windows\DWM`, `AccentColor`, 0); (val & 0x00FFFFFF) != 0 {
+		return rgba{
+			R: uint8(val & 0xFF),
+			G: uint8((val >> 8) & 0xFF),
+			B: uint8((val >> 16) & 0xFF),
+			A: 255,
 		}
 	}
 
