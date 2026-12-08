@@ -314,7 +314,7 @@ func SetInternalDisplayRefresh(targetHz uint32) (DisplayRefreshInfo, error) {
 		return info, fmt.Errorf("读取当前显示设置失败")
 	}
 
-	dm.Fields = dmDisplayFrequency
+	dm.Fields |= dmDisplayFrequency
 	dm.DisplayFrequency = targetHz
 
 	rc, _, _ := procChangeDisplaySettingsExW.Call(
@@ -325,7 +325,25 @@ func SetInternalDisplayRefresh(targetHz uint32) (DisplayRefreshInfo, error) {
 		0,
 	)
 	if int32(rc) != dispChangeSuccess {
+		// 部分驱动不接受附加标志位，回退仅设置 DM_DISPLAYFREQUENCY
+		dm.Fields = dmDisplayFrequency
+		rc, _, _ = procChangeDisplaySettingsExW.Call(
+			uintptr(unsafe.Pointer(devPtr)),
+			uintptr(unsafe.Pointer(&dm)),
+			0,
+			cdsUpdateRegistry,
+			0,
+		)
+	}
+	if int32(rc) != dispChangeSuccess {
 		return info, fmt.Errorf("切换刷新率至 %dHz 失败 (code=%d)", targetHz, int32(rc))
 	}
-	return GetInternalDisplayRefresh()
+	after, err := GetInternalDisplayRefresh()
+	if err != nil {
+		return after, err
+	}
+	if after.CurrentHz != targetHz {
+		return after, fmt.Errorf("驱动已返回成功但刷新率仍为 %dHz（目标 %dHz）", after.CurrentHz, targetHz)
+	}
+	return after, nil
 }

@@ -93,7 +93,12 @@ var (
 	procCreateFontW           = modGdi32.NewProc("CreateFontW")
 	procSetBkMode             = modGdi32.NewProc("SetBkMode")
 	procSetTextColor          = modGdi32.NewProc("SetTextColor")
+	procGetTextExtentPoint32W = modGdi32.NewProc("GetTextExtentPoint32W")
 )
+
+type size2D struct {
+	CX, CY int32
+}
 
 type rect struct {
 	Left, Top, Right, Bottom int32
@@ -717,6 +722,7 @@ func (f *flyoutWindow) show() {
 		return
 	}
 	f.app.refreshState()
+	f.app.checkPowerTransition()
 	f.app.updateTrayIcon("", "", 0)
 	f.autoStartOn = IsAutoStartEnabled()
 	f.theme = getFlyoutTheme(isSystemDarkTheme())
@@ -1519,6 +1525,21 @@ func colorRef(c rgba) uintptr {
 	return uintptr(uint32(c.R) | (uint32(c.G) << 8) | (uint32(c.B) << 16))
 }
 
+func measureTextWidth(hdc uintptr, font uintptr, text string) int32 {
+	if text == "" {
+		return 0
+	}
+	u16, err := syscall.UTF16FromString(text)
+	if err != nil || len(u16) <= 1 {
+		return 0
+	}
+	oldFont, _, _ := procSelectObject.Call(hdc, font)
+	var sz size2D
+	procGetTextExtentPoint32W.Call(hdc, uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)-1), uintptr(unsafe.Pointer(&sz)))
+	procSelectObject.Call(hdc, oldFont)
+	return sz.CX
+}
+
 func drawTextLine(hdc uintptr, font uintptr, r rect, text string, col rgba, flags uint32) {
 	if text == "" {
 		return
@@ -1750,7 +1771,22 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	defer procDeleteObject.Call(fSmall)
 
 	// Header texts
-	drawTextLine(memDC, fTitle, L.headerTitle, "ThinkBook Tools", th.textPrimary, dtLeft)
+	const appTitleText = "ThinkBook Tools"
+	drawTextLine(memDC, fTitle, L.headerTitle, appTitleText, th.textPrimary, dtLeft)
+	if appVersion != "" {
+		titleW := measureTextWidth(memDC, fTitle, appTitleText)
+		verLeft := L.headerTitle.Left + titleW + scaleDIP(5, f.dpi)
+		verRight := L.btnRefresh.Left - scaleDIP(4, f.dpi)
+		if verRight > verLeft+scaleDIP(16, f.dpi) {
+			verRect := rect{
+				Left:   verLeft,
+				Top:    L.headerTitle.Top + scaleDIP(2, f.dpi),
+				Right:  verRight,
+				Bottom: L.headerTitle.Bottom,
+			}
+			drawTextLine(memDC, fSmall, verRect, appVersion, th.textMuted, dtLeft)
+		}
+	}
 	refText := "刷新"
 	if f.busy && f.busyKind == actRefresh {
 		refText = "..."

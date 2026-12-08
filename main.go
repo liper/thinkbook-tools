@@ -345,7 +345,12 @@ func runCLI(args []string) int {
 			return 2
 		}
 
+	case "-v", "--version", "version":
+		fmt.Printf("thinkbook-tools %s\n", appVersion)
+		return 0
+
 	case "-h", "--help", "help":
+		fmt.Printf("ThinkBook Tools %s\n", appVersion)
 		fmt.Println("用法:")
 		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
 		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机、刷新率与电池健康")

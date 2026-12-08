@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -18,6 +19,8 @@ const (
 	wmPowerBroadcast        = 0x0218
 	pbtApmPowerStatusChange = 0x000A
 	pbtApmResumeAutomatic   = 0x0012
+	pbtPowerSettingChange   = 0x8013
+	deviceNotifyWindowHdl   = 0x00000000
 	wmApp                   = 0x8000
 	wmTrayCallback          = wmApp + 1
 	wmTrayUICallback        = wmApp + 3
@@ -92,33 +95,38 @@ const (
 )
 
 var (
-	modUser32                 = syscall.NewLazyDLL("user32.dll")
-	modShell32                = syscall.NewLazyDLL("shell32.dll")
-	procGetModuleHandleW      = modKernel32.NewProc("GetModuleHandleW")
-	procCreateMutexW          = modKernel32.NewProc("CreateMutexW")
-	procRegisterClassExW      = modUser32.NewProc("RegisterClassExW")
-	procCreateWindowExW       = modUser32.NewProc("CreateWindowExW")
-	procDestroyWindow         = modUser32.NewProc("DestroyWindow")
-	procDefWindowProcW        = modUser32.NewProc("DefWindowProcW")
-	procGetMessageW           = modUser32.NewProc("GetMessageW")
-	procTranslateMessage      = modUser32.NewProc("TranslateMessage")
-	procDispatchMessageW      = modUser32.NewProc("DispatchMessageW")
-	procPostQuitMessage       = modUser32.NewProc("PostQuitMessage")
-	procPostMessageW          = modUser32.NewProc("PostMessageW")
-	procRegisterWindowMessage = modUser32.NewProc("RegisterWindowMessageW")
-	procSetTimer              = modUser32.NewProc("SetTimer")
-	procKillTimer             = modUser32.NewProc("KillTimer")
-	procCreatePopupMenu       = modUser32.NewProc("CreatePopupMenu")
-	procAppendMenuW           = modUser32.NewProc("AppendMenuW")
-	procInsertMenuItemW       = modUser32.NewProc("InsertMenuItemW")
-	procSetMenuInfo           = modUser32.NewProc("SetMenuInfo")
-	procDestroyMenu           = modUser32.NewProc("DestroyMenu")
-	procTrackPopupMenuEx      = modUser32.NewProc("TrackPopupMenuEx")
-	procGetCursorPos          = modUser32.NewProc("GetCursorPos")
-	procSetWindowPos          = modUser32.NewProc("SetWindowPos")
-	procSetForegroundWindow   = modUser32.NewProc("SetForegroundWindow")
-	procMessageBoxW           = modUser32.NewProc("MessageBoxW")
-	procShellNotifyIconW      = modShell32.NewProc("Shell_NotifyIconW")
+	modUser32                            = syscall.NewLazyDLL("user32.dll")
+	modShell32                           = syscall.NewLazyDLL("shell32.dll")
+	procGetModuleHandleW                 = modKernel32.NewProc("GetModuleHandleW")
+	procCreateMutexW                     = modKernel32.NewProc("CreateMutexW")
+	procRegisterClassExW                 = modUser32.NewProc("RegisterClassExW")
+	procCreateWindowExW                  = modUser32.NewProc("CreateWindowExW")
+	procDestroyWindow                    = modUser32.NewProc("DestroyWindow")
+	procDefWindowProcW                   = modUser32.NewProc("DefWindowProcW")
+	procGetMessageW                      = modUser32.NewProc("GetMessageW")
+	procTranslateMessage                 = modUser32.NewProc("TranslateMessage")
+	procDispatchMessageW                 = modUser32.NewProc("DispatchMessageW")
+	procPostQuitMessage                  = modUser32.NewProc("PostQuitMessage")
+	procPostMessageW                     = modUser32.NewProc("PostMessageW")
+	procRegisterWindowMessage            = modUser32.NewProc("RegisterWindowMessageW")
+	procSetTimer                         = modUser32.NewProc("SetTimer")
+	procKillTimer                        = modUser32.NewProc("KillTimer")
+	procCreatePopupMenu                  = modUser32.NewProc("CreatePopupMenu")
+	procAppendMenuW                      = modUser32.NewProc("AppendMenuW")
+	procInsertMenuItemW                  = modUser32.NewProc("InsertMenuItemW")
+	procSetMenuInfo                      = modUser32.NewProc("SetMenuInfo")
+	procDestroyMenu                      = modUser32.NewProc("DestroyMenu")
+	procTrackPopupMenuEx                 = modUser32.NewProc("TrackPopupMenuEx")
+	procGetCursorPos                     = modUser32.NewProc("GetCursorPos")
+	procSetWindowPos                     = modUser32.NewProc("SetWindowPos")
+	procSetForegroundWindow              = modUser32.NewProc("SetForegroundWindow")
+	procMessageBoxW                      = modUser32.NewProc("MessageBoxW")
+	procRegisterPowerSettingNotification = modUser32.NewProc("RegisterPowerSettingNotification")
+	procUnregisterPowerSettingNotif      = modUser32.NewProc("UnregisterPowerSettingNotification")
+	procShellNotifyIconW                 = modShell32.NewProc("Shell_NotifyIconW")
+
+	// GUID_ACDC_POWER_SOURCE = {5D3E9A59-E9D5-4B00-A6BD-FF34FF516548}
+	guidACDCPowerSource = windowsGUID{0x5d3e9a59, 0xe9d5, 0x4b00, [8]byte{0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48}}
 )
 
 type point struct {
@@ -193,30 +201,33 @@ type menuInfo struct {
 }
 
 type trayApp struct {
-	hwnd             uintptr
-	taskbarCreatedID uint32
-	appIcon          uintptr
-	flyout           *flyoutWindow
-	state            BatteryModeInfo
-	perf             PerfModeInfo
-	usb              USBChargingInfo
-	health           BatteryHealthInfo
-	flip             FlipToBootInfo
-	disp             DisplayRefreshInfo
-	autoScene        AutoSceneConfig
-	power            SystemPowerInfo
-	lastErr          error
-	perfErr          error
-	usbErr           error
-	healthErr        error
-	flipErr          error
-	dispErr          error
-	lastPowerKnown   bool
-	lastPluggedIn    bool
-	autoSceneRunning bool
-	menuOpen         bool
-	uiMu             sync.Mutex
-	uiCalls          []func()
+	hwnd                   uintptr
+	taskbarCreatedID       uint32
+	appIcon                uintptr
+	flyout                 *flyoutWindow
+	state                  BatteryModeInfo
+	perf                   PerfModeInfo
+	usb                    USBChargingInfo
+	health                 BatteryHealthInfo
+	flip                   FlipToBootInfo
+	disp                   DisplayRefreshInfo
+	autoScene              AutoSceneConfig
+	power                  SystemPowerInfo
+	lastErr                error
+	perfErr                error
+	usbErr                 error
+	healthErr              error
+	flipErr                error
+	dispErr                error
+	lastPowerKnown         bool
+	lastPluggedIn          bool
+	autoSceneRunning       bool
+	autoScenePending       bool
+	autoScenePendingPlug   bool
+	autoScenePendingNotify bool
+	menuOpen               bool
+	uiMu                   sync.Mutex
+	uiCalls                []func()
 }
 
 var globalTray *trayApp
@@ -341,6 +352,17 @@ func runTray() error {
 	procSetTimer.Call(hwnd, timerRefreshID, refreshMs, 0)
 	defer procKillTimer.Call(hwnd, timerRefreshID)
 
+	if procRegisterPowerSettingNotification.Find() == nil {
+		hPowerNotif, _, _ := procRegisterPowerSettingNotification.Call(
+			hwnd,
+			uintptr(unsafe.Pointer(&guidACDCPowerSource)),
+			deviceNotifyWindowHdl,
+		)
+		if hPowerNotif != 0 && procUnregisterPowerSettingNotif.Find() == nil {
+			defer procUnregisterPowerSettingNotif.Call(hPowerNotif)
+		}
+	}
+
 	var m msg
 	for {
 		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
@@ -391,9 +413,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmPowerBroadcast:
 			app.refreshState()
-			if wParam == pbtApmPowerStatusChange || wParam == pbtApmResumeAutomatic {
-				app.checkPowerTransition()
-			}
+			app.checkPowerTransition()
 			app.updateTrayIcon("", "", 0)
 			if app.flyout != nil && app.flyout.visible {
 				app.flyout.repaint()
@@ -453,29 +473,53 @@ func (a *trayApp) checkPowerTransition() {
 
 func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
 	if a.autoSceneRunning {
+		a.autoScenePending = true
+		a.autoScenePendingPlug = pluggedIn
+		a.autoScenePendingNotify = notify
 		return
 	}
 	cfg := a.autoScene
 	a.autoSceneRunning = true
+	settle := time.Duration(0)
+	if notify {
+		// 电源插拔瞬间等待 Windows 与显卡驱动完成自身的 AC/DC 状态切换，避免刷新率被覆盖
+		settle = 450 * time.Millisecond
+	}
 	go func() {
-		res := ApplyAutoScene(cfg, pluggedIn)
+		res := ApplyAutoSceneWithSettle(cfg, pluggedIn, settle)
 		a.postMainUI(func() {
 			a.autoSceneRunning = false
-			if res.PerfChanged && res.PerfErr == nil {
+			if res.PerfErr == nil && res.PerfInfo.Mode != PerfUnknown {
 				a.perf = res.PerfInfo
 				a.perfErr = nil
 			}
-			if res.HzChanged && res.HzErr == nil {
+			if res.DispInfo.DeviceName != "" {
 				a.disp = res.DispInfo
 				a.dispErr = nil
 			}
-			if notify && res.Summary != "" {
-				a.updateTrayIcon("ThinkBook Tools", res.Summary, niifInfo|niifNoSound)
+			if notify {
+				if res.HzErr != nil {
+					a.updateTrayIcon("插拔电刷新率切换失败", res.HzErr.Error(), niifError|niifNoSound)
+				} else if res.PerfErr != nil {
+					a.updateTrayIcon("插拔电性能模式切换失败", res.PerfErr.Error(), niifError|niifNoSound)
+				} else if res.Summary != "" {
+					a.updateTrayIcon("ThinkBook Tools", res.Summary, niifInfo|niifNoSound)
+				} else {
+					a.updateTrayIcon("", "", 0)
+				}
 			} else {
 				a.updateTrayIcon("", "", 0)
 			}
 			if a.flyout != nil && a.flyout.visible {
 				a.flyout.repaint()
+			}
+			if a.autoScenePending {
+				nextPlug := a.autoScenePendingPlug
+				nextNotify := a.autoScenePendingNotify
+				a.autoScenePending = false
+				if a.autoScene.Enabled {
+					a.triggerAutoSceneAsync(nextPlug, nextNotify)
+				}
 			}
 		})
 	}()

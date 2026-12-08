@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -185,8 +186,15 @@ type AutoSceneResult struct {
 	Summary     string
 }
 
-// ApplyAutoScene 根据当前插电/离电状态应用对应的性能模式与内置屏刷新率。
+// ApplyAutoScene 根据当前插电/离电状态立即应用对应的性能模式与内置屏刷新率。
 func ApplyAutoScene(cfg AutoSceneConfig, pluggedIn bool) AutoSceneResult {
+	return ApplyAutoSceneWithSettle(cfg, pluggedIn, 0)
+}
+
+// ApplyAutoSceneWithSettle 在电源状态切换后应用联动策略。
+// settleDelay > 0 时先短暂等待 Windows / 显卡驱动完成自身的 AC/DC 切换，
+// 并在刷新率切换后进行回读校验与重试，避免切换瞬间被系统或驱动覆盖。
+func ApplyAutoSceneWithSettle(cfg AutoSceneConfig, pluggedIn bool, settleDelay time.Duration) AutoSceneResult {
 	var res AutoSceneResult
 	targetPerf := cfg.DCPerf
 	targetHz := cfg.DCHz
@@ -195,6 +203,10 @@ func ApplyAutoScene(cfg AutoSceneConfig, pluggedIn bool) AutoSceneResult {
 		targetPerf = cfg.ACPerf
 		targetHz = cfg.ACHz
 		sceneName = "插电"
+	}
+
+	if settleDelay > 0 {
+		time.Sleep(settleDelay)
 	}
 
 	var applied []string
@@ -215,18 +227,65 @@ func ApplyAutoScene(cfg AutoSceneConfig, pluggedIn bool) AutoSceneResult {
 	}
 
 	if targetHz > 0 {
-		curDisp, err := GetInternalDisplayRefresh()
-		if err == nil && curDisp.CurrentHz != targetHz {
-			nextDisp, setErr := SetInternalDisplayRefresh(targetHz)
-			res.DispInfo = nextDisp
-			res.HzErr = setErr
-			if setErr == nil {
-				res.HzChanged = true
-				applied = append(applied, fmt.Sprintf("%dHz", nextDisp.CurrentHz))
+		retryDelays := []time.Duration{0, 600 * time.Millisecond, 1200 * time.Millisecond}
+		var lastDisp DisplayRefreshInfo
+		var lastErr error
+		changed := false
+
+		for attempt, wait := range retryDelays {
+			if wait > 0 {
+				time.Sleep(wait)
 			}
-		} else {
-			res.DispInfo = curDisp
-			res.HzErr = err
+			curDisp, err := GetInternalDisplayRefresh()
+			if err != nil {
+				lastDisp = curDisp
+				lastErr = err
+				continue
+			}
+			lastDisp = curDisp
+			if curDisp.CurrentHz == targetHz {
+				lastErr = nil
+				// 首次即目标值时，若属于电源边沿切换，额外复核一次防止驱动稍后改回
+				if attempt == 0 && settleDelay > 0 {
+					time.Sleep(500 * time.Millisecond)
+					if checkDisp, checkErr := GetInternalDisplayRefresh(); checkErr == nil {
+						lastDisp = checkDisp
+						if checkDisp.CurrentHz == targetHz {
+							break
+						}
+					} else {
+						break
+					}
+				} else {
+					break
+				}
+			}
+
+			nextDisp, setErr := SetInternalDisplayRefresh(targetHz)
+			lastDisp = nextDisp
+			lastErr = setErr
+			if setErr == nil && nextDisp.CurrentHz == targetHz {
+				changed = true
+				// 电源边沿切换时短暂停顿复核，若驱动又改回则继续下一轮重试
+				if settleDelay > 0 && attempt < len(retryDelays)-1 {
+					time.Sleep(550 * time.Millisecond)
+					if verifyDisp, verifyErr := GetInternalDisplayRefresh(); verifyErr == nil {
+						lastDisp = verifyDisp
+						if verifyDisp.CurrentHz == targetHz {
+							break
+						}
+						continue
+					}
+				}
+				break
+			}
+		}
+
+		res.DispInfo = lastDisp
+		res.HzErr = lastErr
+		if changed && lastErr == nil {
+			res.HzChanged = true
+			applied = append(applied, fmt.Sprintf("%dHz", lastDisp.CurrentHz))
 		}
 	}
 

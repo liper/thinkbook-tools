@@ -22,5 +22,14 @@ $env:GOOS = 'windows'
 $env:GOARCH = 'amd64'
 $env:CGO_ENABLED = '0'
 
-& $goExe build -trimpath -ldflags '-H=windowsgui -s -w' -o 'thinkbook-tools.exe' .
+$ldflags = '-H=windowsgui -s -w'
+$gitCmd = Get-Command git -ErrorAction SilentlyContinue
+if ($gitCmd) {
+    $exactTag = & $gitCmd.Source describe --tags --exact-match 2>$null
+    if ($LASTEXITCODE -eq 0 -and $exactTag) {
+        $ldflags = "$ldflags -X main.appVersion=$($exactTag.Trim())"
+    }
+}
+
+& $goExe build -trimpath -ldflags $ldflags -o 'thinkbook-tools.exe' .
 Write-Host "构建成功: $(Join-Path $PSScriptRoot 'thinkbook-tools.exe')" -ForegroundColor Green
