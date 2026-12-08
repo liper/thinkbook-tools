@@ -14,15 +14,20 @@ import (
 )
 
 const (
-	wmPaint       = 0x000F
-	wmEraseBkgnd  = 0x0014
-	wmActivate    = 0x0006
-	wmKeyDown     = 0x0100
-	wmMouseMove   = 0x0200
-	wmLButtonDown = 0x0201
-	wmMouseLeave  = 0x02A3
-	wmSetCursor   = 0x0020
-	wmDpiChanged  = 0x02E0
+	wmPaint                       = 0x000F
+	wmEraseBkgnd                  = 0x0014
+	wmSettingChange               = 0x001A
+	wmActivate                    = 0x0006
+	wmNcCalcSize                  = 0x0083
+	wmNcHitTest                   = 0x0084
+	wmNcActivate                  = 0x0086
+	wmKeyDown                     = 0x0100
+	wmMouseMove                   = 0x0200
+	wmLButtonDown                 = 0x0201
+	wmMouseLeave                  = 0x02A3
+	wmSetCursor                   = 0x0020
+	wmDpiChanged                  = 0x02E0
+	wmDwmColorizationColorChanged = 0x0320
 
 	wmFlyoutCallback = wmApp + 2
 
@@ -30,12 +35,15 @@ const (
 	vkEscape   = 0x1B
 
 	wsPopup        = 0x80000000
+	wsThickFrame   = 0x00040000
 	wsExTopmost    = 0x00000008
 	wsExToolWindow = 0x00000080
 
-	hwndTopmost   = ^uintptr(0) // (HWND)-1
-	swpShowWindow = 0x0040
-	swHide        = 0
+	hwndTopmost     = ^uintptr(0) // (HWND)-1
+	swpNoMove       = 0x0002
+	swpFrameChanged = 0x0020
+	swpShowWindow   = 0x0040
+	swHide          = 0
 
 	monitorDefaultToNearest = 2
 	mdtEffectiveDPI         = 0
@@ -59,42 +67,72 @@ const (
 	dtEndEllipsis = 0x00008000
 	dtNoPrefix    = 0x00000800
 
-	dwmwaUseImmersiveDarkMode    = 20
-	dwmwaWindowCornerPreference  = 33
-	dwmwcpRound                  = 2
-	regDword                     = 4
-	htClient                     = 1
-	flyoutWidthDIP               = 312
-	flyoutHeightDIP              = 428
-	flyoutEdgeMarginDIP          = 10
-	flyoutDismissDebounceTimeout = 260 * time.Millisecond
+	dwmwaTransitionsForceDisabled = 3
+	dwmwaCloak                    = 13
+	dwmwaUseImmersiveDarkMode     = 20
+	dwmwaWindowCornerPreference   = 33
+	dwmwaSystemBackdropType       = 38
+	dwmwcpRound                   = 2
+	dwmsbtNone                    = 1
+	dwmsbtTransientWindow         = 3
+	wcaAccentPolicy               = 19
+	accentDisabled                = 0
+	accentEnableAcrylicBlurBehind = 4
+	regDword                      = 4
+	htClient                      = 1
+	flyoutWidthDIP                = 312
+	flyoutHeightDIP               = 428
+	flyoutEdgeMarginDIP           = 10
+	flyoutDismissDebounceTimeout  = 260 * time.Millisecond
 )
 
 var (
 	modDwmapi = syscall.NewLazyDLL("dwmapi.dll")
 
-	procShowWindow            = modUser32.NewProc("ShowWindow")
-	procInvalidateRect        = modUser32.NewProc("InvalidateRect")
-	procUpdateWindow          = modUser32.NewProc("UpdateWindow")
-	procBeginPaint            = modUser32.NewProc("BeginPaint")
-	procEndPaint              = modUser32.NewProc("EndPaint")
-	procDrawTextW             = modUser32.NewProc("DrawTextW")
-	procLoadCursorW           = modUser32.NewProc("LoadCursorW")
-	procSetCursor             = modUser32.NewProc("SetCursor")
-	procTrackMouseEvent       = modUser32.NewProc("TrackMouseEvent")
-	procMonitorFromRect       = modUser32.NewProc("MonitorFromRect")
-	procGetMonitorInfoW       = modUser32.NewProc("GetMonitorInfoW")
-	procGetDpiForMonitor      = modShcore.NewProc("GetDpiForMonitor")
-	procDwmSetWindowAttribute = modDwmapi.NewProc("DwmSetWindowAttribute")
-	procCreateCompatibleDC    = modGdi32.NewProc("CreateCompatibleDC")
-	procDeleteDC              = modGdi32.NewProc("DeleteDC")
-	procSelectObject          = modGdi32.NewProc("SelectObject")
-	procBitBlt                = modGdi32.NewProc("BitBlt")
-	procCreateFontW           = modGdi32.NewProc("CreateFontW")
-	procSetBkMode             = modGdi32.NewProc("SetBkMode")
-	procSetTextColor          = modGdi32.NewProc("SetTextColor")
-	procGetTextExtentPoint32W = modGdi32.NewProc("GetTextExtentPoint32W")
+	procShowWindow                    = modUser32.NewProc("ShowWindow")
+	procInvalidateRect                = modUser32.NewProc("InvalidateRect")
+	procUpdateWindow                  = modUser32.NewProc("UpdateWindow")
+	procBeginPaint                    = modUser32.NewProc("BeginPaint")
+	procEndPaint                      = modUser32.NewProc("EndPaint")
+	procDrawTextW                     = modUser32.NewProc("DrawTextW")
+	procLoadCursorW                   = modUser32.NewProc("LoadCursorW")
+	procSetCursor                     = modUser32.NewProc("SetCursor")
+	procTrackMouseEvent               = modUser32.NewProc("TrackMouseEvent")
+	procMonitorFromRect               = modUser32.NewProc("MonitorFromRect")
+	procGetMonitorInfoW               = modUser32.NewProc("GetMonitorInfoW")
+	procSetWindowCompositionAttribute = modUser32.NewProc("SetWindowCompositionAttribute")
+	procGetDpiForMonitor              = modShcore.NewProc("GetDpiForMonitor")
+	procDwmSetWindowAttribute         = modDwmapi.NewProc("DwmSetWindowAttribute")
+	procDwmExtendFrameIntoClientArea  = modDwmapi.NewProc("DwmExtendFrameIntoClientArea")
+	procDwmGetColorizationColor       = modDwmapi.NewProc("DwmGetColorizationColor")
+	procDwmFlush                      = modDwmapi.NewProc("DwmFlush")
+	procCreateCompatibleDC            = modGdi32.NewProc("CreateCompatibleDC")
+	procDeleteDC                      = modGdi32.NewProc("DeleteDC")
+	procSelectObject                  = modGdi32.NewProc("SelectObject")
+	procBitBlt                        = modGdi32.NewProc("BitBlt")
+	procCreateFontW                   = modGdi32.NewProc("CreateFontW")
+	procSetBkMode                     = modGdi32.NewProc("SetBkMode")
+	procSetTextColor                  = modGdi32.NewProc("SetTextColor")
+	procGetTextExtentPoint32W         = modGdi32.NewProc("GetTextExtentPoint32W")
+	procGdiFlush                      = modGdi32.NewProc("GdiFlush")
 )
+
+type dwmMargins struct {
+	Left, Right, Top, Bottom int32
+}
+
+type accentPolicy struct {
+	AccentState   uint32
+	AccentFlags   uint32
+	GradientColor uint32
+	AnimationId   uint32
+}
+
+type windowCompositionAttribData struct {
+	Attrib uint32
+	Data   uintptr
+	Size   uintptr
+}
 
 type size2D struct {
 	CX, CY int32
@@ -182,90 +220,299 @@ type hitRegion struct {
 }
 
 type flyoutTheme struct {
-	dark          bool
-	windowBg      rgba
-	windowBorder  rgba
-	cardBg        rgba
-	cardHoverBg   rgba
-	cardBorder    rgba
-	divider       rgba
-	trackBg       rgba
-	pillHoverBg   rgba
-	btnBg         rgba
-	btnHoverBg    rgba
-	btnDangerBg   rgba
-	btnDangerText rgba
-	textPrimary   rgba
-	textSecondary rgba
-	textMuted     rgba
-	toggleOffBg   rgba
-	toggleOnBg    rgba
-	toggleThumb   rgba
-	accentBlue    rgba
-	statusOk      rgba
-	statusErr     rgba
+	dark             bool
+	acrylic          bool
+	windowBg         rgba
+	windowBorder     rgba
+	windowInnerRim   rgba
+	cardBg           rgba
+	cardHoverBg      rgba
+	cardPressedBg    rgba
+	cardBorderTop    rgba
+	cardBorderBottom rgba
+	divider          rgba
+	trackBg          rgba
+	trackBorder      rgba
+	pillHoverBg      rgba
+	pillPressedBg    rgba
+	pillNeutralFill  rgba
+	btnBg            rgba
+	btnHoverBg       rgba
+	btnPressedBg     rgba
+	btnBorderTop     rgba
+	btnBorderBottom  rgba
+	btnDangerBg      rgba
+	btnDangerHoverBg rgba
+	btnDangerText    rgba
+	textPrimary      rgba
+	textSecondary    rgba
+	textMuted        rgba
+	toggleOffBg      rgba
+	toggleOffHoverBg rgba
+	toggleOffBorder  rgba
+	toggleOffThumb   rgba
+	toggleOnBg       rgba
+	toggleOnHoverBg  rgba
+	toggleOnPressBg  rgba
+	toggleThumb      rgba
+	accentFill       rgba
+	accentFillHover  rgba
+	accentFillPress  rgba
+	accentBlue       rgba
+	textOnAccent     rgba
+	modeGreenFill    rgba
+	modeAmberFill    rgba
+	modeOrangeFill   rgba
+	statusOk         rgba
+	statusWarn       rgba
+	statusErr        rgba
 }
+
+var defaultFluentAccent = rgba{0, 120, 212, 255}
 
 func getFlyoutTheme(dark bool) flyoutTheme {
+	return buildFlyoutTheme(dark, false, defaultFluentAccent)
+}
+
+func buildFlyoutTheme(dark bool, acrylic bool, baseAccent rgba) flyoutTheme {
+	if baseAccent.A == 0 {
+		baseAccent = defaultFluentAccent
+	}
+	accFill, accHover, accPress, accText := deriveWinUIAccent(baseAccent, dark)
+	onAcc := contrastTextColor(accFill)
+
 	if dark {
+		winBg := rgba{32, 32, 32, 255}
+		if acrylic {
+			winBg = rgba{0, 0, 0, 0}
+		}
 		return flyoutTheme{
-			dark:          true,
-			windowBg:      rgba{28, 31, 38, 255},
-			windowBorder:  rgba{58, 65, 78, 255},
-			cardBg:        rgba{38, 42, 52, 255},
-			cardHoverBg:   rgba{46, 51, 63, 255},
-			cardBorder:    rgba{54, 60, 74, 255},
-			divider:       rgba{52, 58, 72, 255},
-			trackBg:       rgba{24, 27, 34, 255},
-			pillHoverBg:   rgba{48, 54, 68, 255},
-			btnBg:         rgba{44, 49, 60, 255},
-			btnHoverBg:    rgba{58, 65, 79, 255},
-			btnDangerBg:   rgba{127, 29, 29, 255},
-			btnDangerText: rgba{254, 202, 202, 255},
-			textPrimary:   rgba{248, 250, 252, 255},
-			textSecondary: rgba{160, 174, 192, 255},
-			textMuted:     rgba{113, 128, 150, 255},
-			toggleOffBg:   rgba{71, 85, 105, 255},
-			toggleOnBg:    rgba{59, 130, 246, 255},
-			toggleThumb:   rgba{248, 250, 252, 255},
-			accentBlue:    rgba{96, 165, 250, 255},
-			statusOk:      rgba{52, 211, 153, 255},
-			statusErr:     rgba{248, 113, 113, 255},
+			dark:             true,
+			acrylic:          acrylic,
+			windowBg:         winBg,
+			windowBorder:     rgba{117, 117, 117, 102},
+			windowInnerRim:   rgba{255, 255, 255, 16},
+			cardBg:           rgba{255, 255, 255, 14},
+			cardHoverBg:      rgba{255, 255, 255, 23},
+			cardPressedBg:    rgba{255, 255, 255, 10},
+			cardBorderTop:    rgba{255, 255, 255, 24},
+			cardBorderBottom: rgba{0, 0, 0, 48},
+			divider:          rgba{255, 255, 255, 20},
+			trackBg:          rgba{0, 0, 0, 56},
+			trackBorder:      rgba{255, 255, 255, 16},
+			pillHoverBg:      rgba{255, 255, 255, 18},
+			pillPressedBg:    rgba{255, 255, 255, 10},
+			pillNeutralFill:  rgba{255, 255, 255, 42},
+			btnBg:            rgba{255, 255, 255, 16},
+			btnHoverBg:       rgba{255, 255, 255, 25},
+			btnPressedBg:     rgba{255, 255, 255, 9},
+			btnBorderTop:     rgba{255, 255, 255, 30},
+			btnBorderBottom:  rgba{255, 255, 255, 16},
+			btnDangerBg:      rgba{196, 43, 28, 170},
+			btnDangerHoverBg: rgba{196, 43, 28, 220},
+			btnDangerText:    rgba{255, 255, 255, 255},
+			textPrimary:      rgba{255, 255, 255, 255},
+			textSecondary:    rgba{255, 255, 255, 198},
+			textMuted:        rgba{255, 255, 255, 138},
+			toggleOffBg:      rgba{0, 0, 0, 26},
+			toggleOffHoverBg: rgba{255, 255, 255, 16},
+			toggleOffBorder:  rgba{255, 255, 255, 154},
+			toggleOffThumb:   rgba{255, 255, 255, 204},
+			toggleOnBg:       accFill,
+			toggleOnHoverBg:  accHover,
+			toggleOnPressBg:  accPress,
+			toggleThumb:      onAcc,
+			accentFill:       accFill,
+			accentFillHover:  accHover,
+			accentFillPress:  accPress,
+			accentBlue:       accText,
+			textOnAccent:     onAcc,
+			modeGreenFill:    rgba{52, 199, 122, 235},
+			modeAmberFill:    rgba{245, 165, 36, 235},
+			modeOrangeFill:   rgba{242, 118, 52, 235},
+			statusOk:         rgba{108, 203, 95, 255},
+			statusWarn:       rgba{252, 225, 0, 255},
+			statusErr:        rgba{255, 153, 164, 255},
 		}
 	}
+
+	winBg := rgba{243, 243, 243, 255}
+	if acrylic {
+		winBg = rgba{0, 0, 0, 0}
+	}
 	return flyoutTheme{
-		dark:          false,
-		windowBg:      rgba{245, 247, 250, 255},
-		windowBorder:  rgba{216, 222, 232, 255},
-		cardBg:        rgba{255, 255, 255, 255},
-		cardHoverBg:   rgba{248, 250, 252, 255},
-		cardBorder:    rgba{226, 232, 240, 255},
-		divider:       rgba{236, 240, 246, 255},
-		trackBg:       rgba{241, 245, 249, 255},
-		pillHoverBg:   rgba{226, 232, 240, 255},
-		btnBg:         rgba{255, 255, 255, 255},
-		btnHoverBg:    rgba{226, 232, 240, 255},
-		btnDangerBg:   rgba{254, 226, 226, 255},
-		btnDangerText: rgba{185, 28, 28, 255},
-		textPrimary:   rgba{15, 23, 42, 255},
-		textSecondary: rgba{71, 85, 105, 255},
-		textMuted:     rgba{148, 163, 184, 255},
-		toggleOffBg:   rgba{203, 213, 225, 255},
-		toggleOnBg:    rgba{37, 99, 235, 255},
-		toggleThumb:   rgba{255, 255, 255, 255},
-		accentBlue:    rgba{37, 99, 235, 255},
-		statusOk:      rgba{22, 163, 74, 255},
-		statusErr:     rgba{220, 38, 38, 255},
+		dark:             false,
+		acrylic:          acrylic,
+		windowBg:         winBg,
+		windowBorder:     rgba{0, 0, 0, 32},
+		windowInnerRim:   rgba{255, 255, 255, 140},
+		cardBg:           rgba{255, 255, 255, 178},
+		cardHoverBg:      rgba{255, 255, 255, 214},
+		cardPressedBg:    rgba{249, 249, 249, 135},
+		cardBorderTop:    rgba{0, 0, 0, 15},
+		cardBorderBottom: rgba{0, 0, 0, 28},
+		divider:          rgba{0, 0, 0, 15},
+		trackBg:          rgba{0, 0, 0, 13},
+		trackBorder:      rgba{0, 0, 0, 14},
+		pillHoverBg:      rgba{0, 0, 0, 14},
+		pillPressedBg:    rgba{0, 0, 0, 22},
+		pillNeutralFill:  rgba{96, 108, 124, 220},
+		btnBg:            rgba{255, 255, 255, 184},
+		btnHoverBg:       rgba{249, 249, 249, 135},
+		btnPressedBg:     rgba{249, 249, 249, 90},
+		btnBorderTop:     rgba{0, 0, 0, 16},
+		btnBorderBottom:  rgba{0, 0, 0, 42},
+		btnDangerBg:      rgba{196, 43, 28, 220},
+		btnDangerHoverBg: rgba{196, 43, 28, 240},
+		btnDangerText:    rgba{255, 255, 255, 255},
+		textPrimary:      rgba{0, 0, 0, 228},
+		textSecondary:    rgba{0, 0, 0, 155},
+		textMuted:        rgba{0, 0, 0, 114},
+		toggleOffBg:      rgba{0, 0, 0, 6},
+		toggleOffHoverBg: rgba{0, 0, 0, 14},
+		toggleOffBorder:  rgba{0, 0, 0, 154},
+		toggleOffThumb:   rgba{0, 0, 0, 158},
+		toggleOnBg:       accFill,
+		toggleOnHoverBg:  accHover,
+		toggleOnPressBg:  accPress,
+		toggleThumb:      onAcc,
+		accentFill:       accFill,
+		accentFillHover:  accHover,
+		accentFillPress:  accPress,
+		accentBlue:       accText,
+		textOnAccent:     onAcc,
+		modeGreenFill:    rgba{15, 123, 15, 235},
+		modeAmberFill:    rgba{180, 96, 8, 235},
+		modeOrangeFill:   rgba{198, 66, 18, 235},
+		statusOk:         rgba{15, 123, 15, 255},
+		statusWarn:       rgba{157, 93, 0, 255},
+		statusErr:        rgba{196, 43, 28, 255},
 	}
 }
 
-func isSystemDarkTheme() bool {
+func rgbToHSL(c rgba) (h, s, l float64) {
+	r := float64(c.R) / 255.0
+	g := float64(c.G) / 255.0
+	b := float64(c.B) / 255.0
+	mx := math.Max(r, math.Max(g, b))
+	mn := math.Min(r, math.Min(g, b))
+	l = (mx + mn) * 0.5
+	d := mx - mn
+	if d < 1e-6 {
+		return 0, 0, l
+	}
+	if l > 0.5 {
+		s = d / (2.0 - mx - mn)
+	} else {
+		s = d / (mx + mn)
+	}
+	switch mx {
+	case r:
+		h = (g - b) / d
+		if g < b {
+			h += 6
+		}
+	case g:
+		h = (b-r)/d + 2
+	default:
+		h = (r-g)/d + 4
+	}
+	h /= 6.0
+	return h, s, l
+}
+
+func hslToRGB(h, s, l float64, a uint8) rgba {
+	clamp01 := func(v float64) float64 {
+		if v < 0 {
+			return 0
+		}
+		if v > 1 {
+			return 1
+		}
+		return v
+	}
+	s = clamp01(s)
+	l = clamp01(l)
+	if s < 1e-6 {
+		v := uint8(clamp255(l * 255.0))
+		return rgba{v, v, v, a}
+	}
+	var q float64
+	if l < 0.5 {
+		q = l * (1 + s)
+	} else {
+		q = l + s - l*s
+	}
+	p := 2*l - q
+	hue2rgb := func(t float64) float64 {
+		for t < 0 {
+			t += 1
+		}
+		for t > 1 {
+			t -= 1
+		}
+		switch {
+		case t < 1.0/6.0:
+			return p + (q-p)*6*t
+		case t < 0.5:
+			return q
+		case t < 2.0/3.0:
+			return p + (q-p)*(2.0/3.0-t)*6
+		default:
+			return p
+		}
+	}
+	return rgba{
+		R: uint8(clamp255(hue2rgb(h+1.0/3.0) * 255.0)),
+		G: uint8(clamp255(hue2rgb(h) * 255.0)),
+		B: uint8(clamp255(hue2rgb(h-1.0/3.0) * 255.0)),
+		A: a,
+	}
+}
+
+// deriveWinUIAccent 按 WinUI 3 Fluent 2 规范从系统主题色推算深/浅色模式下的填充、悬停、按压和文字强调色。
+func deriveWinUIAccent(base rgba, dark bool) (fill, hover, press, text rgba) {
+	h, s, l := rgbToHSL(base)
+	if s < 0.12 {
+		// 极低饱和度的灰色系统主题色时回退到 WinUI 3 默认蓝，保证控件选中状态清晰可辨
+		h, s, l = rgbToHSL(defaultFluentAccent)
+	}
+	if dark {
+		fillL := math.Max(0.64, math.Min(0.74, l+0.22))
+		fillS := math.Min(0.95, s*1.02)
+		fill = hslToRGB(h, fillS, fillL, 255)
+		hover = hslToRGB(h, fillS, math.Min(0.78, fillL+0.03), 232)
+		press = hslToRGB(h, fillS, math.Max(0.56, fillL-0.05), 205)
+		text = hslToRGB(h, math.Min(0.98, fillS+0.04), math.Min(0.82, fillL+0.09), 255)
+		return fill, hover, press, text
+	}
+	fillL := math.Max(0.34, math.Min(0.44, l-0.05))
+	fillS := math.Min(0.95, s)
+	fill = hslToRGB(h, fillS, fillL, 255)
+	hover = hslToRGB(h, fillS, math.Min(0.49, fillL+0.04), 232)
+	press = hslToRGB(h, fillS, math.Max(0.28, fillL-0.04), 208)
+	text = hslToRGB(h, fillS, math.Max(0.28, fillL-0.04), 255)
+	return fill, hover, press, text
+}
+
+func relativeLuminance(c rgba) float64 {
+	return (0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)) / 255.0
+}
+
+func contrastTextColor(bg rgba) rgba {
+	if relativeLuminance(bg) > 0.54 {
+		return rgba{14, 18, 24, 255}
+	}
+	return rgba{255, 255, 255, 255}
+}
+
+func queryPersonalizeDWORD(name string, defaultVal uint32) uint32 {
 	subKey, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
-	valName, _ := syscall.UTF16PtrFromString(`AppsUseLightTheme`)
+	valName, _ := syscall.UTF16PtrFromString(name)
 	var hKey uintptr
 	ret, _, _ := procRegOpenKeyExW.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subKey)), 0, keyQueryValue, uintptr(unsafe.Pointer(&hKey)))
 	if ret != 0 {
-		return false
+		return defaultVal
 	}
 	defer procRegCloseKey.Call(hKey)
 
@@ -281,9 +528,62 @@ func isSystemDarkTheme() bool {
 		uintptr(unsafe.Pointer(&size)),
 	)
 	if ret != 0 || typ != regDword {
-		return false
+		return defaultVal
 	}
-	return val == 0
+	return val
+}
+
+func isSystemDarkTheme() bool {
+	return queryPersonalizeDWORD("AppsUseLightTheme", 1) == 0
+}
+
+func isSystemTransparencyEnabled() bool {
+	return queryPersonalizeDWORD("EnableTransparency", 1) != 0
+}
+
+func getSystemAccentColor() rgba {
+	// 1. 优先读取 HKCU\Software\Microsoft\Windows\DWM\AccentColor (0xAABBGGRR)
+	subKey, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\DWM`)
+	valName, _ := syscall.UTF16PtrFromString(`AccentColor`)
+	var hKey uintptr
+	if ret, _, _ := procRegOpenKeyExW.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subKey)), 0, keyQueryValue, uintptr(unsafe.Pointer(&hKey))); ret == 0 {
+		var typ uint32
+		var val uint32
+		size := uint32(unsafe.Sizeof(val))
+		qret, _, _ := procRegQueryValueExW.Call(
+			hKey,
+			uintptr(unsafe.Pointer(valName)),
+			0,
+			uintptr(unsafe.Pointer(&typ)),
+			uintptr(unsafe.Pointer(&val)),
+			uintptr(unsafe.Pointer(&size)),
+		)
+		procRegCloseKey.Call(hKey)
+		if qret == 0 && typ == regDword && (val&0x00FFFFFF) != 0 {
+			return rgba{
+				R: uint8(val & 0xFF),
+				G: uint8((val >> 8) & 0xFF),
+				B: uint8((val >> 16) & 0xFF),
+				A: 255,
+			}
+		}
+	}
+
+	// 2. 回退到 DwmGetColorizationColor (0xAARRGGBB)
+	if procDwmGetColorizationColor.Find() == nil {
+		var color uint32
+		var opaqueBlend int32
+		hr, _, _ := procDwmGetColorizationColor.Call(uintptr(unsafe.Pointer(&color)), uintptr(unsafe.Pointer(&opaqueBlend)))
+		if hr == 0 && (color&0x00FFFFFF) != 0 {
+			return rgba{
+				R: uint8((color >> 16) & 0xFF),
+				G: uint8((color >> 8) & 0xFF),
+				B: uint8(color & 0xFF),
+				A: 255,
+			}
+		}
+	}
+	return defaultFluentAccent
 }
 
 type flyoutLayout struct {
@@ -575,26 +875,32 @@ func computeFlyoutPosition(cursor point, work rect, w, h int32, dpi int) (x, y i
 }
 
 type flyoutWindow struct {
-	app            *trayApp
-	hwnd           uintptr
-	visible        bool
-	view           flyoutView
-	dpi            int
-	theme          flyoutTheme
-	layout         flyoutLayout
-	hits           []hitRegion
-	hoverAction    flyoutAction
-	pressedAction  flyoutAction
-	trackingMouse  bool
-	busy           bool
-	busyKind       flyoutAction
-	lastHiddenAt   time.Time
-	autoStartOn    bool
-	iconCache      map[string]*image.NRGBA
-	cursorArrow    uintptr
-	cursorHand     uintptr
-	cbMu           sync.Mutex
-	pendingUICalls []func()
+	app             *trayApp
+	hwnd            uintptr
+	visible         bool
+	view            flyoutView
+	dpi             int
+	theme           flyoutTheme
+	acrylicActive   bool
+	nativeBackdrop  bool
+	wcaActive       bool
+	dwmReady        bool
+	dwmDark         bool
+	dwmTransparency bool
+	layout          flyoutLayout
+	hits            []hitRegion
+	hoverAction     flyoutAction
+	pressedAction   flyoutAction
+	trackingMouse   bool
+	busy            bool
+	busyKind        flyoutAction
+	lastHiddenAt    time.Time
+	autoStartOn     bool
+	iconCache       map[string]*image.NRGBA
+	cursorArrow     uintptr
+	cursorHand      uintptr
+	cbMu            sync.Mutex
+	pendingUICalls  []func()
 }
 
 var (
@@ -628,11 +934,13 @@ func newFlyoutWindow(app *trayApp) (*flyoutWindow, error) {
 		return nil, flyoutClassRegErr
 	}
 
+	// WS_POPUP | WS_THICKFRAME 保留 DWM 帧元数据以支持 Win11 原生亚克力与投影，
+	// 实际非客户区边框通过 WM_NCCALCSIZE 归零并通过 WM_NCHITTEST 禁止缩放。
 	hwnd, _, err := procCreateWindowExW.Call(
 		uintptr(wsExTopmost|wsExToolWindow),
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(winTitle)),
-		uintptr(wsPopup),
+		uintptr(wsPopup|wsThickFrame),
 		0, 0, 1, 1,
 		0, 0, hInst, 0,
 	)
@@ -644,12 +952,11 @@ func newFlyoutWindow(app *trayApp) (*flyoutWindow, error) {
 		app:         app,
 		hwnd:        hwnd,
 		dpi:         96,
-		theme:       getFlyoutTheme(isSystemDarkTheme()),
 		iconCache:   make(map[string]*image.NRGBA),
 		cursorArrow: arrow,
 		cursorHand:  hand,
 	}
-	fw.applyDWMStyle()
+	fw.refreshThemeAndBackdrop()
 	globalFlyout = fw
 	return fw, nil
 }
@@ -662,18 +969,119 @@ func (f *flyoutWindow) destroy() {
 	f.hwnd = 0
 }
 
-func (f *flyoutWindow) applyDWMStyle() {
+func (f *flyoutWindow) setWindowCompositionAccent(state uint32, gradientColor uint32) bool {
+	if f.hwnd == 0 || procSetWindowCompositionAttribute.Find() != nil {
+		return false
+	}
+	policy := accentPolicy{
+		AccentState:   state,
+		GradientColor: gradientColor,
+	}
+	data := windowCompositionAttribData{
+		Attrib: wcaAccentPolicy,
+		Data:   uintptr(unsafe.Pointer(&policy)),
+		Size:   unsafe.Sizeof(policy),
+	}
+	ret, _, _ := procSetWindowCompositionAttribute.Call(f.hwnd, uintptr(unsafe.Pointer(&data)))
+	return ret != 0
+}
+
+func (f *flyoutWindow) refreshThemeAndBackdrop() {
+	dark := isSystemDarkTheme()
+	accent := getSystemAccentColor()
+	f.applyDWMStyle(dark)
+	f.theme = buildFlyoutTheme(dark, f.acrylicActive, accent)
+}
+
+func (f *flyoutWindow) setCloak(cloaked bool) {
 	if f.hwnd == 0 || procDwmSetWindowAttribute.Find() != nil {
 		return
 	}
-	corner := uint32(dwmwcpRound)
-	procDwmSetWindowAttribute.Call(f.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&corner)), 4)
-
-	var dark uint32
-	if f.theme.dark {
-		dark = 1
+	var v uint32
+	if cloaked {
+		v = 1
 	}
-	procDwmSetWindowAttribute.Call(f.hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&dark)), 4)
+	procDwmSetWindowAttribute.Call(f.hwnd, dwmwaCloak, uintptr(unsafe.Pointer(&v)), 4)
+}
+
+func (f *flyoutWindow) applyDWMStyle(dark bool) {
+	if f.hwnd == 0 {
+		return
+	}
+	transparencyOn := isSystemTransparencyEnabled()
+	// 状态未变化时直接跳过，避免每次打开重复重置 DWM 材质管线导致闪烁
+	if f.dwmReady && f.dwmDark == dark && f.dwmTransparency == transparencyOn {
+		return
+	}
+	f.dwmReady = true
+	f.dwmDark = dark
+	f.dwmTransparency = transparencyOn
+	f.acrylicActive = false
+	f.nativeBackdrop = false
+
+	hasDWM := procDwmSetWindowAttribute.Find() == nil
+	if hasDWM {
+		// 禁用 WS_THICKFRAME 默认弹出/关闭过渡动画，避免显示首帧时闪现不透明快照
+		disableAnim := uint32(1)
+		procDwmSetWindowAttribute.Call(f.hwnd, dwmwaTransitionsForceDisabled, uintptr(unsafe.Pointer(&disableAnim)), 4)
+
+		corner := uint32(dwmwcpRound)
+		procDwmSetWindowAttribute.Call(f.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&corner)), 4)
+
+		var darkVal uint32
+		if dark {
+			darkVal = 1
+		}
+		procDwmSetWindowAttribute.Call(f.hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&darkVal)), 4)
+	}
+
+	if transparencyOn {
+		// 1. 优先尝试 Windows 11 22H2+ 官方系统级亚克力材质 (DWMSBT_TRANSIENTWINDOW)
+		if hasDWM && procDwmExtendFrameIntoClientArea.Find() == nil {
+			if f.wcaActive {
+				f.setWindowCompositionAccent(accentDisabled, 0)
+				f.wcaActive = false
+			}
+			margins := dwmMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
+			hrExt, _, _ := procDwmExtendFrameIntoClientArea.Call(f.hwnd, uintptr(unsafe.Pointer(&margins)))
+			backdrop := uint32(dwmsbtTransientWindow)
+			hrBg, _, _ := procDwmSetWindowAttribute.Call(f.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)
+			if hrExt == 0 && hrBg == 0 {
+				f.acrylicActive = true
+				f.nativeBackdrop = true
+				procSetWindowPos.Call(f.hwnd, 0, 0, 0, 0, 0, uintptr(swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged))
+				return
+			}
+		}
+
+		// 2. Win11 21H2 / Win10 1803+ 回退到 SetWindowCompositionAttribute 亚克力
+		var tint uint32 = 0xCCF3F3F3 // AABBGGRR 浅色毛玻璃
+		if dark {
+			tint = 0xCC202020 // AABBGGRR 深色毛玻璃
+		}
+		if f.setWindowCompositionAccent(accentEnableAcrylicBlurBehind, tint) {
+			f.wcaActive = true
+			f.acrylicActive = true
+			f.nativeBackdrop = false
+			procSetWindowPos.Call(f.hwnd, 0, 0, 0, 0, 0, uintptr(swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged))
+			return
+		}
+	}
+
+	// 3. 系统关闭透明效果或不支持亚克力时，干净回退到 WinUI 3 不透明纯色背景
+	if hasDWM {
+		none := uint32(dwmsbtNone)
+		procDwmSetWindowAttribute.Call(f.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&none)), 4)
+	}
+	if procDwmExtendFrameIntoClientArea.Find() == nil {
+		zero := dwmMargins{}
+		procDwmExtendFrameIntoClientArea.Call(f.hwnd, uintptr(unsafe.Pointer(&zero)))
+	}
+	if f.wcaActive {
+		f.setWindowCompositionAccent(accentDisabled, 0)
+		f.wcaActive = false
+	}
+	procSetWindowPos.Call(f.hwnd, 0, 0, 0, 0, 0, uintptr(swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged))
 }
 
 func (f *flyoutWindow) queryMonitorAndDPI(pt point) (rect, int) {
@@ -725,8 +1133,7 @@ func (f *flyoutWindow) show() {
 	f.app.checkPowerTransition()
 	f.app.updateTrayIcon("", "", 0)
 	f.autoStartOn = IsAutoStartEnabled()
-	f.theme = getFlyoutTheme(isSystemDarkTheme())
-	f.applyDWMStyle()
+	f.refreshThemeAndBackdrop()
 
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -741,6 +1148,9 @@ func (f *flyoutWindow) show() {
 	x, y := computeFlyoutPosition(pt, work, f.layout.width, f.layout.height, dpi)
 	f.visible = true
 
+	// 先通过 DWMWA_CLOAK 隐身完成定位、前景激活（让亚克力进入激活态）和首帧绘制，
+	// 再等 DWM 提交后一次性显形，彻底消除“先闪不透明/空帧再切亚克力”的问题。
+	f.setCloak(true)
 	procSetWindowPos.Call(
 		f.hwnd,
 		hwndTopmost,
@@ -752,6 +1162,10 @@ func (f *flyoutWindow) show() {
 	)
 	procSetForegroundWindow.Call(f.hwnd)
 	f.repaint()
+	if procDwmFlush.Find() == nil {
+		procDwmFlush.Call()
+	}
+	f.setCloak(false)
 }
 
 func (f *flyoutWindow) hide() {
@@ -1183,11 +1597,31 @@ func (f *flyoutWindow) runAsync(kind flyoutAction, work func() error) {
 // ---------- 窗口过程 ----------
 
 func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	// 无边框 DWM 帧处理必须在创建阶段即生效（早于 globalFlyout 赋值）
+	switch message {
+	case wmNcCalcSize:
+		return 0
+	case wmNcHitTest:
+		return htClient
+	case wmNcActivate:
+		// 传 lParam = -1 给 DefWindowProcW：正常向 DWM 同步窗口激活态（确保亚克力激活），
+		// 同时跳过传统非客户区边框重绘，避免激活瞬间闪烁。
+		ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, ^uintptr(0))
+		return ret
+	}
+
 	f := globalFlyout
 	if f != nil && f.hwnd == hwnd {
 		switch message {
 		case wmFlyoutCallback:
 			f.drainUI()
+			return 0
+
+		case wmSettingChange, wmDwmColorizationColorChanged:
+			f.refreshThemeAndBackdrop()
+			if f.visible {
+				f.repaint()
+			}
 			return 0
 
 		case wmActivate:
@@ -1327,43 +1761,76 @@ func newDIBCanvas(w, h int) (uintptr, *dibCanvas) {
 	}
 }
 
-func packOpaqueBGRA(c rgba) uint32 {
-	return (0xFF << 24) | (uint32(c.R) << 16) | (uint32(c.G) << 8) | uint32(c.B)
+func packPremulBGRA(c rgba) uint32 {
+	if c.A == 0 {
+		return 0
+	}
+	if c.A == 255 {
+		return (0xFF << 24) | (uint32(c.R) << 16) | (uint32(c.G) << 8) | uint32(c.B)
+	}
+	a := float64(c.A) / 255.0
+	r := uint32(clamp255(float64(c.R) * a))
+	g := uint32(clamp255(float64(c.G) * a))
+	b := uint32(clamp255(float64(c.B) * a))
+	return (uint32(c.A) << 24) | (r << 16) | (g << 8) | b
 }
 
 func (c *dibCanvas) clear(bg rgba) {
-	p := packOpaqueBGRA(bg)
+	p := packPremulBGRA(bg)
 	for i := range c.pixels {
 		c.pixels[i] = p
 	}
 }
 
+// blendPixel 使用标准 Porter-Duff SrcOver 预乘 Alpha 混合写入像素，兼容 DWM 亚克力透明合成。
 func (c *dibCanvas) blendPixel(x, y int, src rgba, cov float64) {
 	if x < 0 || x >= c.w || y < 0 || y >= c.h || cov <= 0 {
 		return
 	}
-	alpha := (float64(src.A) / 255.0) * cov
-	if alpha <= 0.001 {
+	sa := (float64(src.A) / 255.0) * cov
+	if sa <= 0.001 {
 		return
 	}
 	idx := y*c.w + x
-	if alpha >= 0.999 {
-		c.pixels[idx] = packOpaqueBGRA(src)
+	if sa >= 0.999 {
+		c.pixels[idx] = (0xFF << 24) | (uint32(src.R) << 16) | (uint32(src.G) << 8) | uint32(src.B)
 		return
 	}
 	dst := c.pixels[idx]
+	da := float64((dst>>24)&0xFF) / 255.0
 	dr := float64((dst >> 16) & 0xFF)
 	dg := float64((dst >> 8) & 0xFF)
 	db := float64(dst & 0xFF)
-	inv := 1.0 - alpha
-	r := uint32(clamp255(float64(src.R)*alpha + dr*inv))
-	g := uint32(clamp255(float64(src.G)*alpha + dg*inv))
-	b := uint32(clamp255(float64(src.B)*alpha + db*inv))
-	c.pixels[idx] = (0xFF << 24) | (r << 16) | (g << 8) | b
+	inv := 1.0 - sa
+
+	outA := sa + da*inv
+	outA8 := uint32(clamp255(outA * 255.0))
+	if outA8 == 0 {
+		c.pixels[idx] = 0
+		return
+	}
+	r := uint32(clamp255(float64(src.R)*sa + dr*inv))
+	g := uint32(clamp255(float64(src.G)*sa + dg*inv))
+	b := uint32(clamp255(float64(src.B)*sa + db*inv))
+	if r > outA8 {
+		r = outA8
+	}
+	if g > outA8 {
+		g = outA8
+	}
+	if b > outA8 {
+		b = outA8
+	}
+	c.pixels[idx] = (outA8 << 24) | (r << 16) | (g << 8) | b
 }
 
 // fillRoundedRect 使用解析 SDF 平滑抗锯齿绘制圆角矩形及可选描边。
 func (c *dibCanvas) fillRoundedRect(r rect, radius float64, fill rgba, border rgba, borderW float64) {
+	c.fillElevatedRoundedRect(r, radius, fill, border, border, borderW)
+}
+
+// fillElevatedRoundedRect 绘制带 WinUI 3 顶部/底部渐变立体描边（ControlElevationBorder）的圆角矩形。
+func (c *dibCanvas) fillElevatedRoundedRect(r rect, radius float64, fill, borderTop, borderBottom rgba, borderW float64) {
 	x0 := int(r.Left) - 1
 	y0 := int(r.Top) - 1
 	x1 := int(r.Right) + 1
@@ -1390,9 +1857,30 @@ func (c *dibCanvas) fillRoundedRect(r rect, radius float64, fill rgba, border rg
 	if radius > hy {
 		radius = hy
 	}
+	hasBorder := borderW > 0 && (borderTop.A > 0 || borderBottom.A > 0)
+	gradBorder := borderTop != borderBottom
+	spanY := float64(r.Bottom - r.Top)
+	if spanY < 1 {
+		spanY = 1
+	}
 
 	for y := y0; y < y1; y++ {
 		py := float64(y) + 0.5
+		bCol := borderTop
+		if gradBorder {
+			t := (py - float64(r.Top)) / spanY
+			if t < 0 {
+				t = 0
+			} else if t > 1 {
+				t = 1
+			}
+			bCol = rgba{
+				R: uint8(clamp255(float64(borderTop.R)*(1-t) + float64(borderBottom.R)*t)),
+				G: uint8(clamp255(float64(borderTop.G)*(1-t) + float64(borderBottom.G)*t)),
+				B: uint8(clamp255(float64(borderTop.B)*(1-t) + float64(borderBottom.B)*t)),
+				A: uint8(clamp255(float64(borderTop.A)*(1-t) + float64(borderBottom.A)*t)),
+			}
+		}
 		for x := x0; x < x1; x++ {
 			px := float64(x) + 0.5
 			d := sdRoundedBox(px, py, cx, cy, hx, hy, radius)
@@ -1400,14 +1888,14 @@ func (c *dibCanvas) fillRoundedRect(r rect, radius float64, fill rgba, border rg
 				continue
 			}
 			outerCov := smoothstep(0.5, -0.5, d)
-			if borderW > 0 && border.A > 0 {
+			if hasBorder {
 				innerCov := smoothstep(0.5, -0.5, d+borderW)
 				if fill.A > 0 && innerCov > 0 {
 					c.blendPixel(x, y, fill, innerCov)
 				}
 				borderCov := outerCov - innerCov
-				if borderCov > 0 {
-					c.blendPixel(x, y, border, borderCov)
+				if borderCov > 0 && bCol.A > 0 {
+					c.blendPixel(x, y, bCol, borderCov)
 				}
 			} else if fill.A > 0 {
 				c.blendPixel(x, y, fill, outerCov)
@@ -1521,10 +2009,6 @@ func createUIFont(heightPx int32, weight int32) uintptr {
 	return h
 }
 
-func colorRef(c rgba) uintptr {
-	return uintptr(uint32(c.R) | (uint32(c.G) << 8) | (uint32(c.B) << 16))
-}
-
 func measureTextWidth(hdc uintptr, font uintptr, text string) int32 {
 	if text == "" {
 		return 0
@@ -1540,49 +2024,213 @@ func measureTextWidth(hdc uintptr, font uintptr, text string) int32 {
 	return sz.CX
 }
 
-func drawTextLine(hdc uintptr, font uintptr, r rect, text string, col rgba, flags uint32) {
-	if text == "" {
-		return
-	}
-	oldFont, _, _ := procSelectObject.Call(hdc, font)
-	procSetTextColor.Call(hdc, colorRef(col))
-	p, _ := syscall.UTF16PtrFromString(text)
-	rc := r
-	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(p)), ^uintptr(0), uintptr(unsafe.Pointer(&rc)), uintptr(flags|dtSingleLine|dtVCenter|dtEndEllipsis|dtNoPrefix))
-	procSelectObject.Call(hdc, oldFont)
+// textSurface 使用离屏 32 位黑底白字 ClearType 字形缓冲区提取灰度覆盖率，
+// 再以预乘 Alpha 合成到主 dibCanvas，彻底规避 GDI DrawTextW 在 DWM 亚克力窗口上清零 Alpha 的问题。
+type textSurface struct {
+	dc     uintptr
+	bmp    uintptr
+	oldBmp uintptr
+	w, h   int
+	pixels []uint32
 }
 
-func (f *flyoutWindow) drawToggle(cv *dibCanvas, r rect, on bool, disabled bool, hovered bool) {
+func newTextSurface(refDC uintptr, w, h int) *textSurface {
+	hBmp, cv := newDIBCanvas(w, h)
+	if hBmp == 0 || cv == nil {
+		return nil
+	}
+	dc, _, _ := procCreateCompatibleDC.Call(refDC)
+	if dc == 0 {
+		procDeleteObject.Call(hBmp)
+		return nil
+	}
+	oldBmp, _, _ := procSelectObject.Call(dc, hBmp)
+	procSetBkMode.Call(dc, transparentBkMode)
+	procSetTextColor.Call(dc, 0x00FFFFFF)
+	return &textSurface{
+		dc:     dc,
+		bmp:    hBmp,
+		oldBmp: oldBmp,
+		w:      w,
+		h:      h,
+		pixels: cv.pixels,
+	}
+}
+
+func (ts *textSurface) close() {
+	if ts == nil {
+		return
+	}
+	if ts.dc != 0 {
+		if ts.oldBmp != 0 {
+			procSelectObject.Call(ts.dc, ts.oldBmp)
+		}
+		procDeleteDC.Call(ts.dc)
+		ts.dc = 0
+	}
+	if ts.bmp != 0 {
+		procDeleteObject.Call(ts.bmp)
+		ts.bmp = 0
+	}
+}
+
+func (ts *textSurface) measureWidth(font uintptr, text string) int32 {
+	if ts == nil || ts.dc == 0 {
+		return 0
+	}
+	return measureTextWidth(ts.dc, font, text)
+}
+
+func (ts *textSurface) drawTextLine(cv *dibCanvas, font uintptr, r rect, text string, col rgba, flags uint32) {
+	if ts == nil || cv == nil || text == "" || col.A == 0 {
+		return
+	}
+	x0 := int(r.Left) - 2
+	y0 := int(r.Top) - 2
+	x1 := int(r.Right) + 2
+	y1 := int(r.Bottom) + 2
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 > ts.w {
+		x1 = ts.w
+	}
+	if y1 > ts.h {
+		y1 = ts.h
+	}
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+
+	// 仅清空当前文字区域像素（全零黑底）
+	for y := y0; y < y1; y++ {
+		row := y * ts.w
+		for x := x0; x < x1; x++ {
+			ts.pixels[row+x] = 0
+		}
+	}
+
+	oldFont, _, _ := procSelectObject.Call(ts.dc, font)
+	p, _ := syscall.UTF16PtrFromString(text)
+	rc := r
+	procDrawTextW.Call(ts.dc, uintptr(unsafe.Pointer(p)), ^uintptr(0), uintptr(unsafe.Pointer(&rc)), uintptr(flags|dtSingleLine|dtVCenter|dtEndEllipsis|dtNoPrefix))
+	procSelectObject.Call(ts.dc, oldFont)
+	procGdiFlush.Call()
+
+	// 深色文字（浅色模式）使用轻微感知伽马增强笔画清晰度，浅色文字保持原始灰度平滑度
+	darkGlyph := relativeLuminance(col) < 0.45
+	for y := y0; y < y1; y++ {
+		row := y * ts.w
+		for x := x0; x < x1; x++ {
+			px := ts.pixels[row+x] & 0x00FFFFFF
+			if px == 0 {
+				continue
+			}
+			r8 := (px >> 16) & 0xFF
+			g8 := (px >> 8) & 0xFF
+			b8 := px & 0xFF
+			cov := float64(r8+g8+b8) / (3.0 * 255.0)
+			if darkGlyph && cov < 0.99 {
+				cov = math.Pow(cov, 0.86)
+			}
+			cv.blendPixel(x, y, col, cov)
+		}
+	}
+}
+
+// drawToggle 按 WinUI 3 ToggleSwitch 规范绘制：关闭态空心描边 + 小圆点，开启态系统强调色填充 + 高对比圆点，并支持悬停/按压微反馈。
+func (f *flyoutWindow) drawToggle(cv *dibCanvas, r rect, on bool, disabled bool, hovered bool, pressed bool) {
 	th := f.theme
 	h := float64(r.Bottom - r.Top)
 	rad := h * 0.5
-	trackCol := th.toggleOffBg
+	px1 := math.Max(1.0, float64(f.dpi)/96.0)
+
 	if on {
-		trackCol = th.toggleOnBg
+		trackCol := th.toggleOnBg
+		if disabled {
+			trackCol = th.trackBg
+		} else if pressed {
+			trackCol = th.toggleOnPressBg
+		} else if hovered {
+			trackCol = th.toggleOnHoverBg
+		}
+		cv.fillRoundedRect(r, rad, trackCol, rgba{}, 0)
+
+		thumbR := h * 0.30
+		if hovered && !disabled {
+			thumbR = h * 0.33
+		}
+		thumbCol := th.toggleThumb
+		if disabled {
+			thumbCol = th.textMuted
+		}
+		cy := float64(r.Top+r.Bottom) * 0.5
+		if pressed && !disabled {
+			pillW := thumbR * 2.55
+			right := float64(r.Right) - (h*0.5 - thumbR)
+			pill := rect{
+				Left:   int32(math.Round(right - pillW)),
+				Top:    int32(math.Round(cy - thumbR)),
+				Right:  int32(math.Round(right)),
+				Bottom: int32(math.Round(cy + thumbR)),
+			}
+			cv.fillRoundedRect(pill, thumbR, thumbCol, rgba{}, 0)
+		} else {
+			cx := float64(r.Right) - h*0.5
+			cv.fillCircle(cx, cy, thumbR, thumbCol)
+		}
+		return
 	}
+
+	// 关闭态：WinUI 3 标志性空心描边轨道
+	trackCol := th.toggleOffBg
+	borderCol := th.toggleOffBorder
 	if disabled {
 		trackCol = th.trackBg
+		borderCol = th.divider
+	} else if pressed {
+		trackCol = th.pillPressedBg
 	} else if hovered {
-		if on {
-			trackCol = lerpColor(trackCol, rgba{255, 255, 255, 255}, 0.12)
-		} else {
-			trackCol = lerpColor(trackCol, th.textPrimary, 0.12)
-		}
+		trackCol = th.toggleOffHoverBg
 	}
-	cv.fillRoundedRect(r, rad, trackCol, rgba{}, 0)
+	cv.fillRoundedRect(r, rad, trackCol, borderCol, px1)
 
-	pad := h * 0.16
-	thumbR := (h - pad*2) * 0.5
-	cx := float64(r.Left) + pad + thumbR
-	if on {
-		cx = float64(r.Right) - pad - thumbR
+	thumbR := h * 0.27
+	if hovered && !disabled {
+		thumbR = h * 0.31
 	}
-	cy := float64(r.Top+r.Bottom) * 0.5
-	thumbCol := th.toggleThumb
+	thumbCol := th.toggleOffThumb
 	if disabled {
 		thumbCol = th.textMuted
 	}
-	cv.fillCircle(cx, cy, thumbR, thumbCol)
+	cy := float64(r.Top+r.Bottom) * 0.5
+	if pressed && !disabled {
+		pillW := thumbR * 2.55
+		left := float64(r.Left) + (h*0.5 - thumbR)
+		pill := rect{
+			Left:   int32(math.Round(left)),
+			Top:    int32(math.Round(cy - thumbR)),
+			Right:  int32(math.Round(left + pillW)),
+			Bottom: int32(math.Round(cy + thumbR)),
+		}
+		cv.fillRoundedRect(pill, thumbR, thumbCol, rgba{}, 0)
+	} else {
+		cx := float64(r.Left) + h*0.5
+		cv.fillCircle(cx, cy, thumbR, thumbCol)
+	}
+}
+
+func (f *flyoutWindow) actionFill(act flyoutAction, base, hover, press rgba) rgba {
+	if f.pressedAction == act {
+		return press
+	}
+	if f.hoverAction == act {
+		return hover
+	}
+	return base
 }
 
 func (f *flyoutWindow) paint(hdc uintptr) {
@@ -1603,48 +2251,61 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	oldBmp, _, _ := procSelectObject.Call(memDC, hBmp)
 	defer procSelectObject.Call(memDC, oldBmp)
 
+	ts := newTextSurface(hdc, w, h)
+	if ts == nil {
+		return
+	}
+	defer ts.close()
+
 	s := func(dip int) float64 { return float64(scaleDIP(dip, f.dpi)) }
 	px1 := math.Max(1.0, float64(f.dpi)/96.0)
 
-	// 1. 窗口背景与 1px 外框（Win10 兜底，Win11 由 DWM 叠加圆角和投影）
+	// 1. 窗口底层：亚克力模式保持全透明以透出 DWM 实时毛玻璃；非透明兜底则铺设 WinUI 3 纯色表面
 	cv.clear(th.windowBg)
-	cv.fillRoundedRect(rect{0, 0, L.width, L.height}, s(8), rgba{}, th.windowBorder, px1)
+	if !f.nativeBackdrop {
+		cv.fillRoundedRect(rect{0, 0, L.width, L.height}, s(8), rgba{}, th.windowBorder, px1)
+	} else if th.windowInnerRim.A > 0 {
+		cv.fillRoundedRect(rect{0, 0, L.width, L.height}, s(8), rgba{}, th.windowInnerRim, px1)
+	}
 
 	if f.view == flyoutViewBatteryDetail {
-		f.paintBatteryDetail(cv, memDC, px1)
+		f.paintBatteryDetail(cv, ts, px1)
 		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
 		return
 	}
 	if f.view == flyoutViewAutoScene {
-		f.paintAutoScene(cv, memDC, px1)
+		f.paintAutoScene(cv, ts, px1)
 		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
 		return
 	}
 
-	// 2. 顶部 Header（应用图标 + 标题 + 刷新/退出按钮）
+	// 2. 顶部 Header（应用图标 + 标题 + 版本号 + WinUI 3 立体按钮）
 	appIconSz := int(L.headerAppIcon.Right - L.headerAppIcon.Left)
 	cv.blitNRGBA(int(L.headerAppIcon.Left), int(L.headerAppIcon.Top), f.cachedIcon("app", appIconSz, drawAppIcon))
 
-	refBg := th.btnBg
-	if f.hoverAction == actRefresh {
-		refBg = th.btnHoverBg
-	}
-	cv.fillRoundedRect(L.btnRefresh, s(6), refBg, th.cardBorder, px1)
+	refBg := f.actionFill(actRefresh, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+	cv.fillElevatedRoundedRect(L.btnRefresh, s(5), refBg, th.btnBorderTop, th.btnBorderBottom, px1)
 
 	exitBg := th.btnBg
 	exitTextCol := th.textSecondary
-	if f.hoverAction == actExit {
+	exitBTop, exitBBot := th.btnBorderTop, th.btnBorderBottom
+	if f.pressedAction == actExit {
 		exitBg = th.btnDangerBg
 		exitTextCol = th.btnDangerText
+		exitBTop, exitBBot = rgba{}, rgba{}
+	} else if f.hoverAction == actExit {
+		exitBg = th.btnDangerHoverBg
+		exitTextCol = th.btnDangerText
+		exitBTop, exitBBot = rgba{}, rgba{}
 	}
-	cv.fillRoundedRect(L.btnExit, s(6), exitBg, th.cardBorder, px1)
+	cv.fillElevatedRoundedRect(L.btnExit, s(5), exitBg, exitBTop, exitBBot, px1)
 
-	// 3. 电池状态卡片（整体可点击查看完整详情）
+	// 3. 电池状态卡片（半透明 WinUI 3 SettingsCard 风格，整体可点击）
 	batCardBg := th.cardBg
-	if f.hoverAction == actBatteryDetail && f.app.healthErr == nil {
-		batCardBg = th.cardHoverBg
+	if f.app.healthErr == nil {
+		batCardBg = f.actionFill(actBatteryDetail, th.cardBg, th.cardHoverBg, th.cardPressedBg)
 	}
-	cv.fillRoundedRect(L.batteryCard, s(8), batCardBg, th.cardBorder, px1)
+	cv.fillElevatedRoundedRect(L.batteryCard, s(8), batCardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 
 	healthIconSz := int(L.batteryIcon.Right - L.batteryIcon.Left)
 	healthBucket := "na"
@@ -1662,13 +2323,13 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		drawBatteryHealthIcon(img, f.app.health.HealthPercent, f.app.healthErr == nil)
 	}))
 
-	// 4. 充电模式卡片 + 三段式选择条
-	cv.fillRoundedRect(L.chargeCard, s(8), th.cardBg, th.cardBorder, px1)
+	// 4. 充电模式卡片 + WinUI 3 分段选择条
+	cv.fillElevatedRoundedRect(L.chargeCard, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 	chargeIconSz := int(L.chargeIcon.Right - L.chargeIcon.Left)
 	cv.blitNRGBA(int(L.chargeIcon.Left), int(L.chargeIcon.Top), f.cachedIcon(fmt.Sprintf("chg_%d", f.app.state.Mode), chargeIconSz, func(img *image.NRGBA) {
 		drawChargeModeIcon(img, f.app.state.Mode)
 	}))
-	cv.fillRoundedRect(L.chargeTrack, s(7), th.trackBg, rgba{}, 0)
+	cv.fillRoundedRect(L.chargeTrack, s(6), th.trackBg, th.trackBorder, px1)
 
 	chargeSegments := []struct {
 		r        rect
@@ -1678,26 +2339,32 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		accent   rgba
 		disabled bool
 	}{
-		{L.chargeCons, ModeConservation, actChargeConservation, "养护", rgba{22, 163, 74, 255}, false},
-		{L.chargeNorm, ModeNormal, actChargeNormal, "常规", rgba{37, 99, 235, 255}, false},
-		{L.chargeRapid, ModeRapid, actChargeRapid, "快充", rgba{217, 119, 6, 255}, f.app.lastErr == nil && !f.app.state.RapidSupported},
+		{L.chargeCons, ModeConservation, actChargeConservation, "养护", th.modeGreenFill, false},
+		{L.chargeNorm, ModeNormal, actChargeNormal, "常规", th.accentFill, false},
+		{L.chargeRapid, ModeRapid, actChargeRapid, "快充", th.modeAmberFill, f.app.lastErr == nil && !f.app.state.RapidSupported},
 	}
 	for _, seg := range chargeSegments {
 		active := f.app.lastErr == nil && f.app.state.Mode == seg.mode
 		if active {
-			cv.fillRoundedRect(seg.r, s(5), seg.accent, rgba{}, 0)
-		} else if !seg.disabled && f.hoverAction == seg.act {
-			cv.fillRoundedRect(seg.r, s(5), th.pillHoverBg, rgba{}, 0)
+			fill := seg.accent
+			if f.pressedAction == seg.act {
+				fill.A = uint8(float64(fill.A) * 0.85)
+			}
+			cv.fillElevatedRoundedRect(seg.r, s(4), fill, rgba{255, 255, 255, 36}, rgba{0, 0, 0, 32}, px1)
+		} else if !seg.disabled {
+			if bg := f.actionFill(seg.act, rgba{}, th.pillHoverBg, th.pillPressedBg); bg.A > 0 {
+				cv.fillRoundedRect(seg.r, s(4), bg, rgba{}, 0)
+			}
 		}
 	}
 
-	// 5. 性能模式卡片 + 三段式选择条
-	cv.fillRoundedRect(L.perfCard, s(8), th.cardBg, th.cardBorder, px1)
+	// 5. 性能模式卡片 + WinUI 3 分段选择条
+	cv.fillElevatedRoundedRect(L.perfCard, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 	perfIconSz := int(L.perfIcon.Right - L.perfIcon.Left)
 	cv.blitNRGBA(int(L.perfIcon.Left), int(L.perfIcon.Top), f.cachedIcon(fmt.Sprintf("perf_%d", f.app.perf.Mode), perfIconSz, func(img *image.NRGBA) {
 		drawPerfModeIcon(img, f.app.perf.Mode)
 	}))
-	cv.fillRoundedRect(L.perfTrack, s(7), th.trackBg, rgba{}, 0)
+	cv.fillRoundedRect(L.perfTrack, s(6), th.trackBg, th.trackBorder, px1)
 
 	perfSegments := []struct {
 		r      rect
@@ -1706,59 +2373,61 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		label  string
 		accent rgba
 	}{
-		{L.perfQuiet, PerfQuiet, actPerfQuiet, "节能", rgba{5, 150, 105, 255}},
-		{L.perfBal, PerfBalanced, actPerfBalanced, "智能", rgba{37, 99, 235, 255}},
-		{L.perfHigh, PerfPerformance, actPerfPerformance, "性能", rgba{234, 88, 12, 255}},
+		{L.perfQuiet, PerfQuiet, actPerfQuiet, "节能", th.modeGreenFill},
+		{L.perfBal, PerfBalanced, actPerfBalanced, "智能", th.accentFill},
+		{L.perfHigh, PerfPerformance, actPerfPerformance, "性能", th.modeOrangeFill},
 	}
 	for _, seg := range perfSegments {
 		active := f.app.perfErr == nil && f.app.perf.Mode == seg.mode
 		if active {
-			cv.fillRoundedRect(seg.r, s(5), seg.accent, rgba{}, 0)
-		} else if f.hoverAction == seg.act {
-			cv.fillRoundedRect(seg.r, s(5), th.pillHoverBg, rgba{}, 0)
+			fill := seg.accent
+			if f.pressedAction == seg.act {
+				fill.A = uint8(float64(fill.A) * 0.85)
+			}
+			cv.fillElevatedRoundedRect(seg.r, s(4), fill, rgba{255, 255, 255, 36}, rgba{0, 0, 0, 32}, px1)
+		} else if bg := f.actionFill(seg.act, rgba{}, th.pillHoverBg, th.pillPressedBg); bg.A > 0 {
+			cv.fillRoundedRect(seg.r, s(4), bg, rgba{}, 0)
 		}
 	}
 
-	// 6. 快捷开关卡片（插拔电联动 / 关机 USB 供电 / 开盖开机 / 开机自启）
-	cv.fillRoundedRect(L.switchCard, s(8), th.cardBg, th.cardBorder, px1)
-	if f.hoverAction == actAutoSceneConfig || f.hoverAction == actToggleAutoScene {
-		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.autoSceneRow.Top + 2, L.switchCard.Right - 2, L.autoSceneRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
+	// 6. 快捷开关卡片（WinUI 3 分组列表卡片）
+	cv.fillElevatedRoundedRect(L.switchCard, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
+	if f.pressedAction == actAutoSceneConfig {
+		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.autoSceneRow.Top + 2, L.switchCard.Right - 2, L.autoSceneRow.Bottom - 1}, s(5), th.cardPressedBg, rgba{}, 0)
+	} else if f.hoverAction == actAutoSceneConfig || f.hoverAction == actToggleAutoScene {
+		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.autoSceneRow.Top + 2, L.switchCard.Right - 2, L.autoSceneRow.Bottom - 1}, s(5), th.cardHoverBg, rgba{}, 0)
 	}
-	if f.hoverAction == actToggleUSB {
-		cv.fillRoundedRect(rect{L.usbRow.Left + 2, L.usbRow.Top + 1, L.usbRow.Right - 2, L.usbRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
+	if bg := f.actionFill(actToggleUSB, rgba{}, th.cardHoverBg, th.cardPressedBg); bg.A > 0 {
+		cv.fillRoundedRect(rect{L.usbRow.Left + 2, L.usbRow.Top + 1, L.usbRow.Right - 2, L.usbRow.Bottom - 1}, s(5), bg, rgba{}, 0)
 	}
-	if f.hoverAction == actToggleFlip {
-		cv.fillRoundedRect(rect{L.flipRow.Left + 2, L.flipRow.Top + 1, L.flipRow.Right - 2, L.flipRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
+	if bg := f.actionFill(actToggleFlip, rgba{}, th.cardHoverBg, th.cardPressedBg); bg.A > 0 {
+		cv.fillRoundedRect(rect{L.flipRow.Left + 2, L.flipRow.Top + 1, L.flipRow.Right - 2, L.flipRow.Bottom - 1}, s(5), bg, rgba{}, 0)
 	}
-	if f.hoverAction == actToggleAutoStart {
-		cv.fillRoundedRect(rect{L.autoRow.Left + 2, L.autoRow.Top + 1, L.autoRow.Right - 2, L.autoRow.Bottom - 2}, s(6), th.cardHoverBg, rgba{}, 0)
+	if bg := f.actionFill(actToggleAutoStart, rgba{}, th.cardHoverBg, th.cardPressedBg); bg.A > 0 {
+		cv.fillRoundedRect(rect{L.autoRow.Left + 2, L.autoRow.Top + 1, L.autoRow.Right - 2, L.autoRow.Bottom - 2}, s(5), bg, rgba{}, 0)
 	}
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.autoSceneRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.usbRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.flipRow.Bottom, th.divider)
 
-	f.drawToggle(cv, L.autoSceneControl, f.app.autoScene.Enabled, false, f.hoverAction == actToggleAutoScene)
+	f.drawToggle(cv, L.autoSceneControl, f.app.autoScene.Enabled, false, f.hoverAction == actToggleAutoScene, f.pressedAction == actToggleAutoScene)
 
 	usbSupported := f.app.usbErr == nil && f.app.usb.Supported
 	if usbSupported {
-		f.drawToggle(cv, L.usbControl, f.app.usb.Enabled, false, f.hoverAction == actToggleUSB)
+		f.drawToggle(cv, L.usbControl, f.app.usb.Enabled, false, f.hoverAction == actToggleUSB, f.pressedAction == actToggleUSB)
 	}
 
 	flipNeedsAdmin := errors.Is(f.app.flipErr, ErrNeedAdminPrivilege)
 	if f.app.flipErr == nil {
-		f.drawToggle(cv, rect{L.flipControl.Right - scaleDIP(40, f.dpi), L.flipControl.Top, L.flipControl.Right, L.flipControl.Bottom}, f.app.flip.Enabled, false, f.hoverAction == actToggleFlip)
+		f.drawToggle(cv, rect{L.flipControl.Right - scaleDIP(40, f.dpi), L.flipControl.Top, L.flipControl.Right, L.flipControl.Bottom}, f.app.flip.Enabled, false, f.hoverAction == actToggleFlip, f.pressedAction == actToggleFlip)
 	} else if flipNeedsAdmin {
-		btnBg := th.trackBg
-		if f.hoverAction == actToggleFlip {
-			btnBg = th.pillHoverBg
-		}
-		cv.fillRoundedRect(L.flipControl, s(5), btnBg, th.cardBorder, px1)
+		btnBg := f.actionFill(actToggleFlip, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+		cv.fillElevatedRoundedRect(L.flipControl, s(4), btnBg, th.btnBorderTop, th.btnBorderBottom, px1)
 	}
 
-	f.drawToggle(cv, L.autoControl, f.autoStartOn, false, f.hoverAction == actToggleAutoStart)
+	f.drawToggle(cv, L.autoControl, f.autoStartOn, false, f.hoverAction == actToggleAutoStart, f.pressedAction == actToggleAutoStart)
 
-	// 7. 使用 ClearType 字体绘制全部文字
-	procSetBkMode.Call(memDC, transparentBkMode)
+	// 7. 使用预乘 Alpha 灰度字形合成绘制全部文字（在 DWM 亚克力下零发黑、零镂空）
 	fTitle := createUIFont(scaleDIP(14, f.dpi), fwSemiBold)
 	fSection := createUIFont(scaleDIP(13, f.dpi), fwSemiBold)
 	fBody := createUIFont(scaleDIP(12, f.dpi), fwNormal)
@@ -1772,9 +2441,9 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 
 	// Header texts
 	const appTitleText = "ThinkBook Tools"
-	drawTextLine(memDC, fTitle, L.headerTitle, appTitleText, th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fTitle, L.headerTitle, appTitleText, th.textPrimary, dtLeft)
 	if appVersion != "" {
-		titleW := measureTextWidth(memDC, fTitle, appTitleText)
+		titleW := ts.measureWidth(fTitle, appTitleText)
 		verLeft := L.headerTitle.Left + titleW + scaleDIP(5, f.dpi)
 		verRight := L.btnRefresh.Left - scaleDIP(4, f.dpi)
 		if verRight > verLeft+scaleDIP(16, f.dpi) {
@@ -1784,15 +2453,15 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 				Right:  verRight,
 				Bottom: L.headerTitle.Bottom,
 			}
-			drawTextLine(memDC, fSmall, verRect, appVersion, th.textMuted, dtLeft)
+			ts.drawTextLine(cv, fSmall, verRect, appVersion, th.textMuted, dtLeft)
 		}
 	}
 	refText := "刷新"
 	if f.busy && f.busyKind == actRefresh {
 		refText = "..."
 	}
-	drawTextLine(memDC, fSmall, L.btnRefresh, refText, th.textSecondary, dtCenter)
-	drawTextLine(memDC, fSmall, L.btnExit, "退出", exitTextCol, dtCenter)
+	ts.drawTextLine(cv, fSmall, L.btnRefresh, refText, th.textSecondary, dtCenter)
+	ts.drawTextLine(cv, fSmall, L.btnExit, "退出", exitTextCol, dtCenter)
 
 	// Battery card texts
 	batTop := "电量 读取中"
@@ -1803,16 +2472,16 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		}
 		batTop = fmt.Sprintf("电量 %d%% · %s", f.app.power.Percent, plug)
 	}
-	drawTextLine(memDC, fSection, L.batteryLine1, batTop, th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fSection, L.batteryLine1, batTop, th.textPrimary, dtLeft)
 	if f.app.healthErr == nil {
-		drawTextLine(memDC, fSmall, L.batteryDetail, "详情 ›", th.accentBlue, dtRight)
-		drawTextLine(memDC, fSmall, L.batteryLine2, formatBatterySubline(f.app.health), th.textSecondary, dtLeft)
+		ts.drawTextLine(cv, fSmall, L.batteryDetail, "详情 ›", th.accentBlue, dtRight)
+		ts.drawTextLine(cv, fSmall, L.batteryLine2, formatBatterySubline(f.app.health), th.textSecondary, dtLeft)
 	} else {
-		drawTextLine(memDC, fSmall, L.batteryLine2, "电池健康信息读取失败", th.textMuted, dtLeft)
+		ts.drawTextLine(cv, fSmall, L.batteryLine2, "电池健康信息读取失败", th.textMuted, dtLeft)
 	}
 
 	// Charge mode texts
-	drawTextLine(memDC, fSection, L.chargeTitle, "充电模式", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fSection, L.chargeTitle, "充电模式", th.textPrimary, dtLeft)
 	chargeHint := ""
 	chargeHintCol := th.textSecondary
 	if f.busy && (f.busyKind == actChargeConservation || f.busyKind == actChargeNormal || f.busyKind == actChargeRapid) {
@@ -1822,23 +2491,23 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		chargeHint = "驱动未连接"
 	}
 	if chargeHint != "" {
-		drawTextLine(memDC, fSmall, L.chargeState, chargeHint, chargeHintCol, dtRight)
+		ts.drawTextLine(cv, fSmall, L.chargeState, chargeHint, chargeHintCol, dtRight)
 	}
 	for _, seg := range chargeSegments {
 		active := f.app.lastErr == nil && f.app.state.Mode == seg.mode
 		col := th.textSecondary
 		font := fBody
 		if active {
-			col = rgba{255, 255, 255, 255}
+			col = contrastTextColor(seg.accent)
 			font = fBodyBold
 		} else if seg.disabled {
 			col = th.textMuted
 		}
-		drawTextLine(memDC, font, seg.r, seg.label, col, dtCenter)
+		ts.drawTextLine(cv, font, seg.r, seg.label, col, dtCenter)
 	}
 
 	// Perf mode texts
-	drawTextLine(memDC, fSection, L.perfTitle, "性能模式", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fSection, L.perfTitle, "性能模式", th.textPrimary, dtLeft)
 	perfHint := ""
 	perfHintCol := th.textSecondary
 	if f.busy && (f.busyKind == actPerfQuiet || f.busyKind == actPerfBalanced || f.busyKind == actPerfPerformance) {
@@ -1848,73 +2517,67 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		perfHint = "未知状态"
 	}
 	if perfHint != "" {
-		drawTextLine(memDC, fSmall, L.perfState, perfHint, perfHintCol, dtRight)
+		ts.drawTextLine(cv, fSmall, L.perfState, perfHint, perfHintCol, dtRight)
 	}
 	for _, seg := range perfSegments {
 		active := f.app.perfErr == nil && f.app.perf.Mode == seg.mode
 		col := th.textSecondary
 		font := fBody
 		if active {
-			col = rgba{255, 255, 255, 255}
+			col = contrastTextColor(seg.accent)
 			font = fBodyBold
 		}
-		drawTextLine(memDC, font, seg.r, seg.label, col, dtCenter)
+		ts.drawTextLine(cv, font, seg.r, seg.label, col, dtCenter)
 	}
 
 	// Quick switches texts
-	drawTextLine(memDC, fBody, L.autoSceneLabel, "插拔电联动", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fBody, L.autoSceneLabel, "插拔电联动", th.textPrimary, dtLeft)
 	cfgLinkCol := th.accentBlue
 	if f.hoverAction == actAutoSceneConfig {
 		cfgLinkCol = th.textPrimary
 	}
-	drawTextLine(memDC, fSmall, L.autoSceneCfgLink, "配置 ›", cfgLinkCol, dtRight)
+	ts.drawTextLine(cv, fSmall, L.autoSceneCfgLink, "配置 ›", cfgLinkCol, dtRight)
 
-	drawTextLine(memDC, fBody, L.usbLabel, "关机 USB 供电", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fBody, L.usbLabel, "关机 USB 供电", th.textPrimary, dtLeft)
 	if !usbSupported {
 		usbNote := "不支持"
 		if f.app.usbErr != nil {
 			usbNote = "异常"
 		}
-		drawTextLine(memDC, fSmall, rect{L.usbControl.Left - scaleDIP(20, f.dpi), L.usbRow.Top, L.usbControl.Right, L.usbRow.Bottom}, usbNote, th.textMuted, dtRight)
+		ts.drawTextLine(cv, fSmall, rect{L.usbControl.Left - scaleDIP(20, f.dpi), L.usbRow.Top, L.usbControl.Right, L.usbRow.Bottom}, usbNote, th.textMuted, dtRight)
 	}
 
 	flipTitle := "开盖开机"
 	if flipNeedsAdmin {
 		flipTitle = "开盖开机（需管理员权限）"
 	}
-	drawTextLine(memDC, fBody, L.flipLabel, flipTitle, th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fBody, L.flipLabel, flipTitle, th.textPrimary, dtLeft)
 	if flipNeedsAdmin {
-		drawTextLine(memDC, fSmall, L.flipControl, "切换", th.accentBlue, dtCenter)
+		ts.drawTextLine(cv, fSmall, L.flipControl, "切换", th.accentBlue, dtCenter)
 	} else if f.app.flipErr != nil {
-		drawTextLine(memDC, fSmall, rect{L.flipControl.Left - scaleDIP(20, f.dpi), L.flipRow.Top, L.flipControl.Right, L.flipRow.Bottom}, "不可用", th.textMuted, dtRight)
+		ts.drawTextLine(cv, fSmall, rect{L.flipControl.Left - scaleDIP(20, f.dpi), L.flipRow.Top, L.flipControl.Right, L.flipRow.Bottom}, "不可用", th.textMuted, dtRight)
 	}
 
-	drawTextLine(memDC, fBody, L.autoLabel, "开机自启", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fBody, L.autoLabel, "开机自启", th.textPrimary, dtLeft)
 
-	// 8. 一次性 BitBlt 到窗口，零闪烁
+	// 8. 一次性 BitBlt 到窗口（保留 32 位预乘 Alpha 供 DWM 亚克力合成），零闪烁
 	procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
 }
 
-func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 float64) {
+func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, ts *textSurface, px1 float64) {
 	L := f.layout
 	th := f.theme
 	s := func(dip int) float64 { return float64(scaleDIP(dip, f.dpi)) }
 
 	// 1. 顶部栏（返回 + 标题 + 刷新）
-	backBg := th.btnBg
-	if f.hoverAction == actBack {
-		backBg = th.btnHoverBg
-	}
-	cv.fillRoundedRect(L.detailBackBtn, s(6), backBg, th.cardBorder, px1)
+	backBg := f.actionFill(actBack, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+	cv.fillElevatedRoundedRect(L.detailBackBtn, s(5), backBg, th.btnBorderTop, th.btnBorderBottom, px1)
 
-	refBg := th.btnBg
-	if f.hoverAction == actRefresh {
-		refBg = th.btnHoverBg
-	}
-	cv.fillRoundedRect(L.detailRefreshBtn, s(6), refBg, th.cardBorder, px1)
+	refBg := f.actionFill(actRefresh, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+	cv.fillElevatedRoundedRect(L.detailRefreshBtn, s(5), refBg, th.btnBorderTop, th.btnBorderBottom, px1)
 
 	// 2. 健康度总览卡片
-	cv.fillRoundedRect(L.detailHeroCard, s(8), th.cardBg, th.cardBorder, px1)
+	cv.fillElevatedRoundedRect(L.detailHeroCard, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 	heroIconSz := int(L.detailHeroIcon.Right - L.detailHeroIcon.Left)
 	healthBucket := "na"
 	badgeText := "未知"
@@ -1925,30 +2588,27 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 floa
 		case f.app.health.HealthPercent >= 85:
 			healthBucket = "good"
 			badgeText = "状态良好"
-			badgeBg = rgba{22, 163, 74, 40}
+			badgeBg = rgba{th.statusOk.R, th.statusOk.G, th.statusOk.B, 38}
 			badgeTextCol = th.statusOk
 		case f.app.health.HealthPercent >= 70:
 			healthBucket = "warn"
 			badgeText = "轻度衰减"
-			badgeBg = rgba{245, 158, 11, 45}
-			badgeTextCol = rgba{217, 119, 6, 255}
-			if th.dark {
-				badgeTextCol = rgba{251, 191, 36, 255}
-			}
+			badgeBg = rgba{th.statusWarn.R, th.statusWarn.G, th.statusWarn.B, 38}
+			badgeTextCol = th.statusWarn
 		default:
 			healthBucket = "low"
 			badgeText = "建议维护"
-			badgeBg = rgba{239, 68, 68, 45}
+			badgeBg = rgba{th.statusErr.R, th.statusErr.G, th.statusErr.B, 40}
 			badgeTextCol = th.statusErr
 		}
 	}
 	cv.blitNRGBA(int(L.detailHeroIcon.Left), int(L.detailHeroIcon.Top), f.cachedIcon("detail_health_"+healthBucket, heroIconSz, func(img *image.NRGBA) {
 		drawBatteryHealthIcon(img, f.app.health.HealthPercent, f.app.healthErr == nil)
 	}))
-	cv.fillRoundedRect(L.detailHeroBadge, s(5), badgeBg, rgba{}, 0)
+	cv.fillRoundedRect(L.detailHeroBadge, s(4), badgeBg, rgba{}, 0)
 
 	// 3. 详细参数键值卡片
-	cv.fillRoundedRect(L.detailListCard, s(8), th.cardBg, th.cardBorder, px1)
+	cv.fillElevatedRoundedRect(L.detailListCard, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 	rows := buildBatteryDetailRows(f.app.health)
 	listPad := scaleDIP(6, f.dpi)
 	availH := (L.detailListCard.Bottom - L.detailListCard.Top) - listPad*2
@@ -1970,7 +2630,6 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 floa
 	}
 
 	// 4. 绘制文字
-	procSetBkMode.Call(memDC, transparentBkMode)
 	fTitle := createUIFont(scaleDIP(14, f.dpi), fwSemiBold)
 	fHero := createUIFont(scaleDIP(15, f.dpi), fwSemiBold)
 	fBody := createUIFont(scaleDIP(12, f.dpi), fwNormal)
@@ -1982,20 +2641,20 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 floa
 	defer procDeleteObject.Call(fBodyBold)
 	defer procDeleteObject.Call(fSmall)
 
-	drawTextLine(memDC, fSmall, L.detailBackBtn, "‹ 返回", th.textPrimary, dtCenter)
-	drawTextLine(memDC, fTitle, L.detailTitle, "电池健康详情", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fSmall, L.detailBackBtn, "‹ 返回", th.textPrimary, dtCenter)
+	ts.drawTextLine(cv, fTitle, L.detailTitle, "电池健康详情", th.textPrimary, dtLeft)
 	refText := "刷新"
 	if f.busy && f.busyKind == actRefresh {
 		refText = "..."
 	}
-	drawTextLine(memDC, fSmall, L.detailRefreshBtn, refText, th.textSecondary, dtCenter)
+	ts.drawTextLine(cv, fSmall, L.detailRefreshBtn, refText, th.textSecondary, dtCenter)
 
 	heroTitle := "电池健康"
 	if f.app.healthErr == nil && f.app.health.HealthPercent > 0 {
 		heroTitle = fmt.Sprintf("健康度 %.1f%%", f.app.health.HealthPercent)
 	}
-	drawTextLine(memDC, fHero, L.detailHeroTitle, heroTitle, th.textPrimary, dtLeft)
-	drawTextLine(memDC, fSmall, L.detailHeroBadge, badgeText, badgeTextCol, dtCenter)
+	ts.drawTextLine(cv, fHero, L.detailHeroTitle, heroTitle, th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fSmall, L.detailHeroBadge, badgeText, badgeTextCol, dtCenter)
 
 	var subParts string
 	addSub := func(part string) {
@@ -2020,10 +2679,10 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 floa
 	if subParts == "" {
 		subParts = "暂无实时传感器数据"
 	}
-	drawTextLine(memDC, fSmall, L.detailHeroSub, subParts, th.textSecondary, dtLeft)
+	ts.drawTextLine(cv, fSmall, L.detailHeroSub, subParts, th.textSecondary, dtLeft)
 
 	if len(rows) == 0 {
-		drawTextLine(memDC, fBody, L.detailListCard, "暂无电池详细参数", th.textMuted, dtCenter)
+		ts.drawTextLine(cv, fBody, L.detailListCard, "暂无电池详细参数", th.textMuted, dtCenter)
 		return
 	}
 
@@ -2035,24 +2694,21 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 floa
 		}
 		rcLabel := rect{Left: divX0, Top: y, Right: divX0 + labelW, Bottom: y + rowH}
 		rcVal := rect{Left: divX0 + labelW, Top: y, Right: divX1, Bottom: y + rowH}
-		drawTextLine(memDC, fSmall, rcLabel, row.label, th.textSecondary, dtLeft)
-		drawTextLine(memDC, fBodyBold, rcVal, row.value, th.textPrimary, dtRight)
+		ts.drawTextLine(cv, fSmall, rcLabel, row.label, th.textSecondary, dtLeft)
+		ts.drawTextLine(cv, fBodyBold, rcVal, row.value, th.textPrimary, dtRight)
 	}
 }
 
-func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64) {
+func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float64) {
 	L := f.layout
 	th := f.theme
 	cfg := f.app.autoScene
 	s := func(dip int) float64 { return float64(scaleDIP(dip, f.dpi)) }
 
 	// 1. 顶部栏（返回 + 标题 + 总开关）
-	backBg := th.btnBg
-	if f.hoverAction == actBack {
-		backBg = th.btnHoverBg
-	}
-	cv.fillRoundedRect(L.detailBackBtn, s(6), backBg, th.cardBorder, px1)
-	f.drawToggle(cv, L.sceneToggleHeader, cfg.Enabled, false, f.hoverAction == actToggleAutoScene)
+	backBg := f.actionFill(actBack, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+	cv.fillElevatedRoundedRect(L.detailBackBtn, s(5), backBg, th.btnBorderTop, th.btnBorderBottom, px1)
+	f.drawToggle(cv, L.sceneToggleHeader, cfg.Enabled, false, f.hoverAction == actToggleAutoScene, f.pressedAction == actToggleAutoScene)
 
 	hzSupported := f.app.dispErr == nil && f.app.disp.SupportsMultiHz()
 	lowHzLabel := "60Hz"
@@ -2092,7 +2748,7 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64)
 			hzLabel:  L.sceneACHZLabel, hzHint: L.sceneACHZHint, hzTrack: L.sceneACHZTrack, hzBtns: L.sceneACHZBtns,
 			hzActs:     [3]flyoutAction{actACHZNone, actACHZLow, actACHZHigh},
 			curHz:      cfg.ACHz,
-			badgeColor: rgba{37, 99, 235, 255},
+			badgeColor: th.accentBlue,
 		},
 		{
 			card: L.sceneDCCard, titleRect: L.sceneDCTitle, badgeRect: L.sceneDCBadge,
@@ -2103,58 +2759,65 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64)
 			hzLabel:  L.sceneDCHZLabel, hzHint: L.sceneDCHZHint, hzTrack: L.sceneDCHZTrack, hzBtns: L.sceneDCHZBtns,
 			hzActs:     [3]flyoutAction{actDCHZNone, actDCHZLow, actDCHZHigh},
 			curHz:      cfg.DCHz,
-			badgeColor: rgba{5, 150, 105, 255},
+			badgeColor: th.statusOk,
 		},
 	}
 
 	perfModes := [4]PerfMode{PerfUnknown, PerfQuiet, PerfBalanced, PerfPerformance}
 	perfLabels := [4]string{"不变", "节能", "智能", "性能"}
 	perfAccents := [4]rgba{
-		{100, 116, 139, 255},
-		{5, 150, 105, 255},
-		{37, 99, 235, 255},
-		{234, 88, 12, 255},
+		th.pillNeutralFill,
+		th.modeGreenFill,
+		th.accentFill,
+		th.modeOrangeFill,
 	}
 	hzVals := [3]uint32{0, f.app.disp.LowHz, f.app.disp.HighHz}
 	hzLabels := [3]string{"不变", lowHzLabel, highHzLabel}
+	hzAccents := [3]rgba{
+		th.pillNeutralFill,
+		th.accentFill,
+		th.accentFill,
+	}
 
 	// 绘制卡片与分段按钮背景
 	for _, sc := range cards {
-		cv.fillRoundedRect(sc.card, s(8), th.cardBg, th.cardBorder, px1)
+		cv.fillElevatedRoundedRect(sc.card, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 		if sc.isCurrent {
-			cv.fillRoundedRect(sc.badgeRect, s(5), rgba{sc.badgeColor.R, sc.badgeColor.G, sc.badgeColor.B, 42}, rgba{}, 0)
+			cv.fillRoundedRect(sc.badgeRect, s(4), rgba{sc.badgeColor.R, sc.badgeColor.G, sc.badgeColor.B, 38}, rgba{}, 0)
 		}
-		cv.fillRoundedRect(sc.perfTrack, s(7), th.trackBg, rgba{}, 0)
+		cv.fillRoundedRect(sc.perfTrack, s(6), th.trackBg, th.trackBorder, px1)
 		for i := 0; i < 4; i++ {
 			if sc.curPerf == perfModes[i] {
-				cv.fillRoundedRect(sc.perfBtns[i], s(5), perfAccents[i], rgba{}, 0)
-			} else if f.hoverAction == sc.perfActs[i] {
-				cv.fillRoundedRect(sc.perfBtns[i], s(5), th.pillHoverBg, rgba{}, 0)
+				fill := perfAccents[i]
+				if f.pressedAction == sc.perfActs[i] {
+					fill.A = uint8(float64(fill.A) * 0.85)
+				}
+				cv.fillElevatedRoundedRect(sc.perfBtns[i], s(4), fill, rgba{255, 255, 255, 36}, rgba{0, 0, 0, 32}, px1)
+			} else if bg := f.actionFill(sc.perfActs[i], rgba{}, th.pillHoverBg, th.pillPressedBg); bg.A > 0 {
+				cv.fillRoundedRect(sc.perfBtns[i], s(4), bg, rgba{}, 0)
 			}
 		}
-		cv.fillRoundedRect(sc.hzTrack, s(7), th.trackBg, rgba{}, 0)
+		cv.fillRoundedRect(sc.hzTrack, s(6), th.trackBg, th.trackBorder, px1)
 		for i := 0; i < 3; i++ {
 			active := hzSupported && sc.curHz == hzVals[i]
 			if active {
-				accent := rgba{37, 99, 235, 255}
-				if i == 0 {
-					accent = rgba{100, 116, 139, 255}
+				fill := hzAccents[i]
+				if f.pressedAction == sc.hzActs[i] {
+					fill.A = uint8(float64(fill.A) * 0.85)
 				}
-				cv.fillRoundedRect(sc.hzBtns[i], s(5), accent, rgba{}, 0)
-			} else if hzSupported && f.hoverAction == sc.hzActs[i] {
-				cv.fillRoundedRect(sc.hzBtns[i], s(5), th.pillHoverBg, rgba{}, 0)
+				cv.fillElevatedRoundedRect(sc.hzBtns[i], s(4), fill, rgba{255, 255, 255, 36}, rgba{0, 0, 0, 32}, px1)
+			} else if hzSupported {
+				if bg := f.actionFill(sc.hzActs[i], rgba{}, th.pillHoverBg, th.pillPressedBg); bg.A > 0 {
+					cv.fillRoundedRect(sc.hzBtns[i], s(4), bg, rgba{}, 0)
+				}
 			}
 		}
 	}
 
-	applyBg := th.cardBg
-	if f.hoverAction == actApplyAutoSceneNow {
-		applyBg = th.cardHoverBg
-	}
-	cv.fillRoundedRect(L.sceneApplyBtn, s(8), applyBg, th.cardBorder, px1)
+	applyBg := f.actionFill(actApplyAutoSceneNow, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+	cv.fillElevatedRoundedRect(L.sceneApplyBtn, s(6), applyBg, th.btnBorderTop, th.btnBorderBottom, px1)
 
 	// 绘制全部文字
-	procSetBkMode.Call(memDC, transparentBkMode)
 	fTitle := createUIFont(scaleDIP(14, f.dpi), fwSemiBold)
 	fSection := createUIFont(scaleDIP(13, f.dpi), fwSemiBold)
 	fBody := createUIFont(scaleDIP(12, f.dpi), fwNormal)
@@ -2166,8 +2829,8 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64)
 	defer procDeleteObject.Call(fBodyBold)
 	defer procDeleteObject.Call(fSmall)
 
-	drawTextLine(memDC, fSmall, L.detailBackBtn, "‹ 返回", th.textPrimary, dtCenter)
-	drawTextLine(memDC, fTitle, L.detailTitle, "插拔电自动联动", th.textPrimary, dtLeft)
+	ts.drawTextLine(cv, fSmall, L.detailBackBtn, "‹ 返回", th.textPrimary, dtCenter)
+	ts.drawTextLine(cv, fTitle, L.detailTitle, "插拔电自动联动", th.textPrimary, dtLeft)
 
 	hzHintText := "不支持多刷新率"
 	if hzSupported {
@@ -2175,27 +2838,30 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64)
 	}
 
 	for _, sc := range cards {
-		drawTextLine(memDC, fSection, sc.titleRect, sc.title, th.textPrimary, dtLeft)
+		ts.drawTextLine(cv, fSection, sc.titleRect, sc.title, th.textPrimary, dtLeft)
 		if sc.isCurrent {
-			col := th.accentBlue
-			if sc.badgeColor.G > sc.badgeColor.B {
-				col = th.statusOk
-			}
-			drawTextLine(memDC, fSmall, sc.badgeRect, "当前", col, dtCenter)
+			ts.drawTextLine(cv, fSmall, sc.badgeRect, "当前", sc.badgeColor, dtCenter)
 		}
-		drawTextLine(memDC, fSmall, sc.perfLabel, "性能模式", th.textSecondary, dtLeft)
+		ts.drawTextLine(cv, fSmall, sc.perfLabel, "性能模式", th.textSecondary, dtLeft)
 		for i := 0; i < 4; i++ {
 			col := th.textSecondary
 			font := fSmall
 			if sc.curPerf == perfModes[i] {
-				col = rgba{255, 255, 255, 255}
+				if i == 0 {
+					col = th.textPrimary
+					if !th.dark {
+						col = rgba{255, 255, 255, 255}
+					}
+				} else {
+					col = contrastTextColor(perfAccents[i])
+				}
 				font = fBodyBold
 			}
-			drawTextLine(memDC, font, sc.perfBtns[i], perfLabels[i], col, dtCenter)
+			ts.drawTextLine(cv, font, sc.perfBtns[i], perfLabels[i], col, dtCenter)
 		}
-		drawTextLine(memDC, fSmall, sc.hzLabel, "内置屏刷新率", th.textSecondary, dtLeft)
+		ts.drawTextLine(cv, fSmall, sc.hzLabel, "内置屏刷新率", th.textSecondary, dtLeft)
 		if sc.isCurrent || !hzSupported {
-			drawTextLine(memDC, fSmall, sc.hzHint, hzHintText, th.textMuted, dtRight)
+			ts.drawTextLine(cv, fSmall, sc.hzHint, hzHintText, th.textMuted, dtRight)
 		}
 		for i := 0; i < 3; i++ {
 			col := th.textSecondary
@@ -2203,10 +2869,17 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64)
 			if !hzSupported {
 				col = th.textMuted
 			} else if sc.curHz == hzVals[i] {
-				col = rgba{255, 255, 255, 255}
+				if i == 0 {
+					col = th.textPrimary
+					if !th.dark {
+						col = rgba{255, 255, 255, 255}
+					}
+				} else {
+					col = contrastTextColor(hzAccents[i])
+				}
 				font = fBodyBold
 			}
-			drawTextLine(memDC, font, sc.hzBtns[i], hzLabels[i], col, dtCenter)
+			ts.drawTextLine(cv, font, sc.hzBtns[i], hzLabels[i], col, dtCenter)
 		}
 	}
 
@@ -2216,7 +2889,7 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64)
 		applyText = "正在应用联动策略..."
 		applyCol = th.textSecondary
 	}
-	drawTextLine(memDC, fBody, L.sceneApplyBtn, applyText, applyCol, dtCenter)
+	ts.drawTextLine(cv, fBody, L.sceneApplyBtn, applyText, applyCol, dtCenter)
 }
 
 func formatBatterySubline(h BatteryHealthInfo) string {

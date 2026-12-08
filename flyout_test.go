@@ -12,12 +12,21 @@ func TestFlyoutWin32StructSizes(t *testing.T) {
 	if got := unsafe.Sizeof(monitorInfo{}); got != 40 {
 		t.Fatalf("sizeof(monitorInfo) = %d, want 40", got)
 	}
+	if got := unsafe.Sizeof(dwmMargins{}); got != 16 {
+		t.Fatalf("sizeof(dwmMargins) = %d, want 16", got)
+	}
+	if got := unsafe.Sizeof(accentPolicy{}); got != 16 {
+		t.Fatalf("sizeof(accentPolicy) = %d, want 16", got)
+	}
 	if unsafe.Sizeof(uintptr(0)) == 8 {
 		if got := unsafe.Sizeof(trackMouseEventStruct{}); got != 24 {
 			t.Fatalf("sizeof(trackMouseEventStruct) = %d, want 24 on amd64", got)
 		}
 		if got := unsafe.Sizeof(paintStruct{}); got != 72 {
 			t.Fatalf("sizeof(paintStruct) = %d, want 72 on amd64", got)
+		}
+		if got := unsafe.Sizeof(windowCompositionAttribData{}); got != 24 {
+			t.Fatalf("sizeof(windowCompositionAttribData) = %d, want 24 on amd64", got)
 		}
 	}
 }
@@ -169,16 +178,111 @@ func TestFlyoutWindowCreateAndRenderCanvas(t *testing.T) {
 		t.Fatalf("newFlyoutWindow failed: %v", err)
 	}
 	defer fw.destroy()
+	t.Logf("flyout backdrop: acrylicActive=%v nativeBackdrop=%v dark=%v accent=%+v", fw.acrylicActive, fw.nativeBackdrop, fw.theme.dark, fw.theme.accentFill)
 
 	L := computeFlyoutLayout(192)
+	fw.dpi = 192
+	fw.layout = L
 	hBmp, cv := newDIBCanvas(int(L.width), int(L.height))
 	if hBmp == 0 || cv == nil {
 		t.Fatalf("newDIBCanvas(%d, %d) failed", L.width, L.height)
 	}
 	defer procDeleteObject.Call(hBmp)
 
-	th := getFlyoutTheme(false)
+	th := buildFlyoutTheme(true, true, defaultFluentAccent)
 	cv.clear(th.windowBg)
-	cv.fillRoundedRect(L.batteryCard, 16, th.cardBg, th.cardBorder, 2)
+	if cv.pixels[0] != 0 {
+		t.Fatalf("acrylic clear expected transparent pixel 0, got 0x%08x", cv.pixels[0])
+	}
+	cv.fillElevatedRoundedRect(L.batteryCard, 16, th.cardBg, th.cardBorderTop, th.cardBorderBottom, 2)
 	cv.fillCircle(100, 100, 20, th.toggleOnBg)
+
+	// 验证卡片内部像素满足预乘 Alpha 不变式且呈半透明
+	cx := int((L.batteryCard.Left + L.batteryCard.Right) / 2)
+	cy := int((L.batteryCard.Top + L.batteryCard.Bottom) / 2)
+	p := cv.pixels[cy*cv.w+cx]
+	pa := (p >> 24) & 0xFF
+	pr := (p >> 16) & 0xFF
+	pg := (p >> 8) & 0xFF
+	pb := p & 0xFF
+	if pa == 0 || pa == 255 {
+		t.Fatalf("expected translucent card alpha in (0,255), got %d (pixel=0x%08x)", pa, p)
+	}
+	if pr > pa || pg > pa || pb > pa {
+		t.Fatalf("premultiplied alpha invariant violated: a=%d r=%d g=%d b=%d", pa, pr, pg, pb)
+	}
+
+	// 验证离屏灰度文字合成在全透明画布上正确写入非零预乘 Alpha（规避 GDI Alpha 清零 bug）
+	dc, _, _ := procCreateCompatibleDC.Call(0)
+	if dc == 0 {
+		t.Fatalf("CreateCompatibleDC failed")
+	}
+	defer procDeleteDC.Call(dc)
+
+	ts := newTextSurface(dc, int(L.width), int(L.height))
+	if ts == nil {
+		t.Fatalf("newTextSurface failed")
+	}
+	defer ts.close()
+
+	cv.clear(rgba{0, 0, 0, 0})
+	font := createUIFont(scaleDIP(14, 192), fwSemiBold)
+	defer procDeleteObject.Call(font)
+	textRect := rect{Left: 20, Top: 20, Right: 260, Bottom: 80}
+	ts.drawTextLine(cv, font, textRect, "ThinkBook Tools", rgba{255, 255, 255, 255}, dtLeft)
+
+	nonZeroAlpha := 0
+	for y := int(textRect.Top); y < int(textRect.Bottom); y++ {
+		for x := int(textRect.Left); x < int(textRect.Right); x++ {
+			px := cv.pixels[y*cv.w+x]
+			a := (px >> 24) & 0xFF
+			r := (px >> 16) & 0xFF
+			g := (px >> 8) & 0xFF
+			b := px & 0xFF
+			if a > 0 {
+				nonZeroAlpha++
+			}
+			if r > a || g > a || b > a {
+				t.Fatalf("text pixel premul invariant violated at (%d,%d): a=%d r=%d g=%d b=%d", x, y, a, r, g, b)
+			}
+		}
+	}
+	if nonZeroAlpha < 50 {
+		t.Fatalf("expected rendered text pixels with non-zero alpha, got %d", nonZeroAlpha)
+	}
+
+	// 验证全部三个视图可完整走通 paint 渲染管线且无越界/崩溃
+	oldBmp, _, _ := procSelectObject.Call(dc, hBmp)
+	defer procSelectObject.Call(dc, oldBmp)
+	for _, view := range []flyoutView{flyoutViewMain, flyoutViewBatteryDetail, flyoutViewAutoScene} {
+		fw.view = view
+		fw.paint(dc)
+	}
+}
+
+func TestWinUIAccentDerivationAndContrast(t *testing.T) {
+	// 深色模式下默认 Fluent 蓝应提亮到浅蓝色且文字对比色为深色
+	darkFill, _, _, darkText := deriveWinUIAccent(defaultFluentAccent, true)
+	if relativeLuminance(darkFill) < 0.50 {
+		t.Fatalf("expected bright dark-mode accent fill, got %+v (lum=%.2f)", darkFill, relativeLuminance(darkFill))
+	}
+	if contrastTextColor(darkFill).R > 30 {
+		t.Fatalf("expected dark text on bright dark-mode accent, got %+v", contrastTextColor(darkFill))
+	}
+	if relativeLuminance(darkText) < relativeLuminance(darkFill) {
+		t.Fatalf("expected dark accent text brighter than fill: text=%+v fill=%+v", darkText, darkFill)
+	}
+
+	// 浅色模式下应保持饱和深色且文字对比色为白色
+	lightFill, _, _, _ := deriveWinUIAccent(defaultFluentAccent, false)
+	if contrastTextColor(lightFill).R < 250 {
+		t.Fatalf("expected white text on light-mode accent, got %+v", contrastTextColor(lightFill))
+	}
+
+	// 低饱和灰色系统强调色应回退到有辨识度的 Fluent 蓝
+	grayFill, _, _, _ := deriveWinUIAccent(rgba{128, 128, 128, 255}, true)
+	_, sat, _ := rgbToHSL(grayFill)
+	if sat < 0.4 {
+		t.Fatalf("expected low-saturation accent fallback to vibrant blue, got %+v (sat=%.2f)", grayFill, sat)
+	}
 }
