@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -126,6 +127,12 @@ func runCLI(args []string) int {
 		} else {
 			fmt.Printf("开盖开机 (Flip to Boot): 读取失败 (%v)\n", err)
 		}
+		disp, dispErr := GetInternalDisplayRefresh()
+		if dispErr == nil {
+			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (可选=%v)\n", disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.AvailableHz)
+		}
+		autoCfg := LoadAutoSceneConfig(disp)
+		fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n", autoCfg.Enabled, autoCfg.SummaryText(true), autoCfg.SummaryText(false))
 		if health, err := GetBatteryHealth(); err == nil {
 			fmt.Println("--- 电池健康详情 ---")
 			fmt.Println(health.DetailReport())
@@ -255,10 +262,93 @@ func runCLI(args []string) int {
 			return 2
 		}
 
+	case "hz":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		if sub == "status" || sub == "get" {
+			disp, err := GetInternalDisplayRefresh()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取内置屏刷新率失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (internal=%v, 可选=%v)\n",
+				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.IsInternal, disp.AvailableHz)
+			return 0
+		}
+		hzNum, err := strconv.Atoi(strings.TrimSuffix(sub, "hz"))
+		if err != nil || hzNum <= 0 {
+			fmt.Fprintf(os.Stderr, "无效刷新率参数: %s（例如: hz status / hz 60 / hz 120）\n", args[1])
+			return 2
+		}
+		disp, err := SetInternalDisplayRefresh(uint32(hzNum))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "切换刷新率失败: %v\n", err)
+			return 1
+		}
+		fmt.Printf("已切换内置屏刷新率至: %dHz (%s)\n", disp.CurrentHz, disp.DeviceName)
+		return 0
+
+	case "scene":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		disp, _ := GetInternalDisplayRefresh()
+		cfg := LoadAutoSceneConfig(disp)
+		switch sub {
+		case "status", "get":
+			fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n",
+				cfg.Enabled, cfg.SummaryText(true), cfg.SummaryText(false))
+			return 0
+		case "on", "enable", "1":
+			cfg.Enabled = true
+			if err := SaveAutoSceneConfig(cfg); err != nil {
+				fmt.Fprintf(os.Stderr, "保存配置失败: %v\n", err)
+				return 1
+			}
+			pwr := GetSystemPowerInfo()
+			res := ApplyAutoScene(cfg, pwr.PluggedIn)
+			fmt.Printf("已开启插拔电自动联动 (插电=%s, 离电=%s)\n", cfg.SummaryText(true), cfg.SummaryText(false))
+			if res.Summary != "" {
+				fmt.Println(res.Summary)
+			}
+			return 0
+		case "off", "disable", "0":
+			cfg.Enabled = false
+			if err := SaveAutoSceneConfig(cfg); err != nil {
+				fmt.Fprintf(os.Stderr, "保存配置失败: %v\n", err)
+				return 1
+			}
+			fmt.Println("已关闭插拔电自动联动")
+			return 0
+		case "apply":
+			pwr := GetSystemPowerInfo()
+			res := ApplyAutoScene(cfg, pwr.PluggedIn)
+			if res.PerfErr != nil {
+				fmt.Fprintf(os.Stderr, "性能模式应用失败: %v\n", res.PerfErr)
+				return 1
+			}
+			if res.HzErr != nil {
+				fmt.Fprintf(os.Stderr, "刷新率应用失败: %v\n", res.HzErr)
+				return 1
+			}
+			if res.Summary != "" {
+				fmt.Println(res.Summary)
+			} else {
+				fmt.Println("当前已符合目标联动策略，无需变更")
+			}
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 scene 参数: %s（可选: status|on|off|apply）\n", args[1])
+			return 2
+		}
+
 	case "-h", "--help", "help":
 		fmt.Println("用法:")
 		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
-		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机与电池健康")
+		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机、刷新率与电池健康")
 		fmt.Println("  thinkbook-tools.exe health          仅查看电池健康报告")
 		fmt.Println("  thinkbook-tools.exe conservation    切换至养护模式")
 		fmt.Println("  thinkbook-tools.exe normal          切换至常规模式")
@@ -269,6 +359,8 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe perf [status|quiet|balanced|performance]")
 		fmt.Println("  thinkbook-tools.exe usb [status|on|off]       查询或开关关机 USB 供电")
 		fmt.Println("  thinkbook-tools.exe flip [status|on|off|gui]  查询或开关开盖开机（需管理员权限）")
+		fmt.Println("  thinkbook-tools.exe hz [status|60|120]        查询或切换内置屏刷新率")
+		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
 		return 0
 
 	default:

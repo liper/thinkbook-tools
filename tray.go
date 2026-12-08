@@ -6,17 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 )
 
 const (
-	wmDestroy        = 0x0002
-	wmNull           = 0x0000
-	wmTimer          = 0x0113
-	wmPowerBroadcast = 0x0218
-	wmApp            = 0x8000
-	wmTrayCallback   = wmApp + 1
+	wmDestroy               = 0x0002
+	wmNull                  = 0x0000
+	wmTimer                 = 0x0113
+	wmPowerBroadcast        = 0x0218
+	pbtApmPowerStatusChange = 0x000A
+	pbtApmResumeAutomatic   = 0x0012
+	wmApp                   = 0x8000
+	wmTrayCallback          = wmApp + 1
+	wmTrayUICallback        = wmApp + 3
 
 	wmLButtonUp = 0x0202
 	wmRButtonUp = 0x0205
@@ -73,6 +77,7 @@ const (
 	menuIDBatteryHealth   = 1014
 	menuIDUSBCharging     = 1015
 	menuIDFlipToBoot      = 1016
+	menuIDAutoScene       = 1017
 
 	timerRefreshID = 1
 	refreshMs      = 15000
@@ -197,13 +202,21 @@ type trayApp struct {
 	usb              USBChargingInfo
 	health           BatteryHealthInfo
 	flip             FlipToBootInfo
+	disp             DisplayRefreshInfo
+	autoScene        AutoSceneConfig
 	power            SystemPowerInfo
 	lastErr          error
 	perfErr          error
 	usbErr           error
 	healthErr        error
 	flipErr          error
+	dispErr          error
+	lastPowerKnown   bool
+	lastPluggedIn    bool
+	autoSceneRunning bool
 	menuOpen         bool
+	uiMu             sync.Mutex
+	uiCalls          []func()
 }
 
 var globalTray *trayApp
@@ -310,11 +323,20 @@ func runTray() error {
 	}
 
 	app.refreshState()
+	app.autoScene = LoadAutoSceneConfig(app.disp)
+	if app.power.Percent >= 0 {
+		app.lastPowerKnown = true
+		app.lastPluggedIn = app.power.PluggedIn
+	}
 	if err := app.addTrayIcon(); err != nil {
 		procDestroyWindow.Call(hwnd)
 		return err
 	}
 	defer app.removeTrayIcon()
+
+	if app.autoScene.Enabled && app.lastPowerKnown {
+		app.triggerAutoSceneAsync(app.power.PluggedIn, false)
+	}
 
 	procSetTimer.Call(hwnd, timerRefreshID, refreshMs, 0)
 	defer procKillTimer.Call(hwnd, timerRefreshID)
@@ -352,9 +374,14 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 			return 0
 
+		case wmTrayUICallback:
+			app.drainMainUI()
+			return 0
+
 		case wmTimer:
 			if wParam == timerRefreshID {
 				app.refreshState()
+				app.checkPowerTransition()
 				app.updateTrayIcon("", "", 0)
 				if app.flyout != nil && app.flyout.visible {
 					app.flyout.repaint()
@@ -364,6 +391,9 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmPowerBroadcast:
 			app.refreshState()
+			if wParam == pbtApmPowerStatusChange || wParam == pbtApmResumeAutomatic {
+				app.checkPowerTransition()
+			}
 			app.updateTrayIcon("", "", 0)
 			if app.flyout != nil && app.flyout.visible {
 				app.flyout.repaint()
@@ -383,6 +413,74 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	return ret
 }
 
+func (a *trayApp) postMainUI(fn func()) {
+	a.uiMu.Lock()
+	a.uiCalls = append(a.uiCalls, fn)
+	a.uiMu.Unlock()
+	if a.hwnd != 0 {
+		procPostMessageW.Call(a.hwnd, wmTrayUICallback, 0, 0)
+	}
+}
+
+func (a *trayApp) drainMainUI() {
+	a.uiMu.Lock()
+	calls := a.uiCalls
+	a.uiCalls = nil
+	a.uiMu.Unlock()
+	for _, fn := range calls {
+		fn()
+	}
+}
+
+func (a *trayApp) checkPowerTransition() {
+	if a.power.Percent < 0 {
+		return
+	}
+	plugged := a.power.PluggedIn
+	if !a.lastPowerKnown {
+		a.lastPowerKnown = true
+		a.lastPluggedIn = plugged
+		return
+	}
+	if plugged == a.lastPluggedIn {
+		return
+	}
+	a.lastPluggedIn = plugged
+	if a.autoScene.Enabled {
+		a.triggerAutoSceneAsync(plugged, true)
+	}
+}
+
+func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
+	if a.autoSceneRunning {
+		return
+	}
+	cfg := a.autoScene
+	a.autoSceneRunning = true
+	go func() {
+		res := ApplyAutoScene(cfg, pluggedIn)
+		a.postMainUI(func() {
+			a.autoSceneRunning = false
+			if res.PerfChanged && res.PerfErr == nil {
+				a.perf = res.PerfInfo
+				a.perfErr = nil
+			}
+			if res.HzChanged && res.HzErr == nil {
+				a.disp = res.DispInfo
+				a.dispErr = nil
+			}
+			if notify && res.Summary != "" {
+				a.updateTrayIcon("ThinkBook Tools", res.Summary, niifInfo|niifNoSound)
+			} else {
+				a.updateTrayIcon("", "", 0)
+			}
+			if a.flyout != nil && a.flyout.visible {
+				a.flyout.repaint()
+			}
+		})
+	}()
+}
+
 func (a *trayApp) refreshState() {
 	info, err := GetBatteryMode()
 	a.state = info
@@ -391,6 +489,7 @@ func (a *trayApp) refreshState() {
 	a.usb, a.usbErr = GetUSBCharging()
 	a.health, a.healthErr = GetBatteryHealth()
 	a.flip, a.flipErr = GetFlipToBoot()
+	a.disp, a.dispErr = GetInternalDisplayRefresh()
 	a.power = GetSystemPowerInfo()
 }
 

@@ -65,7 +65,7 @@ const (
 	regDword                     = 4
 	htClient                     = 1
 	flyoutWidthDIP               = 312
-	flyoutHeightDIP              = 393
+	flyoutHeightDIP              = 428
 	flyoutEdgeMarginDIP          = 10
 	flyoutDismissDebounceTimeout = 260 * time.Millisecond
 )
@@ -131,6 +131,7 @@ type flyoutView int
 const (
 	flyoutViewMain flyoutView = iota
 	flyoutViewBatteryDetail
+	flyoutViewAutoScene
 )
 
 type flyoutAction int
@@ -141,6 +142,23 @@ const (
 	actExit
 	actBack
 	actBatteryDetail
+	actAutoSceneConfig
+	actToggleAutoScene
+	actApplyAutoSceneNow
+	actACPerfNone
+	actACPerfQuiet
+	actACPerfBalanced
+	actACPerfHigh
+	actACHZNone
+	actACHZLow
+	actACHZHigh
+	actDCPerfNone
+	actDCPerfQuiet
+	actDCPerfBalanced
+	actDCPerfHigh
+	actDCHZNone
+	actDCHZLow
+	actDCHZHigh
 	actChargeConservation
 	actChargeNormal
 	actChargeRapid
@@ -297,16 +315,20 @@ type flyoutLayout struct {
 	perfBal   rect
 	perfHigh  rect
 
-	switchCard  rect
-	usbRow      rect
-	usbLabel    rect
-	usbControl  rect
-	flipRow     rect
-	flipLabel   rect
-	flipControl rect
-	autoRow     rect
-	autoLabel   rect
-	autoControl rect
+	switchCard       rect
+	autoSceneRow     rect
+	autoSceneLabel   rect
+	autoSceneCfgLink rect
+	autoSceneControl rect
+	usbRow           rect
+	usbLabel         rect
+	usbControl       rect
+	flipRow          rect
+	flipLabel        rect
+	flipControl      rect
+	autoRow          rect
+	autoLabel        rect
+	autoControl      rect
 
 	// 电池健康详情视图布局
 	detailBackBtn    rect
@@ -318,6 +340,32 @@ type flyoutLayout struct {
 	detailHeroBadge  rect
 	detailHeroSub    rect
 	detailListCard   rect
+
+	// 插拔电自动联动配置视图布局
+	sceneToggleHeader rect
+	sceneACCard       rect
+	sceneACTitle      rect
+	sceneACBadge      rect
+	sceneACPerfLabel  rect
+	sceneACPerfTrack  rect
+	sceneACPerfBtns   [4]rect
+	sceneACHZLabel    rect
+	sceneACHZHint     rect
+	sceneACHZTrack    rect
+	sceneACHZBtns     [3]rect
+
+	sceneDCCard      rect
+	sceneDCTitle     rect
+	sceneDCBadge     rect
+	sceneDCPerfLabel rect
+	sceneDCPerfTrack rect
+	sceneDCPerfBtns  [4]rect
+	sceneDCHZLabel   rect
+	sceneDCHZHint    rect
+	sceneDCHZTrack   rect
+	sceneDCHZBtns    [3]rect
+
+	sceneApplyBtn rect
 }
 
 func scaleDIP(dip int, dpi int) int32 {
@@ -344,6 +392,23 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 	const segX0 = pad + 12 + segPad
 	const segX1 = segX0 + pillW + segGap
 	const segX2 = segX1 + pillW + segGap
+
+	// 4 等分分段按钮（用于插拔电性能模式：不变 / 节能 / 智能 / 性能）
+	const pill4W = (trackW - segPad*2 - segGap*3) / 4 // 61
+	mk4Pills := func(y int) [4]rect {
+		var r [4]rect
+		for i := 0; i < 4; i++ {
+			r[i] = mkRect(segX0+i*(pill4W+segGap), y, pill4W, 24)
+		}
+		return r
+	}
+	mk3Pills := func(y int) [3]rect {
+		return [3]rect{
+			mkRect(segX0, y, pillW, 24),
+			mkRect(segX1, y, pillW, 24),
+			mkRect(segX2, y, pillW, 24),
+		}
+	}
 
 	return flyoutLayout{
 		width:  s(flyoutWidthDIP),
@@ -379,16 +444,20 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		perfBal:   mkRect(segX1, 231, pillW, 24),
 		perfHigh:  mkRect(segX2, 231, pillW, 24),
 
-		switchCard:  mkRect(pad, 276, cw, 105),
-		usbRow:      mkRect(pad, 276, cw, 35),
-		usbLabel:    mkRect(pad+12, 276, cw-80, 35),
-		usbControl:  mkRect(pad+cw-52, 283, 40, 21),
-		flipRow:     mkRect(pad, 311, cw, 35),
-		flipLabel:   mkRect(pad+12, 311, cw-70, 35),
-		flipControl: mkRect(pad+cw-54, 318, 42, 21),
-		autoRow:     mkRect(pad, 346, cw, 35),
-		autoLabel:   mkRect(pad+12, 346, cw-80, 35),
-		autoControl: mkRect(pad+cw-52, 353, 40, 21),
+		switchCard:       mkRect(pad, 276, cw, 140),
+		autoSceneRow:     mkRect(pad, 276, cw-60, 35),
+		autoSceneLabel:   mkRect(pad+12, 276, 128, 35),
+		autoSceneCfgLink: mkRect(pad+142, 276, cw-204, 35),
+		autoSceneControl: mkRect(pad+cw-52, 283, 40, 21),
+		usbRow:           mkRect(pad, 311, cw, 35),
+		usbLabel:         mkRect(pad+12, 311, cw-80, 35),
+		usbControl:       mkRect(pad+cw-52, 318, 40, 21),
+		flipRow:          mkRect(pad, 346, cw, 35),
+		flipLabel:        mkRect(pad+12, 346, cw-70, 35),
+		flipControl:      mkRect(pad+cw-54, 353, 42, 21),
+		autoRow:          mkRect(pad, 381, cw, 35),
+		autoLabel:        mkRect(pad+12, 381, cw-80, 35),
+		autoControl:      mkRect(pad+cw-52, 388, 40, 21),
 
 		detailBackBtn:    mkRect(pad, 13, 56, 24),
 		detailTitle:      mkRect(pad+64, 12, cw-116, 26),
@@ -399,6 +468,32 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		detailHeroBadge:  mkRect(pad+cw-68, 57, 56, 20),
 		detailHeroSub:    mkRect(pad+50, 81, cw-62, 18),
 		detailListCard:   mkRect(pad, 118, cw, flyoutHeightDIP-118-pad),
+
+		sceneToggleHeader: mkRect(flyoutWidthDIP-pad-40, 15, 40, 21),
+
+		sceneACCard:      mkRect(pad, 48, cw, 156),
+		sceneACTitle:     mkRect(pad+12, 54, 150, 20),
+		sceneACBadge:     mkRect(pad+cw-56, 55, 44, 18),
+		sceneACPerfLabel: mkRect(pad+12, 77, 100, 16),
+		sceneACPerfTrack: mkRect(pad+12, 95, trackW, 32),
+		sceneACPerfBtns:  mk4Pills(99),
+		sceneACHZLabel:   mkRect(pad+12, 133, 120, 16),
+		sceneACHZHint:    mkRect(pad+cw-112, 133, 100, 16),
+		sceneACHZTrack:   mkRect(pad+12, 151, trackW, 32),
+		sceneACHZBtns:    mk3Pills(155),
+
+		sceneDCCard:      mkRect(pad, 212, cw, 156),
+		sceneDCTitle:     mkRect(pad+12, 218, 150, 20),
+		sceneDCBadge:     mkRect(pad+cw-56, 219, 44, 18),
+		sceneDCPerfLabel: mkRect(pad+12, 241, 100, 16),
+		sceneDCPerfTrack: mkRect(pad+12, 259, trackW, 32),
+		sceneDCPerfBtns:  mk4Pills(263),
+		sceneDCHZLabel:   mkRect(pad+12, 297, 120, 16),
+		sceneDCHZHint:    mkRect(pad+cw-112, 297, 100, 16),
+		sceneDCHZTrack:   mkRect(pad+12, 315, trackW, 32),
+		sceneDCHZBtns:    mk3Pills(319),
+
+		sceneApplyBtn: mkRect(pad, 378, cw, 38),
 	}
 }
 
@@ -702,11 +797,42 @@ func (f *flyoutWindow) rebuildHitRegions() {
 		}
 		return
 	}
+	if f.view == flyoutViewAutoScene {
+		hzDisabled := f.app.dispErr != nil || !f.app.disp.SupportsMultiHz()
+		f.hits = []hitRegion{
+			{action: actBack, bounds: L.detailBackBtn},
+			{action: actToggleAutoScene, bounds: L.sceneToggleHeader},
+			{action: actACPerfNone, bounds: L.sceneACPerfBtns[0]},
+			{action: actACPerfQuiet, bounds: L.sceneACPerfBtns[1]},
+			{action: actACPerfBalanced, bounds: L.sceneACPerfBtns[2]},
+			{action: actACPerfHigh, bounds: L.sceneACPerfBtns[3]},
+			{action: actACHZNone, bounds: L.sceneACHZBtns[0], disabled: hzDisabled},
+			{action: actACHZLow, bounds: L.sceneACHZBtns[1], disabled: hzDisabled},
+			{action: actACHZHigh, bounds: L.sceneACHZBtns[2], disabled: hzDisabled},
+			{action: actDCPerfNone, bounds: L.sceneDCPerfBtns[0]},
+			{action: actDCPerfQuiet, bounds: L.sceneDCPerfBtns[1]},
+			{action: actDCPerfBalanced, bounds: L.sceneDCPerfBtns[2]},
+			{action: actDCPerfHigh, bounds: L.sceneDCPerfBtns[3]},
+			{action: actDCHZNone, bounds: L.sceneDCHZBtns[0], disabled: hzDisabled},
+			{action: actDCHZLow, bounds: L.sceneDCHZBtns[1], disabled: hzDisabled},
+			{action: actDCHZHigh, bounds: L.sceneDCHZBtns[2], disabled: hzDisabled},
+			{action: actApplyAutoSceneNow, bounds: L.sceneApplyBtn},
+		}
+		return
+	}
 
 	rapidDisabled := f.app.lastErr == nil && !f.app.state.RapidSupported
 	usbDisabled := f.app.usbErr != nil || !f.app.usb.Supported
 	flipDisabled := f.app.flipErr != nil && !errors.Is(f.app.flipErr, ErrNeedAdminPrivilege)
 	healthDisabled := f.app.healthErr != nil
+
+	// 开关命中区域适当扩大，方便单手点击；点击左侧文字/配置区域则进入插拔电联动配置页
+	sceneToggleHit := rect{
+		Left:   L.autoSceneControl.Left - scaleDIP(6, f.dpi),
+		Top:    L.autoSceneRow.Top,
+		Right:  L.switchCard.Right,
+		Bottom: L.autoSceneRow.Bottom,
+	}
 
 	f.hits = []hitRegion{
 		{action: actRefresh, bounds: L.btnRefresh},
@@ -718,6 +844,8 @@ func (f *flyoutWindow) rebuildHitRegions() {
 		{action: actPerfQuiet, bounds: L.perfQuiet},
 		{action: actPerfBalanced, bounds: L.perfBal},
 		{action: actPerfPerformance, bounds: L.perfHigh},
+		{action: actToggleAutoScene, bounds: sceneToggleHit},
+		{action: actAutoSceneConfig, bounds: L.autoSceneRow},
 		{action: actToggleUSB, bounds: L.usbRow, disabled: usbDisabled},
 		{action: actToggleFlip, bounds: L.flipRow, disabled: flipDisabled},
 		{action: actToggleAutoStart, bounds: L.autoRow},
@@ -756,6 +884,76 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		}
 		return
 
+	case actAutoSceneConfig:
+		f.view = flyoutViewAutoScene
+		f.hoverAction = actNone
+		f.pressedAction = actNone
+		f.repaint()
+		return
+
+	case actToggleAutoScene:
+		next := f.app.autoScene
+		next.Enabled = !next.Enabled
+		if err := SaveAutoSceneConfig(next); err != nil {
+			f.app.updateTrayIcon("保存配置失败", err.Error(), niifError|niifNoSound)
+			return
+		}
+		f.app.autoScene = next
+		f.repaint()
+		if next.Enabled && f.app.power.Percent >= 0 {
+			f.runApplyAutoScene(f.app.power.PluggedIn)
+		}
+		return
+
+	case actApplyAutoSceneNow:
+		if f.app.power.Percent >= 0 {
+			f.runApplyAutoScene(f.app.power.PluggedIn)
+		}
+		return
+
+	case actACPerfNone:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfUnknown }, true)
+		return
+	case actACPerfQuiet:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfQuiet }, true)
+		return
+	case actACPerfBalanced:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfBalanced }, true)
+		return
+	case actACPerfHigh:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfPerformance }, true)
+		return
+	case actACHZNone:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACHz = 0 }, true)
+		return
+	case actACHZLow:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACHz = f.app.disp.LowHz }, true)
+		return
+	case actACHZHigh:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACHz = f.app.disp.HighHz }, true)
+		return
+	case actDCPerfNone:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfUnknown }, false)
+		return
+	case actDCPerfQuiet:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfQuiet }, false)
+		return
+	case actDCPerfBalanced:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfBalanced }, false)
+		return
+	case actDCPerfHigh:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfPerformance }, false)
+		return
+	case actDCHZNone:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCHz = 0 }, false)
+		return
+	case actDCHZLow:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCHz = f.app.disp.LowHz }, false)
+		return
+	case actDCHZHigh:
+		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCHz = f.app.disp.HighHz }, false)
+		return
+
 	case actToggleFlip:
 		if errors.Is(f.app.flipErr, ErrNeedAdminPrivilege) {
 			f.hide()
@@ -778,6 +976,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 			usb, usbErr := GetUSBCharging()
 			health, healthErr := GetBatteryHealth()
 			flip, flipErr := GetFlipToBoot()
+			disp, dispErr := GetInternalDisplayRefresh()
 			pwr := GetSystemPowerInfo()
 			autoOn := IsAutoStartEnabled()
 			f.postUI(func() {
@@ -791,6 +990,8 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 				f.app.healthErr = healthErr
 				f.app.flip = flip
 				f.app.flipErr = flipErr
+				f.app.disp = disp
+				f.app.dispErr = dispErr
 				f.app.power = pwr
 				f.autoStartOn = autoOn
 			})
@@ -862,6 +1063,49 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		}
 		f.repaint()
 	}
+}
+
+func (f *flyoutWindow) updateAutoSceneConfig(mutate func(*AutoSceneConfig), editedAC bool) {
+	next := f.app.autoScene
+	mutate(&next)
+	if err := SaveAutoSceneConfig(next); err != nil {
+		f.app.updateTrayIcon("保存配置失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	f.app.autoScene = next
+	f.repaint()
+	if next.Enabled && f.app.power.Percent >= 0 && f.app.power.PluggedIn == editedAC {
+		f.runApplyAutoScene(f.app.power.PluggedIn)
+	}
+}
+
+func (f *flyoutWindow) runApplyAutoScene(pluggedIn bool) {
+	if f.busy {
+		return
+	}
+	cfg := f.app.autoScene
+	f.runAsync(actApplyAutoSceneNow, func() error {
+		res := ApplyAutoScene(cfg, pluggedIn)
+		pwr := GetSystemPowerInfo()
+		f.postUI(func() {
+			f.app.power = pwr
+			if res.PerfChanged && res.PerfErr == nil {
+				f.app.perf = res.PerfInfo
+				f.app.perfErr = nil
+			}
+			if res.HzChanged && res.HzErr == nil {
+				f.app.disp = res.DispInfo
+				f.app.dispErr = nil
+			}
+		})
+		if res.PerfErr != nil {
+			return res.PerfErr
+		}
+		if res.HzErr != nil {
+			return res.HzErr
+		}
+		return nil
+	})
 }
 
 func (f *flyoutWindow) runChargeSwitch(target ChargeMode, kind flyoutAction) {
@@ -948,7 +1192,7 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 
 		case wmKeyDown:
 			if wParam == vkEscape {
-				if f.view == flyoutViewBatteryDetail {
+				if f.view != flyoutViewMain {
 					f.view = flyoutViewMain
 					f.hoverAction = actNone
 					f.pressedAction = actNone
@@ -1350,6 +1594,11 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
 		return
 	}
+	if f.view == flyoutViewAutoScene {
+		f.paintAutoScene(cv, memDC, px1)
+		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
+		return
+	}
 
 	// 2. 顶部 Header（应用图标 + 标题 + 刷新/退出按钮）
 	appIconSz := int(L.headerAppIcon.Right - L.headerAppIcon.Left)
@@ -1449,10 +1698,13 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		}
 	}
 
-	// 6. 快捷开关卡片（关机 USB 供电 / 开盖开机 / 开机自启）
+	// 6. 快捷开关卡片（插拔电联动 / 关机 USB 供电 / 开盖开机 / 开机自启）
 	cv.fillRoundedRect(L.switchCard, s(8), th.cardBg, th.cardBorder, px1)
+	if f.hoverAction == actAutoSceneConfig || f.hoverAction == actToggleAutoScene {
+		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.autoSceneRow.Top + 2, L.switchCard.Right - 2, L.autoSceneRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
+	}
 	if f.hoverAction == actToggleUSB {
-		cv.fillRoundedRect(rect{L.usbRow.Left + 2, L.usbRow.Top + 2, L.usbRow.Right - 2, L.usbRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
+		cv.fillRoundedRect(rect{L.usbRow.Left + 2, L.usbRow.Top + 1, L.usbRow.Right - 2, L.usbRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
 	}
 	if f.hoverAction == actToggleFlip {
 		cv.fillRoundedRect(rect{L.flipRow.Left + 2, L.flipRow.Top + 1, L.flipRow.Right - 2, L.flipRow.Bottom - 1}, s(6), th.cardHoverBg, rgba{}, 0)
@@ -1460,8 +1712,11 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	if f.hoverAction == actToggleAutoStart {
 		cv.fillRoundedRect(rect{L.autoRow.Left + 2, L.autoRow.Top + 1, L.autoRow.Right - 2, L.autoRow.Bottom - 2}, s(6), th.cardHoverBg, rgba{}, 0)
 	}
+	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.autoSceneRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.usbRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.flipRow.Bottom, th.divider)
+
+	f.drawToggle(cv, L.autoSceneControl, f.app.autoScene.Enabled, false, f.hoverAction == actToggleAutoScene)
 
 	usbSupported := f.app.usbErr == nil && f.app.usb.Supported
 	if usbSupported {
@@ -1522,7 +1777,7 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 
 	// Charge mode texts
 	drawTextLine(memDC, fSection, L.chargeTitle, "充电模式", th.textPrimary, dtLeft)
-	chargeHint := f.app.state.Mode.Label()
+	chargeHint := ""
 	chargeHintCol := th.textSecondary
 	if f.busy && (f.busyKind == actChargeConservation || f.busyKind == actChargeNormal || f.busyKind == actChargeRapid) {
 		chargeHint = "切换中..."
@@ -1530,7 +1785,9 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	} else if f.app.lastErr != nil {
 		chargeHint = "驱动未连接"
 	}
-	drawTextLine(memDC, fSmall, L.chargeState, chargeHint, chargeHintCol, dtRight)
+	if chargeHint != "" {
+		drawTextLine(memDC, fSmall, L.chargeState, chargeHint, chargeHintCol, dtRight)
+	}
 	for _, seg := range chargeSegments {
 		active := f.app.lastErr == nil && f.app.state.Mode == seg.mode
 		col := th.textSecondary
@@ -1546,7 +1803,7 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 
 	// Perf mode texts
 	drawTextLine(memDC, fSection, L.perfTitle, "性能模式", th.textPrimary, dtLeft)
-	perfHint := f.app.perf.Mode.Label()
+	perfHint := ""
 	perfHintCol := th.textSecondary
 	if f.busy && (f.busyKind == actPerfQuiet || f.busyKind == actPerfBalanced || f.busyKind == actPerfPerformance) {
 		perfHint = "切换中..."
@@ -1554,7 +1811,9 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	} else if f.app.perfErr != nil {
 		perfHint = "未知状态"
 	}
-	drawTextLine(memDC, fSmall, L.perfState, perfHint, perfHintCol, dtRight)
+	if perfHint != "" {
+		drawTextLine(memDC, fSmall, L.perfState, perfHint, perfHintCol, dtRight)
+	}
 	for _, seg := range perfSegments {
 		active := f.app.perfErr == nil && f.app.perf.Mode == seg.mode
 		col := th.textSecondary
@@ -1567,6 +1826,13 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	}
 
 	// Quick switches texts
+	drawTextLine(memDC, fBody, L.autoSceneLabel, "插拔电联动", th.textPrimary, dtLeft)
+	cfgLinkCol := th.accentBlue
+	if f.hoverAction == actAutoSceneConfig {
+		cfgLinkCol = th.textPrimary
+	}
+	drawTextLine(memDC, fSmall, L.autoSceneCfgLink, "配置 ›", cfgLinkCol, dtRight)
+
 	drawTextLine(memDC, fBody, L.usbLabel, "关机 USB 供电", th.textPrimary, dtLeft)
 	if !usbSupported {
 		usbNote := "不支持"
@@ -1736,6 +2002,185 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, memDC uintptr, px1 floa
 		drawTextLine(memDC, fSmall, rcLabel, row.label, th.textSecondary, dtLeft)
 		drawTextLine(memDC, fBodyBold, rcVal, row.value, th.textPrimary, dtRight)
 	}
+}
+
+func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, memDC uintptr, px1 float64) {
+	L := f.layout
+	th := f.theme
+	cfg := f.app.autoScene
+	s := func(dip int) float64 { return float64(scaleDIP(dip, f.dpi)) }
+
+	// 1. 顶部栏（返回 + 标题 + 总开关）
+	backBg := th.btnBg
+	if f.hoverAction == actBack {
+		backBg = th.btnHoverBg
+	}
+	cv.fillRoundedRect(L.detailBackBtn, s(6), backBg, th.cardBorder, px1)
+	f.drawToggle(cv, L.sceneToggleHeader, cfg.Enabled, false, f.hoverAction == actToggleAutoScene)
+
+	hzSupported := f.app.dispErr == nil && f.app.disp.SupportsMultiHz()
+	lowHzLabel := "60Hz"
+	highHzLabel := "120Hz"
+	if hzSupported {
+		lowHzLabel = fmt.Sprintf("%dHz", f.app.disp.LowHz)
+		highHzLabel = fmt.Sprintf("%dHz", f.app.disp.HighHz)
+	}
+
+	type sceneCardSpec struct {
+		card       rect
+		titleRect  rect
+		badgeRect  rect
+		title      string
+		isCurrent  bool
+		perfLabel  rect
+		perfTrack  rect
+		perfBtns   [4]rect
+		perfActs   [4]flyoutAction
+		curPerf    PerfMode
+		hzLabel    rect
+		hzHint     rect
+		hzTrack    rect
+		hzBtns     [3]rect
+		hzActs     [3]flyoutAction
+		curHz      uint32
+		badgeColor rgba
+	}
+
+	cards := []sceneCardSpec{
+		{
+			card: L.sceneACCard, titleRect: L.sceneACTitle, badgeRect: L.sceneACBadge,
+			title: "插电时（AC）", isCurrent: f.app.power.Percent >= 0 && f.app.power.PluggedIn,
+			perfLabel: L.sceneACPerfLabel, perfTrack: L.sceneACPerfTrack, perfBtns: L.sceneACPerfBtns,
+			perfActs: [4]flyoutAction{actACPerfNone, actACPerfQuiet, actACPerfBalanced, actACPerfHigh},
+			curPerf:  cfg.ACPerf,
+			hzLabel:  L.sceneACHZLabel, hzHint: L.sceneACHZHint, hzTrack: L.sceneACHZTrack, hzBtns: L.sceneACHZBtns,
+			hzActs:     [3]flyoutAction{actACHZNone, actACHZLow, actACHZHigh},
+			curHz:      cfg.ACHz,
+			badgeColor: rgba{37, 99, 235, 255},
+		},
+		{
+			card: L.sceneDCCard, titleRect: L.sceneDCTitle, badgeRect: L.sceneDCBadge,
+			title: "离电时（DC）", isCurrent: f.app.power.Percent >= 0 && !f.app.power.PluggedIn,
+			perfLabel: L.sceneDCPerfLabel, perfTrack: L.sceneDCPerfTrack, perfBtns: L.sceneDCPerfBtns,
+			perfActs: [4]flyoutAction{actDCPerfNone, actDCPerfQuiet, actDCPerfBalanced, actDCPerfHigh},
+			curPerf:  cfg.DCPerf,
+			hzLabel:  L.sceneDCHZLabel, hzHint: L.sceneDCHZHint, hzTrack: L.sceneDCHZTrack, hzBtns: L.sceneDCHZBtns,
+			hzActs:     [3]flyoutAction{actDCHZNone, actDCHZLow, actDCHZHigh},
+			curHz:      cfg.DCHz,
+			badgeColor: rgba{5, 150, 105, 255},
+		},
+	}
+
+	perfModes := [4]PerfMode{PerfUnknown, PerfQuiet, PerfBalanced, PerfPerformance}
+	perfLabels := [4]string{"不变", "节能", "智能", "性能"}
+	perfAccents := [4]rgba{
+		{100, 116, 139, 255},
+		{5, 150, 105, 255},
+		{37, 99, 235, 255},
+		{234, 88, 12, 255},
+	}
+	hzVals := [3]uint32{0, f.app.disp.LowHz, f.app.disp.HighHz}
+	hzLabels := [3]string{"不变", lowHzLabel, highHzLabel}
+
+	// 绘制卡片与分段按钮背景
+	for _, sc := range cards {
+		cv.fillRoundedRect(sc.card, s(8), th.cardBg, th.cardBorder, px1)
+		if sc.isCurrent {
+			cv.fillRoundedRect(sc.badgeRect, s(5), rgba{sc.badgeColor.R, sc.badgeColor.G, sc.badgeColor.B, 42}, rgba{}, 0)
+		}
+		cv.fillRoundedRect(sc.perfTrack, s(7), th.trackBg, rgba{}, 0)
+		for i := 0; i < 4; i++ {
+			if sc.curPerf == perfModes[i] {
+				cv.fillRoundedRect(sc.perfBtns[i], s(5), perfAccents[i], rgba{}, 0)
+			} else if f.hoverAction == sc.perfActs[i] {
+				cv.fillRoundedRect(sc.perfBtns[i], s(5), th.pillHoverBg, rgba{}, 0)
+			}
+		}
+		cv.fillRoundedRect(sc.hzTrack, s(7), th.trackBg, rgba{}, 0)
+		for i := 0; i < 3; i++ {
+			active := hzSupported && sc.curHz == hzVals[i]
+			if active {
+				accent := rgba{37, 99, 235, 255}
+				if i == 0 {
+					accent = rgba{100, 116, 139, 255}
+				}
+				cv.fillRoundedRect(sc.hzBtns[i], s(5), accent, rgba{}, 0)
+			} else if hzSupported && f.hoverAction == sc.hzActs[i] {
+				cv.fillRoundedRect(sc.hzBtns[i], s(5), th.pillHoverBg, rgba{}, 0)
+			}
+		}
+	}
+
+	applyBg := th.cardBg
+	if f.hoverAction == actApplyAutoSceneNow {
+		applyBg = th.cardHoverBg
+	}
+	cv.fillRoundedRect(L.sceneApplyBtn, s(8), applyBg, th.cardBorder, px1)
+
+	// 绘制全部文字
+	procSetBkMode.Call(memDC, transparentBkMode)
+	fTitle := createUIFont(scaleDIP(14, f.dpi), fwSemiBold)
+	fSection := createUIFont(scaleDIP(13, f.dpi), fwSemiBold)
+	fBody := createUIFont(scaleDIP(12, f.dpi), fwNormal)
+	fBodyBold := createUIFont(scaleDIP(12, f.dpi), fwSemiBold)
+	fSmall := createUIFont(scaleDIP(11, f.dpi), fwNormal)
+	defer procDeleteObject.Call(fTitle)
+	defer procDeleteObject.Call(fSection)
+	defer procDeleteObject.Call(fBody)
+	defer procDeleteObject.Call(fBodyBold)
+	defer procDeleteObject.Call(fSmall)
+
+	drawTextLine(memDC, fSmall, L.detailBackBtn, "‹ 返回", th.textPrimary, dtCenter)
+	drawTextLine(memDC, fTitle, L.detailTitle, "插拔电自动联动", th.textPrimary, dtLeft)
+
+	hzHintText := "不支持多刷新率"
+	if hzSupported {
+		hzHintText = fmt.Sprintf("当前 %dHz", f.app.disp.CurrentHz)
+	}
+
+	for _, sc := range cards {
+		drawTextLine(memDC, fSection, sc.titleRect, sc.title, th.textPrimary, dtLeft)
+		if sc.isCurrent {
+			col := th.accentBlue
+			if sc.badgeColor.G > sc.badgeColor.B {
+				col = th.statusOk
+			}
+			drawTextLine(memDC, fSmall, sc.badgeRect, "当前", col, dtCenter)
+		}
+		drawTextLine(memDC, fSmall, sc.perfLabel, "性能模式", th.textSecondary, dtLeft)
+		for i := 0; i < 4; i++ {
+			col := th.textSecondary
+			font := fSmall
+			if sc.curPerf == perfModes[i] {
+				col = rgba{255, 255, 255, 255}
+				font = fBodyBold
+			}
+			drawTextLine(memDC, font, sc.perfBtns[i], perfLabels[i], col, dtCenter)
+		}
+		drawTextLine(memDC, fSmall, sc.hzLabel, "内置屏刷新率", th.textSecondary, dtLeft)
+		if sc.isCurrent || !hzSupported {
+			drawTextLine(memDC, fSmall, sc.hzHint, hzHintText, th.textMuted, dtRight)
+		}
+		for i := 0; i < 3; i++ {
+			col := th.textSecondary
+			font := fSmall
+			if !hzSupported {
+				col = th.textMuted
+			} else if sc.curHz == hzVals[i] {
+				col = rgba{255, 255, 255, 255}
+				font = fBodyBold
+			}
+			drawTextLine(memDC, font, sc.hzBtns[i], hzLabels[i], col, dtCenter)
+		}
+	}
+
+	applyText := "按当前电源状态立即应用"
+	applyCol := th.accentBlue
+	if f.busy && f.busyKind == actApplyAutoSceneNow {
+		applyText = "正在应用联动策略..."
+		applyCol = th.textSecondary
+	}
+	drawTextLine(memDC, fBody, L.sceneApplyBtn, applyText, applyCol, dtCenter)
 }
 
 func formatBatterySubline(h BatteryHealthInfo) string {

@@ -40,6 +40,7 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 				HasTemp:       true,
 			},
 			flipErr: ErrNeedAdminPrivilege,
+			disp:    DisplayRefreshInfo{DeviceName: `\\.\DISPLAY1`, IsInternal: true, CurrentHz: 60, LowHz: 60, HighHz: 120},
 			power:   SystemPowerInfo{Percent: 80, PluggedIn: true},
 		}
 		fw := &flyoutWindow{
@@ -69,6 +70,8 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 		checkCenter(L.perfQuiet, actPerfQuiet)
 		checkCenter(L.perfBal, actPerfBalanced)
 		checkCenter(L.perfHigh, actPerfPerformance)
+		checkCenter(L.autoSceneRow, actAutoSceneConfig)
+		checkCenter(L.autoSceneControl, actToggleAutoScene)
 		checkCenter(L.usbRow, actToggleUSB)
 		checkCenter(L.flipRow, actToggleFlip)
 		checkCenter(L.autoRow, actToggleAutoStart)
@@ -78,6 +81,27 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 		fw.rebuildHitRegions()
 		checkCenter(L.detailBackBtn, actBack)
 		checkCenter(L.detailRefreshBtn, actRefresh)
+
+		// 切换到插拔电自动联动配置视图验证所有按钮命中
+		fw.view = flyoutViewAutoScene
+		fw.rebuildHitRegions()
+		checkCenter(L.detailBackBtn, actBack)
+		checkCenter(L.sceneToggleHeader, actToggleAutoScene)
+		checkCenter(L.sceneACPerfBtns[0], actACPerfNone)
+		checkCenter(L.sceneACPerfBtns[1], actACPerfQuiet)
+		checkCenter(L.sceneACPerfBtns[2], actACPerfBalanced)
+		checkCenter(L.sceneACPerfBtns[3], actACPerfHigh)
+		checkCenter(L.sceneACHZBtns[0], actACHZNone)
+		checkCenter(L.sceneACHZBtns[1], actACHZLow)
+		checkCenter(L.sceneACHZBtns[2], actACHZHigh)
+		checkCenter(L.sceneDCPerfBtns[0], actDCPerfNone)
+		checkCenter(L.sceneDCPerfBtns[1], actDCPerfQuiet)
+		checkCenter(L.sceneDCPerfBtns[2], actDCPerfBalanced)
+		checkCenter(L.sceneDCPerfBtns[3], actDCPerfHigh)
+		checkCenter(L.sceneDCHZBtns[0], actDCHZNone)
+		checkCenter(L.sceneDCHZBtns[1], actDCHZLow)
+		checkCenter(L.sceneDCHZBtns[2], actDCHZHigh)
+		checkCenter(L.sceneApplyBtn, actApplyAutoSceneNow)
 	}
 }
 

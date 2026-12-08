@@ -20,6 +20,7 @@
   - **电池健康度监控**（心形脉搏动态图标）：直接展示电量、健康度 %、循环次数与实时温度，点击卡片可弹出完整电池健康报告（设计/满充容量、电压、充放电功率、电芯厂商、序列号、出厂及首用日期）
   - **充电模式**（三段式一键切换，电池状态图标）：养护 / 常规 / 快充
   - **性能模式**（三段式一键切换，动态仪表盘图标）：节能 / 智能 / 性能
+  - **插拔电自动场景联动**：内置「插拔电联动」开关与配置页，插电 / 离电自动切换性能模式与笔记本内置屏刷新率（默认插电「智能 + 120Hz」、离电「节能 + 60Hz」，仅作用于内置屏，支持自定义且仅在电源状态变化时触发，不干扰手动临时调整）
   - **关机 USB 供电（Always-On USB）**：免管理员权限直接切换开关
   - **开盖开机（Flip to Boot）**：读写 UEFI 变量 `FBSWIF`；普通权限下点击「切换」按需 UAC 提权弹窗查看/切换，以管理员启动托盘时直接开关切换
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
@@ -67,6 +68,13 @@
 .\thinkbook-tools.exe flip on | Out-String
 .\thinkbook-tools.exe flip off | Out-String
 .\thinkbook-tools.exe flip gui                    # 弹出确认框查看/切换
+
+# 内置屏刷新率与插拔电自动联动
+.\thinkbook-tools.exe hz status | Out-String
+.\thinkbook-tools.exe hz 120 | Out-String
+.\thinkbook-tools.exe scene status | Out-String
+.\thinkbook-tools.exe scene on | Out-String
+.\thinkbook-tools.exe scene off | Out-String
 ```
 
 ## 从源码编译
@@ -98,6 +106,8 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 ├── energy.go / energy_test.go  # 充电模式（0x831020F8）、关机 USB 供电（0x831020E8）与电池健康度（原生电池 API + 0x83102138/0x83102120）
 ├── fliptoboot.go               # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
 ├── performance.go / *_test.go  # 性能模式双路联动（Power Overlay + DYTC 0x8310213C）
+├── display.go                  # 笔记本内置屏识别（QueryDisplayConfig）与刷新率安全切换
+├── autoscene.go / *_test.go    # 插拔电自动场景联动策略与注册表持久化
 ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
 ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
 ├── autostart.go                # 当前用户开机自启管理
