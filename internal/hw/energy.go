@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hw
 
 import (
 	"encoding/binary"
@@ -174,14 +174,17 @@ type batteryStatus struct {
 }
 
 var (
-	modKernel32                      = syscall.NewLazyDLL("kernel32.dll")
-	modSetupAPI                      = syscall.NewLazyDLL("setupapi.dll")
 	procGetSystemPowerStatus         = modKernel32.NewProc("GetSystemPowerStatus")
 	procSetupDiGetClassDevsW         = modSetupAPI.NewProc("SetupDiGetClassDevsW")
 	procSetupDiEnumDeviceInterfaces  = modSetupAPI.NewProc("SetupDiEnumDeviceInterfaces")
 	procSetupDiGetDeviceIntfDetailW  = modSetupAPI.NewProc("SetupDiGetDeviceInterfaceDetailW")
 	procSetupDiDestroyDeviceInfoList = modSetupAPI.NewProc("SetupDiDestroyDeviceInfoList")
 )
+
+// ACDCPowerSourceGUID 是 Windows 电源设置通知 GUID
+// GUID_ACDC_POWER_SOURCE = {5D3E9A59-E9D5-4B00-A6BD-FF34FF516548}，
+// 插拔电源时由 RegisterPowerSettingNotification 投递 WM_POWERSETTINGCHANGE。
+var ACDCPowerSourceGUID = GUID{0x5d3e9a59, 0xe9d5, 0x4b00, [8]byte{0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48}}
 
 type systemPowerStatus struct {
 	ACLineStatus        byte

@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"unsafe"
+
+	"thinkbook-tools/internal/hw"
 )
 
 func TestFlyoutWin32StructSizes(t *testing.T) {
@@ -38,19 +40,19 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 			t.Fatalf("invalid layout size at dpi=%d: %dx%d", dpi, L.width, L.height)
 		}
 		app := &trayApp{
-			state: BatteryModeInfo{Mode: ModeConservation, RapidSupported: true},
-			perf:  PerfModeInfo{Mode: PerfBalanced},
-			usb:   USBChargingInfo{Supported: true, Enabled: true},
-			health: BatteryHealthInfo{
+			state: hw.BatteryModeInfo{Mode: hw.ModeConservation, RapidSupported: true},
+			perf:  hw.PerfModeInfo{Mode: hw.PerfBalanced},
+			usb:   hw.USBChargingInfo{Supported: true, Enabled: true},
+			health: hw.BatteryHealthInfo{
 				HealthPercent: 100.0,
 				CycleCount:    51,
 				HasCycleCount: true,
 				TempC:         26.7,
 				HasTemp:       true,
 			},
-			flipErr: ErrNeedAdminPrivilege,
-			disp:    DisplayRefreshInfo{DeviceName: `\\.\DISPLAY1`, IsInternal: true, CurrentHz: 60, LowHz: 60, HighHz: 120},
-			power:   SystemPowerInfo{Percent: 80, PluggedIn: true},
+			flipErr: hw.ErrNeedAdminPrivilege,
+			disp:    hw.DisplayRefreshInfo{DeviceName: `\\.\DISPLAY1`, IsInternal: true, CurrentHz: 60, LowHz: 60, HighHz: 120},
+			power:   hw.SystemPowerInfo{Percent: 80, PluggedIn: true},
 		}
 		fw := &flyoutWindow{
 			app:    app,
@@ -115,7 +117,7 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 }
 
 func TestBuildBatteryDetailRows(t *testing.T) {
-	rows := buildBatteryDetailRows(BatteryHealthInfo{
+	rows := buildBatteryDetailRows(hw.BatteryHealthInfo{
 		DesignCapacityMWh:      99900,
 		FullChargedCapacityMWh: 99900,
 		CurrentCapacityMWh:     79910,
@@ -166,11 +168,11 @@ func TestFlyoutWindowCreateAndRenderCanvas(t *testing.T) {
 
 	enableDPIAwareness()
 	app := &trayApp{
-		state:  BatteryModeInfo{Mode: ModeConservation, RapidSupported: true},
-		perf:   PerfModeInfo{Mode: PerfBalanced},
-		usb:    USBChargingInfo{Supported: true, Enabled: false},
-		health: BatteryHealthInfo{HealthPercent: 99.5, CycleCount: 42, HasCycleCount: true, TempC: 27.1, HasTemp: true},
-		power:  SystemPowerInfo{Percent: 80, PluggedIn: true},
+		state:  hw.BatteryModeInfo{Mode: hw.ModeConservation, RapidSupported: true},
+		perf:   hw.PerfModeInfo{Mode: hw.PerfBalanced},
+		usb:    hw.USBChargingInfo{Supported: true, Enabled: false},
+		health: hw.BatteryHealthInfo{HealthPercent: 99.5, CycleCount: 42, HasCycleCount: true, TempC: 27.1, HasTemp: true},
+		power:  hw.SystemPowerInfo{Percent: 80, PluggedIn: true},
 	}
 
 	fw, err := newFlyoutWindow(app)

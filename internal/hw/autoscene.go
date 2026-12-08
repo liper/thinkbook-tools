@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hw
 
 import (
 	"fmt"
@@ -106,7 +106,7 @@ func (c AutoSceneConfig) SummaryText(pluggedIn bool) string {
 	}
 	var parts []string
 	if perf != PerfUnknown {
-		parts = append(parts, shortPerfLabel(perf, false))
+		parts = append(parts, perf.ShortLabel())
 	}
 	if hz > 0 {
 		parts = append(parts, fmt.Sprintf("%dHz", hz))

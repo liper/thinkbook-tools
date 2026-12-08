@@ -8,6 +8,8 @@ import (
 	"math"
 	"syscall"
 	"unsafe"
+
+	"thinkbook-tools/internal/hw"
 )
 
 const (
@@ -153,14 +155,14 @@ func CreateAppMenuBitmap(size int) uintptr {
 }
 
 // CreateChargeMenuBitmap 创建菜单用的充电模式（电池）图标 32-bit PARGB 位图。
-func CreateChargeMenuBitmap(mode ChargeMode, size int) uintptr {
+func CreateChargeMenuBitmap(mode hw.ChargeMode, size int) uintptr {
 	return createPARGBBitmap(size, func(img *image.NRGBA) {
 		drawChargeModeIcon(img, mode)
 	})
 }
 
 // CreatePerfMenuBitmap 创建菜单用的性能模式（仪表盘）图标 32-bit PARGB 位图。
-func CreatePerfMenuBitmap(mode PerfMode, size int) uintptr {
+func CreatePerfMenuBitmap(mode hw.PerfMode, size int) uintptr {
 	return createPARGBBitmap(size, func(img *image.NRGBA) {
 		drawPerfModeIcon(img, mode)
 	})
@@ -381,17 +383,17 @@ func drawAppIcon(img *image.NRGBA) {
 
 // ---------- 2. 充电模式图标（沿用原 32x32 电池图标风格，并支持高分屏任意尺寸清晰渲染） ----------
 
-func drawChargeModeIcon(img *image.NRGBA, mode ChargeMode) {
+func drawChargeModeIcon(img *image.NRGBA, mode hw.ChargeMode) {
 	// 严格保留原有 32x32 网格设计，在 32x32 时像素完全一致；在 16/20/24 等尺寸下用 4x4 超采样平滑缩放。
 	var fillColor, accentColor rgba
 	switch mode {
-	case ModeConservation:
+	case hw.ModeConservation:
 		fillColor = rgba{34, 197, 94, 255} // 翠绿
 		accentColor = rgba{187, 247, 208, 255}
-	case ModeRapid:
+	case hw.ModeRapid:
 		fillColor = rgba{245, 158, 11, 255} // 琥珀橙
 		accentColor = rgba{254, 243, 199, 255}
-	case ModeNormal:
+	case hw.ModeNormal:
 		fillColor = rgba{59, 130, 246, 255} // 天空蓝
 		accentColor = rgba{191, 219, 254, 255}
 	default:
@@ -428,12 +430,12 @@ func drawChargeModeIcon(img *image.NRGBA, mode ChargeMode) {
 	grid[30][26] = rgba{}
 
 	switch mode {
-	case ModeConservation:
+	case hw.ModeConservation:
 		fillRect(9, 12, 22, 26, fillColor)
 		fillRect(9, 12, 22, 13, accentColor)
 		fillRect(14, 17, 17, 20, accentColor)
 		fillRect(15, 21, 16, 21, accentColor)
-	case ModeRapid:
+	case hw.ModeRapid:
 		fillRect(9, 8, 22, 26, fillColor)
 		bolt := [][2]int{
 			{17, 10}, {16, 11}, {15, 12}, {14, 13}, {13, 14}, {12, 15},
@@ -444,7 +446,7 @@ func drawChargeModeIcon(img *image.NRGBA, mode ChargeMode) {
 		for _, p := range bolt {
 			grid[p[1]][p[0]] = accentColor
 		}
-	case ModeNormal:
+	case hw.ModeNormal:
 		fillRect(9, 8, 22, 26, fillColor)
 		fillRect(9, 8, 22, 9, accentColor)
 	default:
@@ -481,21 +483,21 @@ func drawChargeModeIcon(img *image.NRGBA, mode ChargeMode) {
 
 // ---------- 3. 性能模式图标：动态仪表盘（随节能/智能/性能改变弧段颜色与指针方向） ----------
 
-func drawPerfModeIcon(img *image.NRGBA, mode PerfMode) {
+func drawPerfModeIcon(img *image.NRGBA, mode hw.PerfMode) {
 	var accent rgba
 	var needleDeg float64 // 0=右, -90=上, -180=左 (屏幕坐标系 y 向下)
 	var litFrac float64   // 0..1 沿 240° 仪表弧点亮比例
 
 	switch mode {
-	case PerfQuiet:
+	case hw.PerfQuiet:
 		accent = rgba{16, 185, 129, 255} // 翠绿（节能静音）
 		needleDeg = -150.0               // 指向左上方
 		litFrac = 0.28
-	case PerfBalanced:
+	case hw.PerfBalanced:
 		accent = rgba{59, 130, 246, 255} // 天空蓝（智能平衡）
 		needleDeg = -90.0                // 指向正上方
 		litFrac = 0.56
-	case PerfPerformance:
+	case hw.PerfPerformance:
 		accent = rgba{249, 115, 22, 255} // 炽热橙（性能释放）
 		needleDeg = -28.0                // 指向右上方
 		litFrac = 1.00

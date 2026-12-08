@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hw
 
 import (
 	"testing"
@@ -65,12 +65,5 @@ func TestDefaultAutoSceneConfigAndSummary(t *testing.T) {
 	}
 	if got := cfg.SummaryText(false); got != "节能 + 60Hz" {
 		t.Fatalf("DC summary = %q, want %q", got, "节能 + 60Hz")
-	}
-}
-
-func TestACDCPowerSourceGUID(t *testing.T) {
-	const want = "5d3e9a59-e9d5-4b00-a6bd-ff34ff516548"
-	if got := guidACDCPowerSource.String(); got != want {
-		t.Fatalf("guidACDCPowerSource = %s, want %s", got, want)
 	}
 }

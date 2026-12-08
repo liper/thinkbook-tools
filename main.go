@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"thinkbook-tools/internal/hw"
 )
 
 const (
@@ -52,7 +54,7 @@ func attachParentConsole() {
 
 func runFlipGUIDialog() int {
 	enableDPIAwareness()
-	info, err := GetFlipToBoot()
+	info, err := hw.GetFlipToBoot()
 	if err != nil {
 		showMessageBox("ThinkBook Tools - 开盖开机", "无法读取开盖开机状态：\n"+err.Error(), mbOK|mbIconError)
 		return 1
@@ -71,7 +73,7 @@ func runFlipGUIDialog() int {
 		return 0
 	}
 
-	next, err := SetFlipToBoot(!info.Enabled)
+	next, err := hw.SetFlipToBoot(!info.Enabled)
 	if err != nil {
 		showMessageBox("ThinkBook Tools - 开盖开机", "切换失败：\n"+err.Error(), mbOK|mbIconError)
 		return 1
@@ -95,7 +97,7 @@ func runCLI(args []string) int {
 	switch cmd {
 	case "status", "get":
 		exitCode := 0
-		info, err := GetBatteryMode()
+		info, err := hw.GetBatteryMode()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "充电模式读取失败: %v\n", err)
 			exitCode = 1
@@ -103,7 +105,7 @@ func runCLI(args []string) int {
 			fmt.Printf("当前充电模式: %s (raw=0x%08X, conservation=%v, rapid=%v, rapidSupported=%v)\n",
 				info.Mode.Label(), info.Raw, info.Conservation, info.RapidCharge, info.RapidSupported)
 		}
-		perf, perfErr := GetPerformanceMode()
+		perf, perfErr := hw.GetPerformanceMode()
 		if perfErr != nil {
 			fmt.Fprintf(os.Stderr, "性能模式读取失败: %v\n", perfErr)
 			exitCode = 1
@@ -111,29 +113,29 @@ func runCLI(args []string) int {
 			fmt.Printf("当前性能模式: %s (dytc=0x%08X, dytcAvail=%v, overlay=%s)\n",
 				perf.Mode.Label(), perf.DYTCRaw, perf.DYTCAvail, perf.OverlayGUID.String())
 		}
-		pwr := GetSystemPowerInfo()
+		pwr := hw.GetSystemPowerInfo()
 		if pwr.Percent >= 0 {
 			fmt.Printf("电池电量: %d%% (已插电=%v)\n", pwr.Percent, pwr.PluggedIn)
 		}
-		if usb, err := GetUSBCharging(); err == nil {
+		if usb, err := hw.GetUSBCharging(); err == nil {
 			fmt.Printf("关机 USB 供电: supported=%v, enabled=%v (HALS=0x%08X)\n", usb.Supported, usb.Enabled, usb.Raw)
 		} else {
 			fmt.Printf("关机 USB 供电: 读取失败 (%v)\n", err)
 		}
-		if flip, err := GetFlipToBoot(); err == nil {
+		if flip, err := hw.GetFlipToBoot(); err == nil {
 			fmt.Printf("开盖开机 (Flip to Boot): enabled=%v (attrs=0x%X, bytes=%X)\n", flip.Enabled, flip.Attributes, flip.RawBytes)
-		} else if errors.Is(err, ErrNeedAdminPrivilege) {
+		} else if errors.Is(err, hw.ErrNeedAdminPrivilege) {
 			fmt.Println("开盖开机 (Flip to Boot): 需管理员权限读取（以管理员运行 status 或执行 flip gui）")
 		} else {
 			fmt.Printf("开盖开机 (Flip to Boot): 读取失败 (%v)\n", err)
 		}
-		disp, dispErr := GetInternalDisplayRefresh()
+		disp, dispErr := hw.GetInternalDisplayRefresh()
 		if dispErr == nil {
 			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (可选=%v)\n", disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.AvailableHz)
 		}
-		autoCfg := LoadAutoSceneConfig(disp)
+		autoCfg := hw.LoadAutoSceneConfig(disp)
 		fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n", autoCfg.Enabled, autoCfg.SummaryText(true), autoCfg.SummaryText(false))
-		if health, err := GetBatteryHealth(); err == nil {
+		if health, err := hw.GetBatteryHealth(); err == nil {
 			fmt.Println("--- 电池健康详情 ---")
 			fmt.Println(health.DetailReport())
 		} else {
@@ -142,7 +144,7 @@ func runCLI(args []string) int {
 		return exitCode
 
 	case "health":
-		health, err := GetBatteryHealth()
+		health, err := hw.GetBatteryHealth()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "读取电池健康度失败: %v\n", err)
 			return 1
@@ -151,22 +153,22 @@ func runCLI(args []string) int {
 		return 0
 
 	case "conservation", "conserve", "smart", "on":
-		return cliSwitch(ModeConservation)
+		return cliSwitch(hw.ModeConservation)
 
 	case "normal", "off":
-		return cliSwitch(ModeNormal)
+		return cliSwitch(hw.ModeNormal)
 
 	case "rapid", "fast":
-		return cliSwitch(ModeRapid)
+		return cliSwitch(hw.ModeRapid)
 
 	case "quiet", "eco", "low":
-		return cliSwitchPerf(PerfQuiet)
+		return cliSwitchPerf(hw.PerfQuiet)
 
 	case "balanced", "auto":
-		return cliSwitchPerf(PerfBalanced)
+		return cliSwitchPerf(hw.PerfBalanced)
 
 	case "performance", "beast":
-		return cliSwitchPerf(PerfPerformance)
+		return cliSwitchPerf(hw.PerfPerformance)
 
 	case "perf":
 		if len(args) < 2 {
@@ -176,11 +178,11 @@ func runCLI(args []string) int {
 		case "status", "get":
 			return cliPerfStatus()
 		case "quiet", "eco", "low":
-			return cliSwitchPerf(PerfQuiet)
+			return cliSwitchPerf(hw.PerfQuiet)
 		case "balanced", "smart", "auto":
-			return cliSwitchPerf(PerfBalanced)
+			return cliSwitchPerf(hw.PerfBalanced)
 		case "performance", "high", "beast":
-			return cliSwitchPerf(PerfPerformance)
+			return cliSwitchPerf(hw.PerfPerformance)
 		default:
 			fmt.Fprintf(os.Stderr, "未知性能模式参数: %s（可选: status|quiet|balanced|performance）\n", args[1])
 			return 2
@@ -193,7 +195,7 @@ func runCLI(args []string) int {
 		}
 		switch sub {
 		case "status", "get":
-			usb, err := GetUSBCharging()
+			usb, err := hw.GetUSBCharging()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "读取关机 USB 供电失败: %v\n", err)
 				return 1
@@ -201,7 +203,7 @@ func runCLI(args []string) int {
 			fmt.Printf("关机 USB 供电: supported=%v, enabled=%v (HALS=0x%08X)\n", usb.Supported, usb.Enabled, usb.Raw)
 			return 0
 		case "on", "enable", "1":
-			usb, err := SetUSBCharging(true)
+			usb, err := hw.SetUSBCharging(true)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "开启关机 USB 供电失败: %v\n", err)
 				return 1
@@ -212,7 +214,7 @@ func runCLI(args []string) int {
 			}
 			return 0
 		case "off", "disable", "0":
-			usb, err := SetUSBCharging(false)
+			usb, err := hw.SetUSBCharging(false)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "关闭关机 USB 供电失败: %v\n", err)
 				return 1
@@ -234,7 +236,7 @@ func runCLI(args []string) int {
 		}
 		switch sub {
 		case "status", "get":
-			flip, err := GetFlipToBoot()
+			flip, err := hw.GetFlipToBoot()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "读取开盖开机状态失败: %v\n", err)
 				return 1
@@ -242,7 +244,7 @@ func runCLI(args []string) int {
 			fmt.Printf("开盖开机 (Flip to Boot): enabled=%v (attrs=0x%X, bytes=%X)\n", flip.Enabled, flip.Attributes, flip.RawBytes)
 			return 0
 		case "on", "enable", "1":
-			flip, err := SetFlipToBoot(true)
+			flip, err := hw.SetFlipToBoot(true)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "开启开盖开机失败: %v\n", err)
 				return 1
@@ -250,7 +252,7 @@ func runCLI(args []string) int {
 			fmt.Printf("开盖开机已切换: enabled=%v\n", flip.Enabled)
 			return 0
 		case "off", "disable", "0":
-			flip, err := SetFlipToBoot(false)
+			flip, err := hw.SetFlipToBoot(false)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "关闭开盖开机失败: %v\n", err)
 				return 1
@@ -268,7 +270,7 @@ func runCLI(args []string) int {
 			sub = strings.ToLower(strings.TrimSpace(args[1]))
 		}
 		if sub == "status" || sub == "get" {
-			disp, err := GetInternalDisplayRefresh()
+			disp, err := hw.GetInternalDisplayRefresh()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "读取内置屏刷新率失败: %v\n", err)
 				return 1
@@ -282,7 +284,7 @@ func runCLI(args []string) int {
 			fmt.Fprintf(os.Stderr, "无效刷新率参数: %s（例如: hz status / hz 60 / hz 120）\n", args[1])
 			return 2
 		}
-		disp, err := SetInternalDisplayRefresh(uint32(hzNum))
+		disp, err := hw.SetInternalDisplayRefresh(uint32(hzNum))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "切换刷新率失败: %v\n", err)
 			return 1
@@ -295,8 +297,8 @@ func runCLI(args []string) int {
 		if len(args) > 1 {
 			sub = strings.ToLower(strings.TrimSpace(args[1]))
 		}
-		disp, _ := GetInternalDisplayRefresh()
-		cfg := LoadAutoSceneConfig(disp)
+		disp, _ := hw.GetInternalDisplayRefresh()
+		cfg := hw.LoadAutoSceneConfig(disp)
 		switch sub {
 		case "status", "get":
 			fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n",
@@ -304,12 +306,12 @@ func runCLI(args []string) int {
 			return 0
 		case "on", "enable", "1":
 			cfg.Enabled = true
-			if err := SaveAutoSceneConfig(cfg); err != nil {
+			if err := hw.SaveAutoSceneConfig(cfg); err != nil {
 				fmt.Fprintf(os.Stderr, "保存配置失败: %v\n", err)
 				return 1
 			}
-			pwr := GetSystemPowerInfo()
-			res := ApplyAutoScene(cfg, pwr.PluggedIn)
+			pwr := hw.GetSystemPowerInfo()
+			res := hw.ApplyAutoScene(cfg, pwr.PluggedIn)
 			fmt.Printf("已开启插拔电自动联动 (插电=%s, 离电=%s)\n", cfg.SummaryText(true), cfg.SummaryText(false))
 			if res.Summary != "" {
 				fmt.Println(res.Summary)
@@ -317,15 +319,15 @@ func runCLI(args []string) int {
 			return 0
 		case "off", "disable", "0":
 			cfg.Enabled = false
-			if err := SaveAutoSceneConfig(cfg); err != nil {
+			if err := hw.SaveAutoSceneConfig(cfg); err != nil {
 				fmt.Fprintf(os.Stderr, "保存配置失败: %v\n", err)
 				return 1
 			}
 			fmt.Println("已关闭插拔电自动联动")
 			return 0
 		case "apply":
-			pwr := GetSystemPowerInfo()
-			res := ApplyAutoScene(cfg, pwr.PluggedIn)
+			pwr := hw.GetSystemPowerInfo()
+			res := hw.ApplyAutoScene(cfg, pwr.PluggedIn)
 			if res.PerfErr != nil {
 				fmt.Fprintf(os.Stderr, "性能模式应用失败: %v\n", res.PerfErr)
 				return 1
@@ -375,7 +377,7 @@ func runCLI(args []string) int {
 }
 
 func cliPerfStatus() int {
-	perf, err := GetPerformanceMode()
+	perf, err := hw.GetPerformanceMode()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "性能模式读取失败: %v\n", err)
 		return 1
@@ -385,8 +387,8 @@ func cliPerfStatus() int {
 	return 0
 }
 
-func cliSwitchPerf(target PerfMode) int {
-	perf, err := SetPerformanceMode(target)
+func cliSwitchPerf(target hw.PerfMode) int {
+	perf, err := hw.SetPerformanceMode(target)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "性能模式切换失败: %v\n", err)
 		return 1
@@ -400,8 +402,8 @@ func cliSwitchPerf(target PerfMode) int {
 	return 0
 }
 
-func cliSwitch(target ChargeMode) int {
-	info, err := SetBatteryMode(target)
+func cliSwitch(target hw.ChargeMode) int {
+	info, err := hw.SetBatteryMode(target)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "切换失败: %v\n", err)
 		return 1

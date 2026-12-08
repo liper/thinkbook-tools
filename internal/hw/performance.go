@@ -1,10 +1,9 @@
 //go:build windows
 
-package main
+package hw
 
 import (
 	"fmt"
-	"syscall"
 	"time"
 	"unsafe"
 )
@@ -45,6 +44,20 @@ func (m PerfMode) Label() string {
 	}
 }
 
+// ShortLabel 返回紧凑模式名，用于托盘标题等宽度受限的展示位置。
+func (m PerfMode) ShortLabel() string {
+	switch m {
+	case PerfQuiet:
+		return "节能"
+	case PerfBalanced:
+		return "智能"
+	case PerfPerformance:
+		return "性能"
+	default:
+		return "未知"
+	}
+}
+
 func (m PerfMode) Description() string {
 	switch m {
 	case PerfQuiet:
@@ -58,14 +71,14 @@ func (m PerfMode) Description() string {
 	}
 }
 
-type windowsGUID struct {
+type GUID struct {
 	Data1 uint32
 	Data2 uint16
 	Data3 uint16
 	Data4 [8]byte
 }
 
-func (g windowsGUID) String() string {
+func (g GUID) String() string {
 	return fmt.Sprintf("%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
 		g.Data1, g.Data2, g.Data3,
 		g.Data4[0], g.Data4[1],
@@ -74,11 +87,10 @@ func (g windowsGUID) String() string {
 
 var (
 	// Windows 10/11 电源模式 Overlay GUID
-	guidOverlayQuiet       = windowsGUID{0x961cc777, 0x2547, 0x4f9d, [8]byte{0x81, 0x74, 0x7d, 0x86, 0x18, 0x1b, 0x8a, 0x7a}}
-	guidOverlayBalanced    = windowsGUID{} // 00000000-0000-0000-0000-000000000000
-	guidOverlayPerformance = windowsGUID{0xded574b5, 0x45a0, 0x4f42, [8]byte{0x87, 0x37, 0x46, 0x34, 0x5c, 0x09, 0xc2, 0x38}}
+	guidOverlayQuiet       = GUID{0x961cc777, 0x2547, 0x4f9d, [8]byte{0x81, 0x74, 0x7d, 0x86, 0x18, 0x1b, 0x8a, 0x7a}}
+	guidOverlayBalanced    = GUID{} // 00000000-0000-0000-0000-000000000000
+	guidOverlayPerformance = GUID{0xded574b5, 0x45a0, 0x4f42, [8]byte{0x87, 0x37, 0x46, 0x34, 0x5c, 0x09, 0xc2, 0x38}}
 
-	modPowrProf                        = syscall.NewLazyDLL("powrprof.dll")
 	procPowerGetEffectiveOverlayScheme = modPowrProf.NewProc("PowerGetEffectiveOverlayScheme")
 	procPowerSetActiveOverlayScheme    = modPowrProf.NewProc("PowerSetActiveOverlayScheme")
 )
@@ -86,7 +98,7 @@ var (
 type PerfModeInfo struct {
 	Mode         PerfMode
 	OverlayMode  PerfMode
-	OverlayGUID  windowsGUID
+	OverlayGUID  GUID
 	OverlayAvail bool
 	DYTCRaw      uint32
 	DYTCFunc     uint8
@@ -94,7 +106,7 @@ type PerfModeInfo struct {
 	DYTCAvail    bool
 }
 
-func perfModeFromOverlayGUID(g windowsGUID) PerfMode {
+func perfModeFromOverlayGUID(g GUID) PerfMode {
 	switch g {
 	case guidOverlayQuiet:
 		return PerfQuiet
@@ -107,7 +119,7 @@ func perfModeFromOverlayGUID(g windowsGUID) PerfMode {
 	}
 }
 
-func overlayGUIDForPerfMode(m PerfMode) (windowsGUID, bool) {
+func overlayGUIDForPerfMode(m PerfMode) (GUID, bool) {
 	switch m {
 	case PerfQuiet:
 		return guidOverlayQuiet, true
@@ -116,7 +128,7 @@ func overlayGUIDForPerfMode(m PerfMode) (windowsGUID, bool) {
 	case PerfPerformance:
 		return guidOverlayPerformance, true
 	default:
-		return windowsGUID{}, false
+		return GUID{}, false
 	}
 }
 
@@ -149,19 +161,19 @@ func parseRawDYTC(raw uint32) (mode PerfMode, fn uint8, rawMode uint8) {
 	return mode, fn, rawMode
 }
 
-func getOverlayScheme() (windowsGUID, error) {
+func getOverlayScheme() (GUID, error) {
 	if err := procPowerGetEffectiveOverlayScheme.Find(); err != nil {
-		return windowsGUID{}, err
+		return GUID{}, err
 	}
-	var g windowsGUID
+	var g GUID
 	ret, _, _ := procPowerGetEffectiveOverlayScheme.Call(uintptr(unsafe.Pointer(&g)))
 	if ret != 0 {
-		return windowsGUID{}, fmt.Errorf("PowerGetEffectiveOverlayScheme 失败 (code=%d)", ret)
+		return GUID{}, fmt.Errorf("PowerGetEffectiveOverlayScheme 失败 (code=%d)", ret)
 	}
 	return g, nil
 }
 
-func setOverlayScheme(g windowsGUID) error {
+func setOverlayScheme(g GUID) error {
 	if err := procPowerSetActiveOverlayScheme.Find(); err != nil {
 		return err
 	}

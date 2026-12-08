@@ -12,6 +12,8 @@ import (
 	"time"
 	"unsafe"
 
+	"thinkbook-tools/internal/autostart"
+	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/winreg"
 )
 
@@ -768,7 +770,7 @@ type detailKV struct {
 	value string
 }
 
-func buildBatteryDetailRows(h BatteryHealthInfo) []detailKV {
+func buildBatteryDetailRows(h hw.BatteryHealthInfo) []detailKV {
 	var rows []detailKV
 	if h.DesignCapacityMWh > 0 {
 		rows = append(rows, detailKV{"设计容量", fmt.Sprintf("%.2f Wh", float64(h.DesignCapacityMWh)/1000.0)})
@@ -1093,7 +1095,7 @@ func (f *flyoutWindow) show() {
 	f.app.refreshState()
 	f.app.checkPowerTransition()
 	f.app.updateTrayIcon("", "", 0)
-	f.autoStartOn = IsAutoStartEnabled()
+	f.autoStartOn = autostart.IsEnabled()
 	f.refreshThemeAndBackdrop()
 
 	var pt point
@@ -1204,7 +1206,7 @@ func (f *flyoutWindow) rebuildHitRegions() {
 
 	rapidDisabled := f.app.lastErr == nil && !f.app.state.RapidSupported
 	usbDisabled := f.app.usbErr != nil || !f.app.usb.Supported
-	flipDisabled := f.app.flipErr != nil && !errors.Is(f.app.flipErr, ErrNeedAdminPrivilege)
+	flipDisabled := f.app.flipErr != nil && !errors.Is(f.app.flipErr, hw.ErrNeedAdminPrivilege)
 	healthDisabled := f.app.healthErr != nil
 
 	// 开关命中区域适当扩大，方便单手点击；点击左侧文字/配置区域则进入插拔电联动配置页
@@ -1275,7 +1277,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 	case actToggleAutoScene:
 		next := f.app.autoScene
 		next.Enabled = !next.Enabled
-		if err := SaveAutoSceneConfig(next); err != nil {
+		if err := hw.SaveAutoSceneConfig(next); err != nil {
 			f.app.updateTrayIcon("保存配置失败", err.Error(), niifError|niifNoSound)
 			return
 		}
@@ -1293,52 +1295,52 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		return
 
 	case actACPerfNone:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfUnknown }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACPerf = hw.PerfUnknown }, true)
 		return
 	case actACPerfQuiet:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfQuiet }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACPerf = hw.PerfQuiet }, true)
 		return
 	case actACPerfBalanced:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfBalanced }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACPerf = hw.PerfBalanced }, true)
 		return
 	case actACPerfHigh:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACPerf = PerfPerformance }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACPerf = hw.PerfPerformance }, true)
 		return
 	case actACHZNone:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACHz = 0 }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACHz = 0 }, true)
 		return
 	case actACHZLow:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACHz = f.app.disp.LowHz }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACHz = f.app.disp.LowHz }, true)
 		return
 	case actACHZHigh:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.ACHz = f.app.disp.HighHz }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACHz = f.app.disp.HighHz }, true)
 		return
 	case actDCPerfNone:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfUnknown }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCPerf = hw.PerfUnknown }, false)
 		return
 	case actDCPerfQuiet:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfQuiet }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCPerf = hw.PerfQuiet }, false)
 		return
 	case actDCPerfBalanced:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfBalanced }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCPerf = hw.PerfBalanced }, false)
 		return
 	case actDCPerfHigh:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCPerf = PerfPerformance }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCPerf = hw.PerfPerformance }, false)
 		return
 	case actDCHZNone:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCHz = 0 }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCHz = 0 }, false)
 		return
 	case actDCHZLow:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCHz = f.app.disp.LowHz }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCHz = f.app.disp.LowHz }, false)
 		return
 	case actDCHZHigh:
-		f.updateAutoSceneConfig(func(c *AutoSceneConfig) { c.DCHz = f.app.disp.HighHz }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCHz = f.app.disp.HighHz }, false)
 		return
 
 	case actToggleFlip:
-		if errors.Is(f.app.flipErr, ErrNeedAdminPrivilege) {
+		if errors.Is(f.app.flipErr, hw.ErrNeedAdminPrivilege) {
 			f.hide()
-			if err := LaunchElevatedFlipDialog(); err != nil {
+			if err := hw.LaunchElevatedFlipDialog(); err != nil {
 				f.app.updateTrayIcon("无法请求管理员权限", err.Error(), niifError|niifNoSound)
 			}
 			return
@@ -1352,14 +1354,14 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 	switch act {
 	case actRefresh:
 		f.runAsync(actRefresh, func() error {
-			info, lastErr := GetBatteryMode()
-			perf, perfErr := GetPerformanceMode()
-			usb, usbErr := GetUSBCharging()
-			health, healthErr := GetBatteryHealth()
-			flip, flipErr := GetFlipToBoot()
-			disp, dispErr := GetInternalDisplayRefresh()
-			pwr := GetSystemPowerInfo()
-			autoOn := IsAutoStartEnabled()
+			info, lastErr := hw.GetBatteryMode()
+			perf, perfErr := hw.GetPerformanceMode()
+			usb, usbErr := hw.GetUSBCharging()
+			health, healthErr := hw.GetBatteryHealth()
+			flip, flipErr := hw.GetFlipToBoot()
+			disp, dispErr := hw.GetInternalDisplayRefresh()
+			pwr := hw.GetSystemPowerInfo()
+			autoOn := autostart.IsEnabled()
 			f.postUI(func() {
 				f.app.state = info
 				f.app.lastErr = lastErr
@@ -1380,18 +1382,18 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		})
 
 	case actChargeConservation:
-		f.runChargeSwitch(ModeConservation, actChargeConservation)
+		f.runChargeSwitch(hw.ModeConservation, actChargeConservation)
 	case actChargeNormal:
-		f.runChargeSwitch(ModeNormal, actChargeNormal)
+		f.runChargeSwitch(hw.ModeNormal, actChargeNormal)
 	case actChargeRapid:
-		f.runChargeSwitch(ModeRapid, actChargeRapid)
+		f.runChargeSwitch(hw.ModeRapid, actChargeRapid)
 
 	case actPerfQuiet:
-		f.runPerfSwitch(PerfQuiet, actPerfQuiet)
+		f.runPerfSwitch(hw.PerfQuiet, actPerfQuiet)
 	case actPerfBalanced:
-		f.runPerfSwitch(PerfBalanced, actPerfBalanced)
+		f.runPerfSwitch(hw.PerfBalanced, actPerfBalanced)
 	case actPerfPerformance:
-		f.runPerfSwitch(PerfPerformance, actPerfPerformance)
+		f.runPerfSwitch(hw.PerfPerformance, actPerfPerformance)
 
 	case actToggleUSB:
 		if f.app.usbErr != nil || !f.app.usb.Supported {
@@ -1399,7 +1401,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		}
 		target := !f.app.usb.Enabled
 		f.runAsync(actToggleUSB, func() error {
-			next, err := SetUSBCharging(target)
+			next, err := hw.SetUSBCharging(target)
 			f.postUI(func() {
 				if err != nil {
 					f.app.usbErr = err
@@ -1423,7 +1425,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		}
 		target := !f.app.flip.Enabled
 		f.runAsync(actToggleFlip, func() error {
-			next, err := SetFlipToBoot(target)
+			next, err := hw.SetFlipToBoot(target)
 			f.postUI(func() {
 				if err != nil {
 					f.app.flipErr = err
@@ -1437,7 +1439,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 
 	case actToggleAutoStart:
 		next := !f.autoStartOn
-		if err := SetAutoStart(next); err != nil {
+		if err := autostart.SetEnabled(next); err != nil {
 			f.app.updateTrayIcon("开机自启设置失败", err.Error(), niifError|niifNoSound)
 		} else {
 			f.autoStartOn = next
@@ -1446,10 +1448,10 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 	}
 }
 
-func (f *flyoutWindow) updateAutoSceneConfig(mutate func(*AutoSceneConfig), editedAC bool) {
+func (f *flyoutWindow) updateAutoSceneConfig(mutate func(*hw.AutoSceneConfig), editedAC bool) {
 	next := f.app.autoScene
 	mutate(&next)
-	if err := SaveAutoSceneConfig(next); err != nil {
+	if err := hw.SaveAutoSceneConfig(next); err != nil {
 		f.app.updateTrayIcon("保存配置失败", err.Error(), niifError|niifNoSound)
 		return
 	}
@@ -1466,8 +1468,8 @@ func (f *flyoutWindow) runApplyAutoScene(pluggedIn bool) {
 	}
 	cfg := f.app.autoScene
 	f.runAsync(actApplyAutoSceneNow, func() error {
-		res := ApplyAutoScene(cfg, pluggedIn)
-		pwr := GetSystemPowerInfo()
+		res := hw.ApplyAutoScene(cfg, pluggedIn)
+		pwr := hw.GetSystemPowerInfo()
 		f.postUI(func() {
 			f.app.power = pwr
 			if res.PerfChanged && res.PerfErr == nil {
@@ -1489,10 +1491,10 @@ func (f *flyoutWindow) runApplyAutoScene(pluggedIn bool) {
 	})
 }
 
-func (f *flyoutWindow) runChargeSwitch(target ChargeMode, kind flyoutAction) {
+func (f *flyoutWindow) runChargeSwitch(target hw.ChargeMode, kind flyoutAction) {
 	f.runAsync(kind, func() error {
-		info, err := SetBatteryMode(target)
-		pwr := GetSystemPowerInfo()
+		info, err := hw.SetBatteryMode(target)
+		pwr := hw.GetSystemPowerInfo()
 		f.postUI(func() {
 			f.app.power = pwr
 			if err != nil {
@@ -1512,10 +1514,10 @@ func (f *flyoutWindow) runChargeSwitch(target ChargeMode, kind flyoutAction) {
 	})
 }
 
-func (f *flyoutWindow) runPerfSwitch(target PerfMode, kind flyoutAction) {
+func (f *flyoutWindow) runPerfSwitch(target hw.PerfMode, kind flyoutAction) {
 	f.runAsync(kind, func() error {
-		info, err := SetPerformanceMode(target)
-		pwr := GetSystemPowerInfo()
+		info, err := hw.SetPerformanceMode(target)
+		pwr := hw.GetSystemPowerInfo()
 		f.postUI(func() {
 			f.app.power = pwr
 			if err != nil {
@@ -2294,15 +2296,15 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 
 	chargeSegments := []struct {
 		r        rect
-		mode     ChargeMode
+		mode     hw.ChargeMode
 		act      flyoutAction
 		label    string
 		accent   rgba
 		disabled bool
 	}{
-		{L.chargeCons, ModeConservation, actChargeConservation, "养护", th.modeGreenFill, false},
-		{L.chargeNorm, ModeNormal, actChargeNormal, "常规", th.accentFill, false},
-		{L.chargeRapid, ModeRapid, actChargeRapid, "快充", th.modeAmberFill, f.app.lastErr == nil && !f.app.state.RapidSupported},
+		{L.chargeCons, hw.ModeConservation, actChargeConservation, "养护", th.modeGreenFill, false},
+		{L.chargeNorm, hw.ModeNormal, actChargeNormal, "常规", th.accentFill, false},
+		{L.chargeRapid, hw.ModeRapid, actChargeRapid, "快充", th.modeAmberFill, f.app.lastErr == nil && !f.app.state.RapidSupported},
 	}
 	for _, seg := range chargeSegments {
 		active := f.app.lastErr == nil && f.app.state.Mode == seg.mode
@@ -2329,14 +2331,14 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 
 	perfSegments := []struct {
 		r      rect
-		mode   PerfMode
+		mode   hw.PerfMode
 		act    flyoutAction
 		label  string
 		accent rgba
 	}{
-		{L.perfQuiet, PerfQuiet, actPerfQuiet, "节能", th.modeGreenFill},
-		{L.perfBal, PerfBalanced, actPerfBalanced, "智能", th.accentFill},
-		{L.perfHigh, PerfPerformance, actPerfPerformance, "性能", th.modeOrangeFill},
+		{L.perfQuiet, hw.PerfQuiet, actPerfQuiet, "节能", th.modeGreenFill},
+		{L.perfBal, hw.PerfBalanced, actPerfBalanced, "智能", th.accentFill},
+		{L.perfHigh, hw.PerfPerformance, actPerfPerformance, "性能", th.modeOrangeFill},
 	}
 	for _, seg := range perfSegments {
 		active := f.app.perfErr == nil && f.app.perf.Mode == seg.mode
@@ -2378,7 +2380,7 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		f.drawToggle(cv, L.usbControl, f.app.usb.Enabled, false, f.hoverAction == actToggleUSB, f.pressedAction == actToggleUSB)
 	}
 
-	flipNeedsAdmin := errors.Is(f.app.flipErr, ErrNeedAdminPrivilege)
+	flipNeedsAdmin := errors.Is(f.app.flipErr, hw.ErrNeedAdminPrivilege)
 	if f.app.flipErr == nil {
 		f.drawToggle(cv, rect{L.flipControl.Right - scaleDIP(40, f.dpi), L.flipControl.Top, L.flipControl.Right, L.flipControl.Bottom}, f.app.flip.Enabled, false, f.hoverAction == actToggleFlip, f.pressedAction == actToggleFlip)
 	} else if flipNeedsAdmin {
@@ -2689,7 +2691,7 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float6
 		perfTrack  rect
 		perfBtns   [4]rect
 		perfActs   [4]flyoutAction
-		curPerf    PerfMode
+		curPerf    hw.PerfMode
 		hzLabel    rect
 		hzHint     rect
 		hzTrack    rect
@@ -2724,7 +2726,7 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float6
 		},
 	}
 
-	perfModes := [4]PerfMode{PerfUnknown, PerfQuiet, PerfBalanced, PerfPerformance}
+	perfModes := [4]hw.PerfMode{hw.PerfUnknown, hw.PerfQuiet, hw.PerfBalanced, hw.PerfPerformance}
 	perfLabels := [4]string{"不变", "节能", "智能", "性能"}
 	perfAccents := [4]rgba{
 		th.pillNeutralFill,
@@ -2853,7 +2855,7 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float6
 	ts.drawTextLine(cv, fBody, L.sceneApplyBtn, applyText, applyCol, dtCenter)
 }
 
-func formatBatterySubline(h BatteryHealthInfo) string {
+func formatBatterySubline(h hw.BatteryHealthInfo) string {
 	var text string
 	appendPart := func(s string) {
 		if text != "" {

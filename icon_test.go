@@ -10,6 +10,8 @@ import (
 	"os"
 	"testing"
 	"unsafe"
+
+	"thinkbook-tools/internal/hw"
 )
 
 func TestWin32MenuStructSizes(t *testing.T) {
@@ -37,7 +39,7 @@ func TestIconRenderAndHandles(t *testing.T) {
 		}
 		DestroyBitmapHandle(hAppBmp)
 
-		for _, cm := range []ChargeMode{ModeConservation, ModeNormal, ModeRapid, ModeUnknown} {
+		for _, cm := range []hw.ChargeMode{hw.ModeConservation, hw.ModeNormal, hw.ModeRapid, hw.ModeUnknown} {
 			hBmp := CreateChargeMenuBitmap(cm, sz)
 			if hBmp == 0 {
 				t.Fatalf("CreateChargeMenuBitmap(%v, %d) returned 0", cm, sz)
@@ -45,7 +47,7 @@ func TestIconRenderAndHandles(t *testing.T) {
 			DestroyBitmapHandle(hBmp)
 		}
 
-		for _, pm := range []PerfMode{PerfQuiet, PerfBalanced, PerfPerformance, PerfUnknown} {
+		for _, pm := range []hw.PerfMode{hw.PerfQuiet, hw.PerfBalanced, hw.PerfPerformance, hw.PerfUnknown} {
 			hBmp := CreatePerfMenuBitmap(pm, sz)
 			if hBmp == 0 {
 				t.Fatalf("CreatePerfMenuBitmap(%v, %d) returned 0", pm, sz)

@@ -10,6 +10,9 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"thinkbook-tools/internal/autostart"
+	"thinkbook-tools/internal/hw"
 )
 
 const (
@@ -97,6 +100,7 @@ const (
 var (
 	modUser32                            = syscall.NewLazyDLL("user32.dll")
 	modShell32                           = syscall.NewLazyDLL("shell32.dll")
+	modKernel32                          = syscall.NewLazyDLL("kernel32.dll")
 	procGetModuleHandleW                 = modKernel32.NewProc("GetModuleHandleW")
 	procCreateMutexW                     = modKernel32.NewProc("CreateMutexW")
 	procRegisterClassExW                 = modUser32.NewProc("RegisterClassExW")
@@ -124,9 +128,6 @@ var (
 	procRegisterPowerSettingNotification = modUser32.NewProc("RegisterPowerSettingNotification")
 	procUnregisterPowerSettingNotif      = modUser32.NewProc("UnregisterPowerSettingNotification")
 	procShellNotifyIconW                 = modShell32.NewProc("Shell_NotifyIconW")
-
-	// GUID_ACDC_POWER_SOURCE = {5D3E9A59-E9D5-4B00-A6BD-FF34FF516548}
-	guidACDCPowerSource = windowsGUID{0x5d3e9a59, 0xe9d5, 0x4b00, [8]byte{0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48}}
 )
 
 type point struct {
@@ -205,14 +206,14 @@ type trayApp struct {
 	taskbarCreatedID       uint32
 	appIcon                uintptr
 	flyout                 *flyoutWindow
-	state                  BatteryModeInfo
-	perf                   PerfModeInfo
-	usb                    USBChargingInfo
-	health                 BatteryHealthInfo
-	flip                   FlipToBootInfo
-	disp                   DisplayRefreshInfo
-	autoScene              AutoSceneConfig
-	power                  SystemPowerInfo
+	state                  hw.BatteryModeInfo
+	perf                   hw.PerfModeInfo
+	usb                    hw.USBChargingInfo
+	health                 hw.BatteryHealthInfo
+	flip                   hw.FlipToBootInfo
+	disp                   hw.DisplayRefreshInfo
+	autoScene              hw.AutoSceneConfig
+	power                  hw.SystemPowerInfo
 	lastErr                error
 	perfErr                error
 	usbErr                 error
@@ -334,7 +335,7 @@ func runTray() error {
 	}
 
 	app.refreshState()
-	app.autoScene = LoadAutoSceneConfig(app.disp)
+	app.autoScene = hw.LoadAutoSceneConfig(app.disp)
 	if app.power.Percent >= 0 {
 		app.lastPowerKnown = true
 		app.lastPluggedIn = app.power.PluggedIn
@@ -355,7 +356,7 @@ func runTray() error {
 	if procRegisterPowerSettingNotification.Find() == nil {
 		hPowerNotif, _, _ := procRegisterPowerSettingNotification.Call(
 			hwnd,
-			uintptr(unsafe.Pointer(&guidACDCPowerSource)),
+			uintptr(unsafe.Pointer(&hw.ACDCPowerSourceGUID)),
 			deviceNotifyWindowHdl,
 		)
 		if hPowerNotif != 0 && procUnregisterPowerSettingNotif.Find() == nil {
@@ -486,10 +487,10 @@ func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
 		settle = 450 * time.Millisecond
 	}
 	go func() {
-		res := ApplyAutoSceneWithSettle(cfg, pluggedIn, settle)
+		res := hw.ApplyAutoSceneWithSettle(cfg, pluggedIn, settle)
 		a.postMainUI(func() {
 			a.autoSceneRunning = false
-			if res.PerfErr == nil && res.PerfInfo.Mode != PerfUnknown {
+			if res.PerfErr == nil && res.PerfInfo.Mode != hw.PerfUnknown {
 				a.perf = res.PerfInfo
 				a.perfErr = nil
 			}
@@ -526,15 +527,15 @@ func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
 }
 
 func (a *trayApp) refreshState() {
-	info, err := GetBatteryMode()
+	info, err := hw.GetBatteryMode()
 	a.state = info
 	a.lastErr = err
-	a.perf, a.perfErr = GetPerformanceMode()
-	a.usb, a.usbErr = GetUSBCharging()
-	a.health, a.healthErr = GetBatteryHealth()
-	a.flip, a.flipErr = GetFlipToBoot()
-	a.disp, a.dispErr = GetInternalDisplayRefresh()
-	a.power = GetSystemPowerInfo()
+	a.perf, a.perfErr = hw.GetPerformanceMode()
+	a.usb, a.usbErr = hw.GetUSBCharging()
+	a.health, a.healthErr = hw.GetBatteryHealth()
+	a.flip, a.flipErr = hw.GetFlipToBoot()
+	a.disp, a.dispErr = hw.GetInternalDisplayRefresh()
+	a.power = hw.GetSystemPowerInfo()
 }
 
 func (a *trayApp) tooltipText() string {
@@ -547,7 +548,7 @@ func (a *trayApp) tooltipText() string {
 		powerText = fmt.Sprintf(" | %d%%(%s)", a.power.Percent, plug)
 	}
 	perfText := ""
-	if a.perfErr == nil && a.perf.Mode != PerfUnknown {
+	if a.perfErr == nil && a.perf.Mode != hw.PerfUnknown {
 		perfText = " / " + a.perf.Mode.Label()
 	}
 	healthText := ""
@@ -700,7 +701,10 @@ func (a *trayApp) showContextMenu() {
 	setMenuCheckOrBmpStyle(hMenu)
 
 	chargeShort := shortChargeLabel(a.state.Mode, a.lastErr != nil)
-	perfShort := shortPerfLabel(a.perf.Mode, a.perfErr != nil)
+	perfShort := "未知"
+	if a.perfErr == nil {
+		perfShort = a.perf.Mode.ShortLabel()
+	}
 
 	statusLine := "ThinkBook Tools"
 	if a.power.Percent >= 0 {
@@ -750,19 +754,19 @@ func (a *trayApp) showContextMenu() {
 	hChargeMenu, _, _ := procCreatePopupMenu.Call()
 	if hChargeMenu != 0 {
 		consFlags := uint32(mfString)
-		if a.state.Mode == ModeConservation {
+		if a.state.Mode == hw.ModeConservation {
 			consFlags |= mfChecked
 		}
 		appendMenuItem(hChargeMenu, consFlags, menuIDConservation, "养护模式（限充）")
 
 		normFlags := uint32(mfString)
-		if a.state.Mode == ModeNormal {
+		if a.state.Mode == hw.ModeNormal {
 			normFlags |= mfChecked
 		}
 		appendMenuItem(hChargeMenu, normFlags, menuIDNormal, "常规模式（满充）")
 
 		rapidFlags := uint32(mfString)
-		if a.state.Mode == ModeRapid {
+		if a.state.Mode == hw.ModeRapid {
 			rapidFlags |= mfChecked
 		}
 		if a.lastErr == nil && !a.state.RapidSupported {
@@ -780,19 +784,19 @@ func (a *trayApp) showContextMenu() {
 	hPerfMenu, _, _ := procCreatePopupMenu.Call()
 	if hPerfMenu != 0 {
 		quietFlags := uint32(mfString)
-		if a.perfErr == nil && a.perf.Mode == PerfQuiet {
+		if a.perfErr == nil && a.perf.Mode == hw.PerfQuiet {
 			quietFlags |= mfChecked
 		}
 		appendMenuItem(hPerfMenu, quietFlags, menuIDPerfQuiet, "节能模式（省电）")
 
 		balancedFlags := uint32(mfString)
-		if a.perfErr == nil && a.perf.Mode == PerfBalanced {
+		if a.perfErr == nil && a.perf.Mode == hw.PerfBalanced {
 			balancedFlags |= mfChecked
 		}
 		appendMenuItem(hPerfMenu, balancedFlags, menuIDPerfBalanced, "智能模式（平衡）")
 
 		perfFlags := uint32(mfString)
-		if a.perfErr == nil && a.perf.Mode == PerfPerformance {
+		if a.perfErr == nil && a.perf.Mode == hw.PerfPerformance {
 			perfFlags |= mfChecked
 		}
 		appendMenuItem(hPerfMenu, perfFlags, menuIDPerfPerformance, "性能模式（高性能）")
@@ -824,7 +828,7 @@ func (a *trayApp) showContextMenu() {
 		if a.flip.Enabled {
 			flipFlags |= mfChecked
 		}
-	} else if errors.Is(a.flipErr, ErrNeedAdminPrivilege) {
+	} else if errors.Is(a.flipErr, hw.ErrNeedAdminPrivilege) {
 		flipLabel = "开盖开机（需管理员权限）"
 	} else {
 		flipFlags |= mfGrayed | mfDisabled
@@ -836,7 +840,7 @@ func (a *trayApp) showContextMenu() {
 	appendMenuItem(hMenu, mfString, menuIDRefresh, "刷新状态")
 
 	autoFlags := uint32(mfString)
-	if IsAutoStartEnabled() {
+	if autostart.IsEnabled() {
 		autoFlags |= mfChecked
 	}
 	appendMenuItem(hMenu, autoFlags, menuIDAutoStart, "开机自启")
@@ -862,17 +866,17 @@ func (a *trayApp) showContextMenu() {
 			showMessageBox("ThinkBook 电池健康详情", a.health.DetailReport(), mbOK|mbIconInformation)
 		}
 	case menuIDConservation:
-		a.switchMode(ModeConservation)
+		a.switchMode(hw.ModeConservation)
 	case menuIDNormal:
-		a.switchMode(ModeNormal)
+		a.switchMode(hw.ModeNormal)
 	case menuIDRapid:
-		a.switchMode(ModeRapid)
+		a.switchMode(hw.ModeRapid)
 	case menuIDPerfQuiet:
-		a.switchPerfMode(PerfQuiet)
+		a.switchPerfMode(hw.PerfQuiet)
 	case menuIDPerfBalanced:
-		a.switchPerfMode(PerfBalanced)
+		a.switchPerfMode(hw.PerfBalanced)
 	case menuIDPerfPerformance:
-		a.switchPerfMode(PerfPerformance)
+		a.switchPerfMode(hw.PerfPerformance)
 	case menuIDUSBCharging:
 		a.toggleUSBCharging()
 	case menuIDFlipToBoot:
@@ -881,8 +885,8 @@ func (a *trayApp) showContextMenu() {
 		a.refreshState()
 		a.updateTrayIcon("", "", 0)
 	case menuIDAutoStart:
-		next := !IsAutoStartEnabled()
-		if err := SetAutoStart(next); err != nil {
+		next := !autostart.IsEnabled()
+		if err := autostart.SetEnabled(next); err != nil {
 			a.updateTrayIcon("开机自启设置失败", err.Error(), niifError|niifNoSound)
 		} else if next {
 			a.updateTrayIcon("ThinkBook Tools", "已开启开机自动启动", niifInfo|niifNoSound)
@@ -894,41 +898,25 @@ func (a *trayApp) showContextMenu() {
 	}
 }
 
-func shortChargeLabel(m ChargeMode, hasErr bool) string {
+func shortChargeLabel(m hw.ChargeMode, hasErr bool) string {
 	if hasErr {
 		return "异常"
 	}
 	switch m {
-	case ModeConservation:
+	case hw.ModeConservation:
 		return "养护"
-	case ModeNormal:
+	case hw.ModeNormal:
 		return "常规"
-	case ModeRapid:
+	case hw.ModeRapid:
 		return "快充"
 	default:
 		return "未知"
 	}
 }
 
-func shortPerfLabel(m PerfMode, hasErr bool) string {
-	if hasErr {
-		return "未知"
-	}
-	switch m {
-	case PerfQuiet:
-		return "节能"
-	case PerfBalanced:
-		return "智能"
-	case PerfPerformance:
-		return "性能"
-	default:
-		return "未知"
-	}
-}
-
-func (a *trayApp) switchMode(target ChargeMode) {
-	info, err := SetBatteryMode(target)
-	a.power = GetSystemPowerInfo()
+func (a *trayApp) switchMode(target hw.ChargeMode) {
+	info, err := hw.SetBatteryMode(target)
+	a.power = hw.GetSystemPowerInfo()
 	if err != nil {
 		a.lastErr = err
 		a.updateTrayIcon("切换失败", err.Error(), niifError|niifNoSound)
@@ -947,9 +935,9 @@ func (a *trayApp) switchMode(target ChargeMode) {
 	a.updateTrayIcon("ThinkBook Tools", "已切换至："+info.Mode.Description(), niifInfo|niifNoSound)
 }
 
-func (a *trayApp) switchPerfMode(target PerfMode) {
-	info, err := SetPerformanceMode(target)
-	a.power = GetSystemPowerInfo()
+func (a *trayApp) switchPerfMode(target hw.PerfMode) {
+	info, err := hw.SetPerformanceMode(target)
+	a.power = hw.GetSystemPowerInfo()
 	if err != nil {
 		a.perfErr = err
 		a.updateTrayIcon("性能模式切换失败", err.Error(), niifError|niifNoSound)
@@ -973,7 +961,7 @@ func (a *trayApp) toggleUSBCharging() {
 		return
 	}
 	target := !a.usb.Enabled
-	next, err := SetUSBCharging(target)
+	next, err := hw.SetUSBCharging(target)
 	if err != nil {
 		a.usbErr = err
 		a.updateTrayIcon("关机 USB 供电切换失败", err.Error(), niifError|niifNoSound)
@@ -993,8 +981,8 @@ func (a *trayApp) toggleUSBCharging() {
 }
 
 func (a *trayApp) toggleFlipToBoot() {
-	if errors.Is(a.flipErr, ErrNeedAdminPrivilege) {
-		if err := LaunchElevatedFlipDialog(); err != nil {
+	if errors.Is(a.flipErr, hw.ErrNeedAdminPrivilege) {
+		if err := hw.LaunchElevatedFlipDialog(); err != nil {
 			a.updateTrayIcon("无法请求管理员权限", err.Error(), niifError|niifNoSound)
 		}
 		return
@@ -1003,7 +991,7 @@ func (a *trayApp) toggleFlipToBoot() {
 		return
 	}
 	target := !a.flip.Enabled
-	next, err := SetFlipToBoot(target)
+	next, err := hw.SetFlipToBoot(target)
 	if err != nil {
 		a.flipErr = err
 		a.updateTrayIcon("开盖开机切换失败", err.Error(), niifError|niifNoSound)

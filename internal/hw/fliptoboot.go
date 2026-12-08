@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hw
 
 import (
 	"errors"
@@ -28,7 +28,6 @@ const (
 var (
 	ErrNeedAdminPrivilege = errors.New("需要管理员权限以访问 UEFI 固件变量")
 
-	modAdvapi32               = syscall.NewLazyDLL("advapi32.dll")
 	procGetCurrentProcess     = modKernel32.NewProc("GetCurrentProcess")
 	procGetFirmwareEnvVarExW  = modKernel32.NewProc("GetFirmwareEnvironmentVariableExW")
 	procSetFirmwareEnvVarExW  = modKernel32.NewProc("SetFirmwareEnvironmentVariableExW")

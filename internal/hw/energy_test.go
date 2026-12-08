@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hw
 
 import (
 	"encoding/hex"
@@ -67,5 +67,12 @@ func TestParseSmartBatteryGSBI(t *testing.T) {
 	}
 	if h.ManufactureDate != "2026-01-14" || h.FirstUseDate != "2026-03-08" {
 		t.Fatalf("unexpected dates: mfg=%q first=%q", h.ManufactureDate, h.FirstUseDate)
+	}
+}
+
+func TestACDCPowerSourceGUID(t *testing.T) {
+	const want = "5d3e9a59-e9d5-4b00-a6bd-ff34ff516548"
+	if got := ACDCPowerSourceGUID.String(); got != want {
+		t.Fatalf("ACDCPowerSourceGUID = %s, want %s", got, want)
 	}
 }

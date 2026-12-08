@@ -100,17 +100,24 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 
 ```text
 .
+├── doc.go                      # 程序说明（package main 文档）
 ├── main.go                     # 程序入口与 CLI 子命令
 ├── tray.go                     # 系统托盘生命周期与事件分发
 ├── flyout.go / flyout_test.go  # Windows 11 风格自定义圆角浮层面板（深浅色主题、双缓冲高 DPI 绘制）
-├── energy.go / energy_test.go  # 充电模式（0x831020F8）、关机 USB 供电（0x831020E8）与电池健康度（原生电池 API + 0x83102138/0x83102120）
-├── fliptoboot.go               # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
-├── performance.go / *_test.go  # 性能模式双路联动（Power Overlay + DYTC 0x8310213C）
-├── display.go                  # 笔记本内置屏识别（QueryDisplayConfig）与刷新率安全切换
-├── autoscene.go / *_test.go    # 插拔电自动场景联动策略与注册表持久化
 ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
 ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
-├── autostart.go                # 当前用户开机自启管理
+├── version.go                  # 版本号兜底值（构建时由 tag 通过 -ldflags 注入）
+├── internal/
+│   ├── hw/                     # 硬件与固件控制层（不依赖任何 UI）
+│   │   ├── doc.go              # 包说明
+│   │   ├── winapi.go           # 本包统一声明的 Win32 模块句柄
+│   │   ├── energy.go / *_test.go      # 充电模式（0x831020F8）、关机 USB 供电（0x831020E8）与电池健康度（原生电池 API + 0x83102138/0x83102120）
+│   │   ├── performance.go / *_test.go # 性能模式双路联动（Power Overlay + DYTC 0x8310213C）
+│   │   ├── display.go          # 笔记本内置屏识别（QueryDisplayConfig）与刷新率安全切换
+│   │   ├── fliptoboot.go       # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
+│   │   └── autoscene.go / *_test.go   # 插拔电自动场景联动策略
+│   ├── autostart/autostart.go  # 当前用户开机自启管理
+│   └── winreg/winreg.go        # 注册表读写原语（DWORD / REG_SZ / 子键生命周期）
 ├── resource_windows_amd64.syso # 内嵌多分辨率应用图标与 ComCtl32 v6 / DPI 清单
 ├── assets/                     # README 界面预览截图
 ├── build.ps1                   # Windows 构建脚本

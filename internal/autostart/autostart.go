@@ -1,6 +1,7 @@
 //go:build windows
 
-package main
+// Package autostart 管理开机自启注册表项（HKCU\Software\Microsoft\Windows\CurrentVersion\Run）。
+package autostart
 
 import (
 	"fmt"
@@ -16,7 +17,7 @@ const (
 	legacyRunValueName = `ThinkBookChargeTray`
 )
 
-func IsAutoStartEnabled() bool {
+func IsEnabled() bool {
 	key, err := winreg.Open(winreg.CurrentUser, runRegPath, false)
 	if err != nil {
 		return false
@@ -25,7 +26,7 @@ func IsAutoStartEnabled() bool {
 	return key.HasStringValue(runValueName)
 }
 
-func SetAutoStart(enable bool) error {
+func SetEnabled(enable bool) error {
 	key, err := winreg.Open(winreg.CurrentUser, runRegPath, true)
 	if err != nil {
 		return fmt.Errorf("打开开机自启注册表项失败: %w", err)
