@@ -191,6 +191,7 @@ type trayApp struct {
 	hwnd             uintptr
 	taskbarCreatedID uint32
 	appIcon          uintptr
+	flyout           *flyoutWindow
 	state            BatteryModeInfo
 	perf             PerfModeInfo
 	usb              USBChargingInfo
@@ -303,6 +304,11 @@ func runTray() error {
 	}
 	app.hwnd = hwnd
 
+	if fw, err := newFlyoutWindow(app); err == nil {
+		app.flyout = fw
+		defer fw.destroy()
+	}
+
 	app.refreshState()
 	if err := app.addTrayIcon(); err != nil {
 		procDestroyWindow.Call(hwnd)
@@ -338,7 +344,11 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		case wmTrayCallback:
 			evt := uint32(lParam & 0xFFFF)
 			if evt == wmRButtonUp || evt == wmLButtonUp {
-				app.showContextMenu()
+				if app.flyout != nil {
+					app.flyout.toggle()
+				} else {
+					app.showContextMenu()
+				}
 			}
 			return 0
 
@@ -346,15 +356,24 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			if wParam == timerRefreshID {
 				app.refreshState()
 				app.updateTrayIcon("", "", 0)
+				if app.flyout != nil && app.flyout.visible {
+					app.flyout.repaint()
+				}
 			}
 			return 0
 
 		case wmPowerBroadcast:
 			app.refreshState()
 			app.updateTrayIcon("", "", 0)
+			if app.flyout != nil && app.flyout.visible {
+				app.flyout.repaint()
+			}
 			return 1
 
 		case wmDestroy:
+			if app.flyout != nil {
+				app.flyout.destroy()
+			}
 			procPostQuitMessage.Call(0)
 			return 0
 		}
