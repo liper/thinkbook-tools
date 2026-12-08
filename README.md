@@ -6,6 +6,12 @@
 
 专为联想 ThinkBook / IdeaPad / Yoga 等使用 `AcpiVpc.sys`（`\\.\EnergyDrv`）驱动的笔记本设计的**零依赖、纯 Go 原生 Windows 系统托盘与命令行工具**，无需安装或常驻联想电脑管家 / Lenovo Vantage，即可随时切换充电模式与性能模式。
 
+## 界面预览
+
+| 托盘右键主菜单 | 展开二级子菜单 |
+| :---: | :---: |
+| <img src="assets/tray-menu.webp" alt="托盘右键主菜单" width="240" /> | <img src="assets/tray-submenu.webp" alt="充电模式二级菜单" width="460" /> |
+
 ## 功能特性
 
 - **零外部依赖、零 CGO、无需管理员权限**：仅使用 Go 标准库调用 Win32 API，单文件 `.exe`，内存占用极低。
@@ -80,6 +86,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
 ├── autostart.go                # 当前用户开机自启管理
 ├── resource_windows_amd64.syso # 内嵌多分辨率应用图标与 ComCtl32 v6 / DPI 清单
+├── assets/                     # README 界面预览截图
 ├── build.ps1                   # Windows 构建脚本
 └── .github/workflows/release.yml # GitHub Actions CI 与 Tag 自动发布
 ```
