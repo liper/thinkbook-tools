@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -48,9 +49,47 @@ func attachParentConsole() {
 	}
 }
 
+func runFlipGUIDialog() int {
+	enableDPIAwareness()
+	info, err := GetFlipToBoot()
+	if err != nil {
+		showMessageBox("ThinkBook Tools - 开盖开机", "无法读取开盖开机状态：\n"+err.Error(), mbOK|mbIconError)
+		return 1
+	}
+
+	curLabel := "已关闭"
+	nextLabel := "开启"
+	if info.Enabled {
+		curLabel = "已开启"
+		nextLabel = "关闭"
+	}
+
+	prompt := fmt.Sprintf("当前「开盖开机（Flip to Boot）」状态：%s\n\n是否立即切换为「%s」？", curLabel, nextLabel)
+	ans := showMessageBox("ThinkBook Tools - 开盖开机", prompt, mbYesNo|mbIconQuestion)
+	if ans != idYes {
+		return 0
+	}
+
+	next, err := SetFlipToBoot(!info.Enabled)
+	if err != nil {
+		showMessageBox("ThinkBook Tools - 开盖开机", "切换失败：\n"+err.Error(), mbOK|mbIconError)
+		return 1
+	}
+	if next.Enabled {
+		showMessageBox("ThinkBook Tools - 开盖开机", "已成功开启「开盖开机」。", mbOK|mbIconInformation)
+	} else {
+		showMessageBox("ThinkBook Tools - 开盖开机", "已成功关闭「开盖开机」。", mbOK|mbIconInformation)
+	}
+	return 0
+}
+
 func runCLI(args []string) int {
-	attachParentConsole()
 	cmd := strings.ToLower(strings.TrimSpace(args[0]))
+	if cmd == "flip" && len(args) > 1 && strings.ToLower(strings.TrimSpace(args[1])) == "gui" {
+		return runFlipGUIDialog()
+	}
+
+	attachParentConsole()
 
 	switch cmd {
 	case "status", "get":
@@ -75,7 +114,34 @@ func runCLI(args []string) int {
 		if pwr.Percent >= 0 {
 			fmt.Printf("电池电量: %d%% (已插电=%v)\n", pwr.Percent, pwr.PluggedIn)
 		}
+		if usb, err := GetUSBCharging(); err == nil {
+			fmt.Printf("关机 USB 供电: supported=%v, enabled=%v (HALS=0x%08X)\n", usb.Supported, usb.Enabled, usb.Raw)
+		} else {
+			fmt.Printf("关机 USB 供电: 读取失败 (%v)\n", err)
+		}
+		if flip, err := GetFlipToBoot(); err == nil {
+			fmt.Printf("开盖开机 (Flip to Boot): enabled=%v (attrs=0x%X, bytes=%X)\n", flip.Enabled, flip.Attributes, flip.RawBytes)
+		} else if errors.Is(err, ErrNeedAdminPrivilege) {
+			fmt.Println("开盖开机 (Flip to Boot): 需管理员权限读取（以管理员运行 status 或执行 flip gui）")
+		} else {
+			fmt.Printf("开盖开机 (Flip to Boot): 读取失败 (%v)\n", err)
+		}
+		if health, err := GetBatteryHealth(); err == nil {
+			fmt.Println("--- 电池健康详情 ---")
+			fmt.Println(health.DetailReport())
+		} else {
+			fmt.Printf("电池健康度: 读取失败 (%v)\n", err)
+		}
 		return exitCode
+
+	case "health":
+		health, err := GetBatteryHealth()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取电池健康度失败: %v\n", err)
+			return 1
+		}
+		fmt.Println(health.DetailReport())
+		return 0
 
 	case "conservation", "conserve", "smart", "on":
 		return cliSwitch(ModeConservation)
@@ -113,10 +179,87 @@ func runCLI(args []string) int {
 			return 2
 		}
 
+	case "usb":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			usb, err := GetUSBCharging()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取关机 USB 供电失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("关机 USB 供电: supported=%v, enabled=%v (HALS=0x%08X)\n", usb.Supported, usb.Enabled, usb.Raw)
+			return 0
+		case "on", "enable", "1":
+			usb, err := SetUSBCharging(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启关机 USB 供电失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("关机 USB 供电已切换: enabled=%v (HALS=0x%08X)\n", usb.Enabled, usb.Raw)
+			if !usb.Enabled {
+				return 1
+			}
+			return 0
+		case "off", "disable", "0":
+			usb, err := SetUSBCharging(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭关机 USB 供电失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("关机 USB 供电已切换: enabled=%v (HALS=0x%08X)\n", usb.Enabled, usb.Raw)
+			if usb.Enabled {
+				return 1
+			}
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 usb 参数: %s（可选: status|on|off）\n", args[1])
+			return 2
+		}
+
+	case "flip":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			flip, err := GetFlipToBoot()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取开盖开机状态失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("开盖开机 (Flip to Boot): enabled=%v (attrs=0x%X, bytes=%X)\n", flip.Enabled, flip.Attributes, flip.RawBytes)
+			return 0
+		case "on", "enable", "1":
+			flip, err := SetFlipToBoot(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启开盖开机失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("开盖开机已切换: enabled=%v\n", flip.Enabled)
+			return 0
+		case "off", "disable", "0":
+			flip, err := SetFlipToBoot(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭开盖开机失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("开盖开机已切换: enabled=%v\n", flip.Enabled)
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 flip 参数: %s（可选: status|on|off|gui）\n", args[1])
+			return 2
+		}
+
 	case "-h", "--help", "help":
 		fmt.Println("用法:")
 		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
-		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式与电量")
+		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机与电池健康")
+		fmt.Println("  thinkbook-tools.exe health          仅查看电池健康报告")
 		fmt.Println("  thinkbook-tools.exe conservation    切换至养护模式")
 		fmt.Println("  thinkbook-tools.exe normal          切换至常规模式")
 		fmt.Println("  thinkbook-tools.exe rapid           切换至智能快充")
@@ -124,6 +267,8 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe balanced        切换至智能模式")
 		fmt.Println("  thinkbook-tools.exe performance     切换至性能模式")
 		fmt.Println("  thinkbook-tools.exe perf [status|quiet|balanced|performance]")
+		fmt.Println("  thinkbook-tools.exe usb [status|on|off]       查询或开关关机 USB 供电")
+		fmt.Println("  thinkbook-tools.exe flip [status|on|off|gui]  查询或开关开盖开机（需管理员权限）")
 		return 0
 
 	default:

@@ -4,22 +4,23 @@
 ![Go](https://img.shields.io/badge/Go-1.21%2B-00ADD8)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-专为联想 ThinkBook / IdeaPad / Yoga 等使用 `AcpiVpc.sys`（`\\.\EnergyDrv`）驱动的笔记本设计的**零依赖、纯 Go 原生 Windows 系统托盘与命令行工具**，无需安装或常驻联想电脑管家 / Lenovo Vantage，即可随时切换充电模式与性能模式。
+专为联想 ThinkBook / IdeaPad / Yoga 等使用 `AcpiVpc.sys`（`\\.\EnergyDrv`）驱动的笔记本设计的**零依赖、纯 Go 原生 Windows 系统托盘与命令行工具**，无需安装或常驻联想电脑管家 / Lenovo Vantage，即可随时切换充电模式、性能模式、关机 USB 供电、开盖开机并实时查看电池健康度。
 
 ## 界面预览
 
-| 托盘右键主菜单 | 展开二级子菜单 |
-| :---: | :---: |
-| <img src="assets/tray-menu.webp" alt="托盘右键主菜单" width="240" /> | <img src="assets/tray-submenu.webp" alt="充电模式二级菜单" width="460" /> |
+<img src="assets/tray-menu.webp" alt="托盘右键主菜单" width="280" />
 
 ## 功能特性
 
-- **零外部依赖、零 CGO、无需管理员权限**：仅使用 Go 标准库调用 Win32 API，单文件 `.exe`，内存占用极低。
+- **零外部依赖、零 CGO、日常无需管理员权限**：仅使用 Go 标准库调用 Win32 API，单文件 `.exe`，内存占用极低。
 - **高分屏原生清晰渲染**：内置 Per-Monitor V2 DPI 感知与 ComCtl32 v6 清单，在 150% / 200% 及多屏混合缩放环境下托盘菜单与图标均原生锐利显示。
 - **分类动态图标与精简二级菜单**：
   - **应用主图标**：ThinkBook 风格深色能量徽章（内嵌多分辨率 `.exe` 图标、托盘与状态行一致展示）
+  - **电池健康度监控**（二级菜单，心形脉搏动态图标）：托盘悬浮提示与菜单实时显示健康度 %，悬停子菜单查看循环次数与实时温度，点击「查看完整详情...」可查看完整电池健康报告（设计/满充容量、电压、充放电功率、电芯厂商、序列号、出厂及首用日期）
   - **充电模式**（二级菜单，电池状态图标）：养护模式（限充）/ 常规模式（满充）/ 智能快充
   - **性能模式**（二级菜单，动态仪表盘图标）：节能模式 / 智能模式 / 性能模式
+  - **关机 USB 供电（Always-On USB）**：免管理员权限直接勾选开关
+  - **开盖开机（Flip to Boot）**：读写 UEFI 变量 `FBSWIF`；普通权限下仅点击时按需提权弹窗查看/切换，以管理员启动托盘时直接勾选一键切换
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限。
 - **命令行模式**：支持脚本或快捷键快速查询与切换。
@@ -34,15 +35,16 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行 `thinkbook-tools.exe`，点击任务栏右下角托盘图标即可通过二级菜单切换充电模式与性能模式。
+直接双击运行 `thinkbook-tools.exe`，点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情。
 
 ### 2. 命令行模式
 
 因编译为无黑框 GUI 程序（`-H=windowsgui`），在 PowerShell 中如需回显输出可配合 `| Out-String`：
 
 ```powershell
-# 查看当前充电模式、性能模式与电池电量
+# 查看当前全部状态（充电模式、性能模式、USB、开盖开机与电池健康）
 .\thinkbook-tools.exe status | Out-String
+.\thinkbook-tools.exe health | Out-String
 
 # 切换充电模式
 .\thinkbook-tools.exe conservation | Out-String   # 养护模式（限充）
@@ -53,6 +55,17 @@
 .\thinkbook-tools.exe quiet | Out-String          # 节能模式
 .\thinkbook-tools.exe balanced | Out-String       # 智能模式
 .\thinkbook-tools.exe performance | Out-String    # 性能模式
+
+# 关机 USB 供电（Always-On USB）
+.\thinkbook-tools.exe usb status | Out-String
+.\thinkbook-tools.exe usb on | Out-String
+.\thinkbook-tools.exe usb off | Out-String
+
+# 开盖开机（Flip to Boot，需管理员权限）
+.\thinkbook-tools.exe flip status | Out-String
+.\thinkbook-tools.exe flip on | Out-String
+.\thinkbook-tools.exe flip off | Out-String
+.\thinkbook-tools.exe flip gui                    # 弹出确认框查看/切换
 ```
 
 ## 从源码编译
@@ -80,7 +93,8 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 .
 ├── main.go                     # 程序入口与 CLI 子命令
 ├── tray.go                     # 系统托盘与二级菜单交互
-├── energy.go / energy_test.go  # 充电模式控制（EnergyDrv IOCTL 0x831020F8）
+├── energy.go / energy_test.go  # 充电模式（0x831020F8）、关机 USB 供电（0x831020E8）与电池健康度（原生电池 API + 0x83102138/0x83102120）
+├── fliptoboot.go               # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
 ├── performance.go / *_test.go  # 性能模式双路联动（Power Overlay + DYTC 0x8310213C）
 ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
 ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
@@ -100,11 +114,16 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 2. **性能模式（节能 / 智能 / 性能）**：采用「Windows Power Mode Overlay + 硬件 DYTC」双路联动：
    - 先调用 `powrprof.dll!PowerSetActiveOverlayScheme` 切换 Windows 电源模式（`961cc777-...` 节能 / `00000000-...` 智能 / `ded574b5-...` 性能）；
    - 再通过 `\\.\EnergyDrv` 发送 DYTC IOCTL `0x8310213C` 回读校验（`0x00000002`），若未跟随变更则直接补发硬件命令（`0x0013B001` 节能 / `0x000FB001` 智能 / `0x0012B001` 性能），即使关闭或卸载联想服务也依然生效。
+3. **关机 USB 供电（Always-On USB）**：通过 `\\.\EnergyDrv` 发送 IOCTL `0x831020E8`（`HALS` / `SALS`）：
+   - `0x02`：查询硬件状态位掩码（Bit 6 = 硬件支持，Bit 7 = 当前开关状态）
+   - `0x0A` / `0x0B`：开启 / 关闭关机 USB 供电
+4. **电池健康度与温度**：融合 Windows 原生电池接口（`SetupDiGetClassDevs(GUID_DEVCLASS_BATTERY)` + `IOCTL_BATTERY_QUERY_INFORMATION` / `STATUS`）与 `\\.\EnergyDrv` 智能电池接口（`0x83102138` 83 字节结构体获取温度/电芯厂商/出厂及首用日期，`0x83102120` 循环次数兜底）。
+5. **开盖开机（Flip to Boot）**：启用进程令牌 `SeSystemEnvironmentPrivilege` 后调用 `Get/SetFirmwareEnvironmentVariableExW` 读写 UEFI NVRAM 变量 `FBSWIF`（GUID `{d743491e-f484-4952-a87d-8d5dd189b70c}`，第 0 字节 `0x01` 开 / `0x00` 关）。
 
 ## 注意事项与免责声明
 
 - 若同时开启了联想电脑管家的开机自启服务（`LenovoPcManagerService`），重启后管家可能会将其保存的配置重新写回硬件；如完全使用本工具接管，建议关闭联想电脑管家的自启或卸载管家。
-- 本项目通过公开及社区验证的 Win32 / ACPI 驱动接口与硬件通信，按「现状（AS IS）」提供，使用前请确认机型兼容性。
+- 本项目通过公开及社区验证的 Win32 / ACPI / UEFI 接口与硬件通信，按「现状（AS IS）」提供，使用前请确认机型兼容性。
 
 ## License
 

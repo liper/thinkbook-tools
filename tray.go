@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"syscall"
@@ -69,14 +70,20 @@ const (
 	menuIDPerfQuiet       = 1011
 	menuIDPerfBalanced    = 1012
 	menuIDPerfPerformance = 1013
+	menuIDBatteryHealth   = 1014
+	menuIDUSBCharging     = 1015
+	menuIDFlipToBoot      = 1016
 
 	timerRefreshID = 1
 	refreshMs      = 15000
 
 	errorAlreadyExists = 183
 	mbOK               = 0x00000000
+	mbYesNo            = 0x00000004
 	mbIconInformation  = 0x00000040
+	mbIconQuestion     = 0x00000020
 	mbIconError        = 0x00000010
+	idYes              = 6
 )
 
 var (
@@ -186,9 +193,15 @@ type trayApp struct {
 	appIcon          uintptr
 	state            BatteryModeInfo
 	perf             PerfModeInfo
+	usb              USBChargingInfo
+	health           BatteryHealthInfo
+	flip             FlipToBootInfo
 	power            SystemPowerInfo
 	lastErr          error
 	perfErr          error
+	usbErr           error
+	healthErr        error
+	flipErr          error
 	menuOpen         bool
 }
 
@@ -207,10 +220,11 @@ func acquireSingleInstance() (syscall.Handle, bool) {
 	return syscall.Handle(h), true
 }
 
-func showMessageBox(title, text string, flags uint32) {
+func showMessageBox(title, text string, flags uint32) int {
 	t, _ := syscall.UTF16PtrFromString(title)
 	m, _ := syscall.UTF16PtrFromString(text)
-	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), uintptr(flags))
+	ret, _, _ := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), uintptr(flags))
+	return int(ret)
 }
 
 func copyUTF16(dst []uint16, s string) {
@@ -355,26 +369,37 @@ func (a *trayApp) refreshState() {
 	a.state = info
 	a.lastErr = err
 	a.perf, a.perfErr = GetPerformanceMode()
+	a.usb, a.usbErr = GetUSBCharging()
+	a.health, a.healthErr = GetBatteryHealth()
+	a.flip, a.flipErr = GetFlipToBoot()
 	a.power = GetSystemPowerInfo()
 }
 
 func (a *trayApp) tooltipText() string {
 	powerText := ""
 	if a.power.Percent >= 0 {
-		plug := "电池供电"
+		plug := "电池"
 		if a.power.PluggedIn {
 			plug = "已插电"
 		}
-		powerText = fmt.Sprintf(" | 电量 %d%% (%s)", a.power.Percent, plug)
+		powerText = fmt.Sprintf(" | %d%%(%s)", a.power.Percent, plug)
 	}
 	perfText := ""
 	if a.perfErr == nil && a.perf.Mode != PerfUnknown {
 		perfText = " / " + a.perf.Mode.Label()
 	}
-	if a.lastErr != nil {
-		return "ThinkBook 控制 - 充电状态读取失败" + perfText + powerText
+	healthText := ""
+	if a.healthErr == nil {
+		if a.health.HealthPercent > 0 && a.health.HasTemp {
+			healthText = fmt.Sprintf(" | 健康%.0f%% %.1f°C", a.health.HealthPercent, a.health.TempC)
+		} else if a.health.HealthPercent > 0 {
+			healthText = fmt.Sprintf(" | 健康%.0f%%", a.health.HealthPercent)
+		}
 	}
-	return fmt.Sprintf("ThinkBook 控制 - %s%s%s", a.state.Mode.Label(), perfText, powerText)
+	if a.lastErr != nil {
+		return "ThinkBook 控制 - 充电异常" + perfText + powerText + healthText
+	}
+	return fmt.Sprintf("ThinkBook - %s%s%s%s", a.state.Mode.Label(), perfText, powerText, healthText)
 }
 
 func (a *trayApp) currentIcon() uintptr {
@@ -496,10 +521,12 @@ func (a *trayApp) showContextMenu() {
 
 	iconSize := getSmallIconSizeForWindow(a.hwnd)
 	appBmp := CreateAppMenuBitmap(iconSize)
+	healthBmp := CreateBatteryHealthMenuBitmap(a.health.HealthPercent, a.healthErr == nil, iconSize)
 	chargeBmp := CreateChargeMenuBitmap(a.state.Mode, iconSize)
 	perfBmp := CreatePerfMenuBitmap(a.perf.Mode, iconSize)
 	// 先注册位图销毁，后注册菜单销毁（LIFO 顺序确保先 DestroyMenu 再 DeleteObject）
 	defer DestroyBitmapHandle(appBmp)
+	defer DestroyBitmapHandle(healthBmp)
 	defer DestroyBitmapHandle(chargeBmp)
 	defer DestroyBitmapHandle(perfBmp)
 
@@ -523,9 +550,41 @@ func (a *trayApp) showContextMenu() {
 	}
 
 	appendMenuItemWithBitmap(hMenu, menuIDStatus, statusLine, mfsGrayed|mfsDisabled, 0, appBmp)
+
+	if a.healthErr == nil {
+		healthTitle := "电池健康 · 详情"
+		if a.health.HealthPercent > 0 {
+			healthTitle = fmt.Sprintf("电池健康 · %.1f%%", a.health.HealthPercent)
+		}
+		hHealthMenu, _, _ := procCreatePopupMenu.Call()
+		if hHealthMenu != 0 {
+			hasSummary := false
+			if a.health.HealthPercent > 0 {
+				appendMenuItem(hHealthMenu, mfString|mfGrayed|mfDisabled, 0, fmt.Sprintf("健康度：%.1f%%", a.health.HealthPercent))
+				hasSummary = true
+			}
+			if a.health.HasCycleCount {
+				appendMenuItem(hHealthMenu, mfString|mfGrayed|mfDisabled, 0, fmt.Sprintf("循环次数：%d 次", a.health.CycleCount))
+				hasSummary = true
+			}
+			if a.health.HasTemp {
+				appendMenuItem(hHealthMenu, mfString|mfGrayed|mfDisabled, 0, fmt.Sprintf("电池温度：%.1f °C", a.health.TempC))
+				hasSummary = true
+			}
+			if hasSummary {
+				appendMenuItem(hHealthMenu, mfSeparator, 0, "")
+			}
+			appendMenuItem(hHealthMenu, mfString, menuIDBatteryHealth, "查看完整详情...")
+			if !appendMenuItemWithBitmap(hMenu, 0, healthTitle, 0, hHealthMenu, healthBmp) {
+				procDestroyMenu.Call(hHealthMenu)
+			}
+		}
+	} else {
+		appendMenuItemWithBitmap(hMenu, menuIDBatteryHealth, "电池健康 · 读取失败", mfsGrayed|mfsDisabled, 0, healthBmp)
+	}
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 
-	// 二级菜单：充电模式（使用原电池图标）
+	// 二级菜单：充电模式（使用电池状态图标）
 	hChargeMenu, _, _ := procCreatePopupMenu.Call()
 	if hChargeMenu != 0 {
 		consFlags := uint32(mfString)
@@ -555,7 +614,7 @@ func (a *trayApp) showContextMenu() {
 		}
 	}
 
-	// 二级菜单：性能模式（使用新生成的仪表盘图标）
+	// 二级菜单：性能模式（使用动态仪表盘图标）
 	hPerfMenu, _, _ := procCreatePopupMenu.Call()
 	if hPerfMenu != 0 {
 		quietFlags := uint32(mfString)
@@ -583,6 +642,35 @@ func (a *trayApp) showContextMenu() {
 	}
 
 	appendMenuItem(hMenu, mfSeparator, 0, "")
+
+	usbFlags := uint32(mfString)
+	usbLabel := "关机 USB 供电"
+	if a.usbErr != nil {
+		usbFlags |= mfGrayed | mfDisabled
+		usbLabel = "关机 USB 供电（异常）"
+	} else if !a.usb.Supported {
+		usbFlags |= mfGrayed | mfDisabled
+		usbLabel = "关机 USB 供电（不支持）"
+	} else if a.usb.Enabled {
+		usbFlags |= mfChecked
+	}
+	appendMenuItem(hMenu, usbFlags, menuIDUSBCharging, usbLabel)
+
+	flipFlags := uint32(mfString)
+	flipLabel := "开盖开机"
+	if a.flipErr == nil {
+		if a.flip.Enabled {
+			flipFlags |= mfChecked
+		}
+	} else if errors.Is(a.flipErr, ErrNeedAdminPrivilege) {
+		flipLabel = "开盖开机（需管理员权限）"
+	} else {
+		flipFlags |= mfGrayed | mfDisabled
+		flipLabel = "开盖开机（不可用）"
+	}
+	appendMenuItem(hMenu, flipFlags, menuIDFlipToBoot, flipLabel)
+
+	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDRefresh, "刷新状态")
 
 	autoFlags := uint32(mfString)
@@ -607,6 +695,10 @@ func (a *trayApp) showContextMenu() {
 	procPostMessageW.Call(a.hwnd, wmNull, 0, 0)
 
 	switch uint32(cmd) {
+	case menuIDBatteryHealth:
+		if a.healthErr == nil {
+			showMessageBox("ThinkBook 电池健康详情", a.health.DetailReport(), mbOK|mbIconInformation)
+		}
 	case menuIDConservation:
 		a.switchMode(ModeConservation)
 	case menuIDNormal:
@@ -619,6 +711,10 @@ func (a *trayApp) showContextMenu() {
 		a.switchPerfMode(PerfBalanced)
 	case menuIDPerfPerformance:
 		a.switchPerfMode(PerfPerformance)
+	case menuIDUSBCharging:
+		a.toggleUSBCharging()
+	case menuIDFlipToBoot:
+		a.toggleFlipToBoot()
 	case menuIDRefresh:
 		a.refreshState()
 		a.updateTrayIcon("", "", 0)
@@ -708,4 +804,54 @@ func (a *trayApp) switchPerfMode(target PerfMode) {
 		return
 	}
 	a.updateTrayIcon("ThinkBook Tools", "已切换至："+info.Mode.Description(), niifInfo|niifNoSound)
+}
+
+func (a *trayApp) toggleUSBCharging() {
+	if a.usbErr != nil || !a.usb.Supported {
+		return
+	}
+	target := !a.usb.Enabled
+	next, err := SetUSBCharging(target)
+	if err != nil {
+		a.usbErr = err
+		a.updateTrayIcon("关机 USB 供电切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.usb = next
+	a.usbErr = nil
+	if next.Enabled != target {
+		a.updateTrayIcon("关机 USB 供电未变更", fmt.Sprintf("硬件回读状态未变化（HALS=0x%08X）", next.Raw), niifError|niifNoSound)
+		return
+	}
+	if next.Enabled {
+		a.updateTrayIcon("ThinkBook Tools", "已开启：关机 USB 供电（Always-On USB）", niifInfo|niifNoSound)
+	} else {
+		a.updateTrayIcon("ThinkBook Tools", "已关闭：关机 USB 供电（Always-On USB）", niifInfo|niifNoSound)
+	}
+}
+
+func (a *trayApp) toggleFlipToBoot() {
+	if errors.Is(a.flipErr, ErrNeedAdminPrivilege) {
+		if err := LaunchElevatedFlipDialog(); err != nil {
+			a.updateTrayIcon("无法请求管理员权限", err.Error(), niifError|niifNoSound)
+		}
+		return
+	}
+	if a.flipErr != nil {
+		return
+	}
+	target := !a.flip.Enabled
+	next, err := SetFlipToBoot(target)
+	if err != nil {
+		a.flipErr = err
+		a.updateTrayIcon("开盖开机切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.flip = next
+	a.flipErr = nil
+	if next.Enabled {
+		a.updateTrayIcon("ThinkBook Tools", "已开启：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
+	} else {
+		a.updateTrayIcon("ThinkBook Tools", "已关闭：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
+	}
 }

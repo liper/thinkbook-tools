@@ -52,6 +52,22 @@ func TestIconRenderAndHandles(t *testing.T) {
 			}
 			DestroyBitmapHandle(hBmp)
 		}
+
+		for _, hc := range []struct {
+			pct float64
+			ok  bool
+		}{
+			{100.0, true},
+			{78.5, true},
+			{62.0, true},
+			{0, false},
+		} {
+			hBmp := CreateBatteryHealthMenuBitmap(hc.pct, hc.ok, sz)
+			if hBmp == 0 {
+				t.Fatalf("CreateBatteryHealthMenuBitmap(%.1f, %v, %d) returned 0", hc.pct, hc.ok, sz)
+			}
+			DestroyBitmapHandle(hBmp)
+		}
 	}
 }
 

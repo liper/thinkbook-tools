@@ -166,6 +166,13 @@ func CreatePerfMenuBitmap(mode PerfMode, size int) uintptr {
 	})
 }
 
+// CreateBatteryHealthMenuBitmap 创建菜单用的电池健康（心形脉搏）图标 32-bit PARGB 位图。
+func CreateBatteryHealthMenuBitmap(healthPercent float64, ok bool, size int) uintptr {
+	return createPARGBBitmap(size, func(img *image.NRGBA) {
+		drawBatteryHealthIcon(img, healthPercent, ok)
+	})
+}
+
 func DestroyIconHandle(hIcon uintptr) {
 	if hIcon != 0 {
 		procDestroyIcon.Call(hIcon)
@@ -561,6 +568,87 @@ func drawPerfModeIcon(img *image.NRGBA, mode PerfMode) {
 		}
 		if d <= 0.036 {
 			out = needleColor
+		}
+
+		return out
+	})
+}
+
+// ---------- 4. 电池健康图标：心形脉搏徽章（随健康度百分比动态变色） ----------
+
+var healthHeartLowerPoly = [][2]float64{
+	{0.295, 0.530},
+	{0.500, 0.745},
+	{0.705, 0.530},
+	{0.605, 0.435},
+	{0.395, 0.435},
+}
+
+var healthPulsePts = [][2]float64{
+	{0.310, 0.515},
+	{0.415, 0.515},
+	{0.460, 0.415},
+	{0.525, 0.595},
+	{0.575, 0.515},
+	{0.690, 0.515},
+}
+
+func drawBatteryHealthIcon(img *image.NRGBA, healthPercent float64, ok bool) {
+	var heartTop, heartBot rgba
+	switch {
+	case !ok || healthPercent <= 0:
+		heartTop = rgba{148, 163, 184, 255} // 灰色（未知/读取失败）
+		heartBot = rgba{100, 116, 139, 255}
+	case healthPercent >= 85.0:
+		heartTop = rgba{52, 211, 153, 255} // 翠绿（健康良好）
+		heartBot = rgba{16, 185, 129, 255}
+	case healthPercent >= 70.0:
+		heartTop = rgba{251, 191, 36, 255} // 琥珀黄（轻度衰减）
+		heartBot = rgba{245, 158, 11, 255}
+	default:
+		heartTop = rgba{248, 113, 113, 255} // 珊瑚红（建议维护）
+		heartBot = rgba{239, 68, 68, 255}
+	}
+
+	cx, cy := 0.50, 0.50
+	dialBg := rgba{30, 41, 59, 240}
+	outerRim := rgba{241, 245, 249, 245}
+	outerShadow := rgba{15, 23, 42, 220}
+	pulseColor := rgba{248, 250, 252, 255}
+
+	renderSupersampled(img, func(u, v float64) rgba {
+		d := math.Hypot(u-cx, v-cy)
+		if d > 0.455 {
+			return rgba{}
+		}
+
+		var out rgba
+		switch {
+		case d > 0.420:
+			out = outerShadow
+		case d > 0.378:
+			out = outerRim
+		default:
+			out = dialBg
+		}
+
+		// 光滑心形（双圆上瓣 + 严格相切的下三角）
+		inHeart := math.Hypot(u-0.395, v-0.435) <= 0.138 ||
+			math.Hypot(u-0.605, v-0.435) <= 0.138 ||
+			pointInPolygon(u, v, healthHeartLowerPoly)
+		if inHeart {
+			t := (v - 0.30) / 0.45
+			out = lerpColor(heartTop, heartBot, t)
+		}
+
+		// 白色心电脉搏折线
+		for i := 0; i < len(healthPulsePts)-1; i++ {
+			a := healthPulsePts[i]
+			b := healthPulsePts[i+1]
+			if sdSegment(u, v, a[0], a[1], b[0], b[1]) <= 0.026 {
+				out = pulseColor
+				break
+			}
 		}
 
 		return out
