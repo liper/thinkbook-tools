@@ -3,6 +3,7 @@
 package hw
 
 import (
+	"encoding/binary"
 	"testing"
 	"unsafe"
 )
@@ -65,5 +66,56 @@ func TestDefaultAutoSceneConfigAndSummary(t *testing.T) {
 	}
 	if got := cfg.SummaryText(false); got != "节能 + 60Hz" {
 		t.Fatalf("DC summary = %q, want %q", got, "节能 + 60Hz")
+	}
+
+	// 验证仅开关动态刷新率模式（AC/DC 均不修改基础刷新率）
+	dynCfg := AutoSceneConfig{
+		Enabled:       true,
+		ACPerf:        PerfBalanced,
+		DCPerf:        PerfQuiet,
+		ACHz:          0,
+		DCHz:          0,
+		AutoDynamicHz: true,
+	}
+	if got := dynCfg.SummaryText(true); got != "智能 + 关闭动态刷新率" {
+		t.Fatalf("AC dynamic summary = %q, want %q", got, "智能 + 关闭动态刷新率")
+	}
+	if got := dynCfg.SummaryText(false); got != "节能 + 开启动态刷新率" {
+		t.Fatalf("DC dynamic summary = %q, want %q", got, "节能 + 开启动态刷新率")
+	}
+}
+
+func TestDisplayDynamicRefreshHelpers(t *testing.T) {
+	if got := roundRationalHz(39192000, 653187); got != 60 {
+		t.Fatalf("roundRationalHz(60Hz) = %d, want 60", got)
+	}
+	if got := roundRationalHz(78384000, 653187); got != 120 {
+		t.Fatalf("roundRationalHz(120Hz) = %d, want 120", got)
+	}
+
+	hn, hd := halveRational(78384000, 653187)
+	if hn != 39192000 || hd != 653187 || roundRationalHz(hn, hd) != 60 {
+		t.Fatalf("halveRational(even) = %d/%d (%dHz), want 39192000/653187 (60Hz)", hn, hd, roundRationalHz(hn, hd))
+	}
+	hn2, hd2 := halveRational(120001, 1000)
+	if hn2 != 120001 || hd2 != 2000 || roundRationalHz(hn2, hd2) != 60 {
+		t.Fatalf("halveRational(odd) = %d/%d (%dHz), want 120001/2000 (60Hz)", hn2, hd2, roundRationalHz(hn2, hd2))
+	}
+
+	var mode displayConfigModeInfo
+	mode.InfoType = displayConfigModeInfoTypeTarget
+	binary.LittleEndian.PutUint32(mode.Payload[16:20], 78384000)
+	binary.LittleEndian.PutUint32(mode.Payload[20:24], 653187)
+	n, d, ok := targetModeVSyncFreq(mode)
+	if !ok || n != 78384000 || d != 653187 {
+		t.Fatalf("targetModeVSyncFreq = (%d,%d,%v), want (78384000,653187,true)", n, d, ok)
+	}
+
+	drrDisp := DisplayRefreshInfo{CurrentHz: 60, PhysicalHz: 120, DynamicRefreshEnabled: true}
+	if got := drrDisp.EffectiveHz(); got != 120 {
+		t.Fatalf("EffectiveHz() = %d, want 120", got)
+	}
+	if got := drrDisp.StatusHint(); got != "当前 120Hz · 动态" {
+		t.Fatalf("StatusHint() = %q, want %q", got, "当前 120Hz · 动态")
 	}
 }

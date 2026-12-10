@@ -131,7 +131,8 @@ func runCLI(args []string) int {
 		}
 		disp, dispErr := hw.GetInternalDisplayRefresh()
 		if dispErr == nil {
-			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (可选=%v)\n", disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.AvailableHz)
+			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (物理=%dHz, 动态=%v, 可选=%v)\n",
+				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.PhysicalHz, disp.DynamicRefreshEnabled, disp.AvailableHz)
 		}
 		autoCfg := hw.LoadAutoSceneConfig(disp)
 		fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n", autoCfg.Enabled, autoCfg.SummaryText(true), autoCfg.SummaryText(false))
@@ -275,9 +276,41 @@ func runCLI(args []string) int {
 				fmt.Fprintf(os.Stderr, "读取内置屏刷新率失败: %v\n", err)
 				return 1
 			}
-			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (internal=%v, 可选=%v)\n",
-				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.IsInternal, disp.AvailableHz)
+			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (物理=%dHz, 动态=%v, internal=%v, 可选=%v)\n",
+				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.PhysicalHz, disp.DynamicRefreshEnabled, disp.IsInternal, disp.AvailableHz)
 			return 0
+		}
+		if sub == "dynamic" || sub == "drr" {
+			if len(args) < 3 {
+				disp, err := hw.GetInternalDisplayRefresh()
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "读取动态刷新率失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("动态刷新率 (DRR): enabled=%v (%s)\n", disp.DynamicRefreshEnabled, disp.StatusHint())
+				return 0
+			}
+			switch strings.ToLower(strings.TrimSpace(args[2])) {
+			case "on", "enable", "1":
+				disp, err := hw.SetInternalDisplayDynamicRefresh(true)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "开启动态刷新率失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("已开启动态刷新率 (%s)\n", disp.StatusHint())
+				return 0
+			case "off", "disable", "0":
+				disp, err := hw.SetInternalDisplayDynamicRefresh(false)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "关闭动态刷新率失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("已关闭动态刷新率 (%s)\n", disp.StatusHint())
+				return 0
+			default:
+				fmt.Fprintf(os.Stderr, "无效参数: %s（可选: hz dynamic [on|off]）\n", args[2])
+				return 2
+			}
 		}
 		hzNum, err := strconv.Atoi(strings.TrimSuffix(sub, "hz"))
 		if err != nil || hzNum <= 0 {
@@ -366,7 +399,7 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe perf [status|quiet|balanced|performance]")
 		fmt.Println("  thinkbook-tools.exe usb [status|on|off]       查询或开关关机 USB 供电")
 		fmt.Println("  thinkbook-tools.exe flip [status|on|off|gui]  查询或开关开盖开机（需管理员权限）")
-		fmt.Println("  thinkbook-tools.exe hz [status|60|120]        查询或切换内置屏刷新率")
+		fmt.Println("  thinkbook-tools.exe hz [status|60|120|dynamic on|off] 查询或切换内置屏刷新率/动态刷新率")
 		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
 		return 0
 

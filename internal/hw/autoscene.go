@@ -15,11 +15,12 @@ const (
 )
 
 type AutoSceneConfig struct {
-	Enabled bool
-	ACPerf  PerfMode // PerfUnknown 表示不切换
-	DCPerf  PerfMode // PerfUnknown 表示不切换
-	ACHz    uint32   // 0 表示不切换
-	DCHz    uint32   // 0 表示不切换
+	Enabled       bool
+	ACPerf        PerfMode // PerfUnknown 表示不切换
+	DCPerf        PerfMode // PerfUnknown 表示不切换
+	ACHz          uint32   // 0 表示不切换
+	DCHz          uint32   // 0 表示不切换
+	AutoDynamicHz bool     // 刷新率为「不变」时：离电开启动态刷新率、插电关闭动态刷新率
 }
 
 func DefaultAutoSceneConfig(disp DisplayRefreshInfo) AutoSceneConfig {
@@ -68,6 +69,9 @@ func LoadAutoSceneConfig(disp DisplayRefreshInfo) AutoSceneConfig {
 	if v, ok := key.GetDWORD("DCHz"); ok {
 		cfg.DCHz = v
 	}
+	if v, ok := key.GetDWORD("AutoDynamicHz"); ok {
+		cfg.AutoDynamicHz = v != 0
+	}
 	return cfg
 }
 
@@ -94,7 +98,14 @@ func SaveAutoSceneConfig(cfg AutoSceneConfig) error {
 	if err := key.SetDWORD("ACHz", cfg.ACHz); err != nil {
 		return err
 	}
-	return key.SetDWORD("DCHz", cfg.DCHz)
+	if err := key.SetDWORD("DCHz", cfg.DCHz); err != nil {
+		return err
+	}
+	var autoDyn uint32
+	if cfg.AutoDynamicHz {
+		autoDyn = 1
+	}
+	return key.SetDWORD("AutoDynamicHz", autoDyn)
 }
 
 func (c AutoSceneConfig) SummaryText(pluggedIn bool) string {
@@ -110,6 +121,12 @@ func (c AutoSceneConfig) SummaryText(pluggedIn bool) string {
 	}
 	if hz > 0 {
 		parts = append(parts, fmt.Sprintf("%dHz", hz))
+	} else if c.AutoDynamicHz {
+		if pluggedIn {
+			parts = append(parts, "关闭动态刷新率")
+		} else {
+			parts = append(parts, "开启动态刷新率")
+		}
 	}
 	if len(parts) == 0 {
 		return "不切换"
@@ -184,14 +201,14 @@ func ApplyAutoSceneWithSettle(cfg AutoSceneConfig, pluggedIn bool, settleDelay t
 				continue
 			}
 			lastDisp = curDisp
-			if curDisp.CurrentHz == targetHz {
+			if curDisp.CurrentHz == targetHz && !curDisp.DynamicRefreshEnabled {
 				lastErr = nil
 				// 首次即目标值时，若属于电源边沿切换，额外复核一次防止驱动稍后改回
 				if attempt == 0 && settleDelay > 0 {
 					time.Sleep(500 * time.Millisecond)
 					if checkDisp, checkErr := GetInternalDisplayRefresh(); checkErr == nil {
 						lastDisp = checkDisp
-						if checkDisp.CurrentHz == targetHz {
+						if checkDisp.CurrentHz == targetHz && !checkDisp.DynamicRefreshEnabled {
 							break
 						}
 					} else {
@@ -205,14 +222,14 @@ func ApplyAutoSceneWithSettle(cfg AutoSceneConfig, pluggedIn bool, settleDelay t
 			nextDisp, setErr := SetInternalDisplayRefresh(targetHz)
 			lastDisp = nextDisp
 			lastErr = setErr
-			if setErr == nil && nextDisp.CurrentHz == targetHz {
+			if setErr == nil && nextDisp.CurrentHz == targetHz && !nextDisp.DynamicRefreshEnabled {
 				changed = true
 				// 电源边沿切换时短暂停顿复核，若驱动又改回则继续下一轮重试
 				if settleDelay > 0 && attempt < len(retryDelays)-1 {
 					time.Sleep(550 * time.Millisecond)
 					if verifyDisp, verifyErr := GetInternalDisplayRefresh(); verifyErr == nil {
 						lastDisp = verifyDisp
-						if verifyDisp.CurrentHz == targetHz {
+						if verifyDisp.CurrentHz == targetHz && !verifyDisp.DynamicRefreshEnabled {
 							break
 						}
 						continue
@@ -227,6 +244,71 @@ func ApplyAutoSceneWithSettle(cfg AutoSceneConfig, pluggedIn bool, settleDelay t
 		if changed && lastErr == nil {
 			res.HzChanged = true
 			applied = append(applied, fmt.Sprintf("%dHz", lastDisp.CurrentHz))
+		}
+	} else if cfg.AutoDynamicHz {
+		// 仅当目标刷新率为「不变」时，离电开启动态刷新率、插电关闭动态刷新率（不修改基础刷新率）
+		wantDynamic := !pluggedIn
+		retryDelays := []time.Duration{0, 600 * time.Millisecond, 1200 * time.Millisecond}
+		var lastDisp DisplayRefreshInfo
+		var lastErr error
+		changed := false
+
+		for attempt, wait := range retryDelays {
+			if wait > 0 {
+				time.Sleep(wait)
+			}
+			curDisp, err := GetInternalDisplayRefresh()
+			if err != nil {
+				lastDisp = curDisp
+				lastErr = err
+				continue
+			}
+			lastDisp = curDisp
+			if curDisp.DynamicRefreshEnabled == wantDynamic {
+				lastErr = nil
+				if attempt == 0 && settleDelay > 0 {
+					time.Sleep(500 * time.Millisecond)
+					if checkDisp, checkErr := GetInternalDisplayRefresh(); checkErr == nil {
+						lastDisp = checkDisp
+						if checkDisp.DynamicRefreshEnabled == wantDynamic {
+							break
+						}
+					} else {
+						break
+					}
+				} else {
+					break
+				}
+			}
+
+			nextDisp, setErr := SetInternalDisplayDynamicRefresh(wantDynamic)
+			lastDisp = nextDisp
+			lastErr = setErr
+			if setErr == nil && nextDisp.DynamicRefreshEnabled == wantDynamic {
+				changed = true
+				if settleDelay > 0 && attempt < len(retryDelays)-1 {
+					time.Sleep(550 * time.Millisecond)
+					if verifyDisp, verifyErr := GetInternalDisplayRefresh(); verifyErr == nil {
+						lastDisp = verifyDisp
+						if verifyDisp.DynamicRefreshEnabled == wantDynamic {
+							break
+						}
+						continue
+					}
+				}
+				break
+			}
+		}
+
+		res.DispInfo = lastDisp
+		res.HzErr = lastErr
+		if changed && lastErr == nil {
+			res.HzChanged = true
+			if wantDynamic {
+				applied = append(applied, "开启动态刷新率")
+			} else {
+				applied = append(applied, "关闭动态刷新率")
+			}
 		}
 	}
 

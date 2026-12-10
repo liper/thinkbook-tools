@@ -3,6 +3,7 @@
 package hw
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sort"
 	"syscall"
@@ -11,8 +12,18 @@ import (
 
 const (
 	qdcOnlyActivePaths                = 0x00000002
+	qdcVirtualRefreshRateAware        = 0x00000040
 	displayConfigDeviceInfoGetSrcName = 1
 	displayConfigOutputTechInternal   = 0x80000000
+	displayConfigModeInfoTypeTarget   = 2
+	displayConfigPathSupportVirtMode  = 0x00000008
+	displayConfigPathBoostRefreshRate = 0x00000010
+
+	sdcUseSuppliedDisplayConfig = 0x00000020
+	sdcApply                    = 0x00000080
+	sdcSaveToDatabase           = 0x00000200
+	sdcAllowChanges             = 0x00000400
+	sdcVirtualRefreshRateAware  = 0x00020000
 
 	displayDeviceAttachedToDesktop = 0x00000001
 	displayDevicePrimaryDevice     = 0x00000004
@@ -26,6 +37,7 @@ const (
 var (
 	procGetDisplayConfigBufferSizes = modUser32.NewProc("GetDisplayConfigBufferSizes")
 	procQueryDisplayConfig          = modUser32.NewProc("QueryDisplayConfig")
+	procSetDisplayConfig            = modUser32.NewProc("SetDisplayConfig")
 	procDisplayConfigGetDeviceInfo  = modUser32.NewProc("DisplayConfigGetDeviceInfo")
 	procEnumDisplayDevicesW         = modUser32.NewProc("EnumDisplayDevicesW")
 	procEnumDisplaySettingsW        = modUser32.NewProc("EnumDisplaySettingsW")
@@ -121,57 +133,160 @@ type devModeW struct {
 }
 
 type DisplayRefreshInfo struct {
-	DeviceName  string
-	IsInternal  bool
-	Width       uint32
-	Height      uint32
-	CurrentHz   uint32
-	AvailableHz []uint32
-	LowHz       uint32
-	HighHz      uint32
+	DeviceName            string
+	IsInternal            bool
+	Width                 uint32
+	Height                uint32
+	CurrentHz             uint32
+	PhysicalHz            uint32
+	DynamicRefreshEnabled bool
+	AvailableHz           []uint32
+	LowHz                 uint32
+	HighHz                uint32
 }
 
 func (d DisplayRefreshInfo) SupportsMultiHz() bool {
 	return d.LowHz > 0 && d.HighHz > d.LowHz
 }
 
-func findInternalDisplayDeviceName() (string, bool) {
-	if procGetDisplayConfigBufferSizes.Find() == nil &&
-		procQueryDisplayConfig.Find() == nil &&
-		procDisplayConfigGetDeviceInfo.Find() == nil {
-		var numPaths, numModes uint32
-		ret, _, _ := procGetDisplayConfigBufferSizes.Call(
-			qdcOnlyActivePaths,
-			uintptr(unsafe.Pointer(&numPaths)),
-			uintptr(unsafe.Pointer(&numModes)),
-		)
-		if ret == 0 && numPaths > 0 && numModes > 0 {
-			paths := make([]displayConfigPathInfo, numPaths)
-			modes := make([]displayConfigModeInfo, numModes)
-			ret, _, _ = procQueryDisplayConfig.Call(
-				qdcOnlyActivePaths,
-				uintptr(unsafe.Pointer(&numPaths)),
-				uintptr(unsafe.Pointer(&paths[0])),
-				uintptr(unsafe.Pointer(&numModes)),
-				uintptr(unsafe.Pointer(&modes[0])),
-				0,
-			)
-			if ret == 0 {
-				for i := uint32(0); i < numPaths; i++ {
-					if paths[i].TargetInfo.OutputTechnology == displayConfigOutputTechInternal {
-						var src displayConfigSourceDeviceName
-						src.Header.Type = displayConfigDeviceInfoGetSrcName
-						src.Header.Size = uint32(unsafe.Sizeof(src))
-						src.Header.AdapterID = paths[i].SourceInfo.AdapterID
-						src.Header.ID = paths[i].SourceInfo.ID
-						if r2, _, _ := procDisplayConfigGetDeviceInfo.Call(uintptr(unsafe.Pointer(&src))); r2 == 0 {
-							name := syscall.UTF16ToString(src.ViewGdiDeviceName[:])
-							if name != "" {
-								return name, true
-							}
-						}
+// EffectiveHz 返回当前生效的上限物理刷新率（开启 DRR 时优先返回物理上限而非虚拟降频值）。
+func (d DisplayRefreshInfo) EffectiveHz() uint32 {
+	if d.DynamicRefreshEnabled && d.PhysicalHz > 0 {
+		return d.PhysicalHz
+	}
+	if d.CurrentHz > 0 {
+		return d.CurrentHz
+	}
+	return d.PhysicalHz
+}
+
+func (d DisplayRefreshInfo) StatusHint() string {
+	hz := d.EffectiveHz()
+	if d.DynamicRefreshEnabled {
+		if hz > 0 {
+			return fmt.Sprintf("当前 %dHz · 动态", hz)
+		}
+		return "当前 动态刷新率"
+	}
+	if hz > 0 {
+		return fmt.Sprintf("当前 %dHz", hz)
+	}
+	return "刷新率未知"
+}
+
+func roundRationalHz(num, den uint32) uint32 {
+	if num == 0 || den == 0 {
+		return 0
+	}
+	return uint32((uint64(num) + uint64(den)/2) / uint64(den))
+}
+
+func halveRational(num, den uint32) (uint32, uint32) {
+	if num == 0 || den == 0 {
+		return num, den
+	}
+	if num%2 == 0 {
+		return num / 2, den
+	}
+	return num, den * 2
+}
+
+// targetModeVSyncFreq 从 DISPLAYCONFIG_MODE_INFO(Target) 的 DISPLAYCONFIG_VIDEO_SIGNAL_INFO 提取物理 vSyncFreq。
+func targetModeVSyncFreq(m displayConfigModeInfo) (num, den uint32, ok bool) {
+	if m.InfoType != displayConfigModeInfoTypeTarget {
+		return 0, 0, false
+	}
+	num = binary.LittleEndian.Uint32(m.Payload[16:20])
+	den = binary.LittleEndian.Uint32(m.Payload[20:24])
+	return num, den, num > 0 && den > 0
+}
+
+func targetModeIndex(p displayConfigPathInfo) uint32 {
+	if p.Flags&displayConfigPathSupportVirtMode != 0 {
+		return p.TargetInfo.ModeInfoIdx & 0xFFFF
+	}
+	return p.TargetInfo.ModeInfoIdx
+}
+
+func queryActiveDisplayCCD(qFlags uint32) ([]displayConfigPathInfo, []displayConfigModeInfo, error) {
+	if procGetDisplayConfigBufferSizes.Find() != nil || procQueryDisplayConfig.Find() != nil {
+		return nil, nil, fmt.Errorf("系统不支持 CCD DisplayConfig API")
+	}
+	var numPaths, numModes uint32
+	ret, _, _ := procGetDisplayConfigBufferSizes.Call(
+		uintptr(qFlags),
+		uintptr(unsafe.Pointer(&numPaths)),
+		uintptr(unsafe.Pointer(&numModes)),
+	)
+	if ret != 0 || numPaths == 0 || numModes == 0 {
+		return nil, nil, fmt.Errorf("GetDisplayConfigBufferSizes 失败 (code=%d)", ret)
+	}
+	paths := make([]displayConfigPathInfo, numPaths)
+	modes := make([]displayConfigModeInfo, numModes)
+	ret, _, _ = procQueryDisplayConfig.Call(
+		uintptr(qFlags),
+		uintptr(unsafe.Pointer(&numPaths)),
+		uintptr(unsafe.Pointer(&paths[0])),
+		uintptr(unsafe.Pointer(&numModes)),
+		uintptr(unsafe.Pointer(&modes[0])),
+		0,
+	)
+	if ret != 0 {
+		return nil, nil, fmt.Errorf("QueryDisplayConfig 失败 (code=%d)", ret)
+	}
+	return paths[:numPaths], modes[:numModes], nil
+}
+
+func getPathSourceDeviceName(p displayConfigPathInfo) string {
+	if procDisplayConfigGetDeviceInfo.Find() != nil {
+		return ""
+	}
+	var src displayConfigSourceDeviceName
+	src.Header.Type = displayConfigDeviceInfoGetSrcName
+	src.Header.Size = uint32(unsafe.Sizeof(src))
+	src.Header.AdapterID = p.SourceInfo.AdapterID
+	src.Header.ID = p.SourceInfo.ID
+	if r2, _, _ := procDisplayConfigGetDeviceInfo.Call(uintptr(unsafe.Pointer(&src))); r2 == 0 {
+		return syscall.UTF16ToString(src.ViewGdiDeviceName[:])
+	}
+	return ""
+}
+
+func findInternalPathIndex(paths []displayConfigPathInfo) (idx int, isInternal bool) {
+	for i := range paths {
+		if paths[i].TargetInfo.OutputTechnology == displayConfigOutputTechInternal {
+			return i, true
+		}
+	}
+	if len(paths) > 0 {
+		return 0, false
+	}
+	return -1, false
+}
+
+func findInternalDisplayCCD() (devName string, isInternal bool, dynamicOn bool, physicalHz uint32) {
+	paths, modes, err := queryActiveDisplayCCD(qdcOnlyActivePaths | qdcVirtualRefreshRateAware)
+	if err != nil {
+		// Win10 不支持 QDC_VIRTUAL_REFRESH_RATE_AWARE 时回退基础查询
+		paths, modes, err = queryActiveDisplayCCD(qdcOnlyActivePaths)
+	}
+	if err == nil {
+		if idx, internal := findInternalPathIndex(paths); idx >= 0 {
+			p := paths[idx]
+			name := getPathSourceDeviceName(p)
+			if name != "" {
+				dyn := (p.Flags & displayConfigPathBoostRefreshRate) != 0
+				var phys uint32
+				tidx := targetModeIndex(p)
+				if int(tidx) < len(modes) {
+					if num, den, ok := targetModeVSyncFreq(modes[tidx]); ok {
+						phys = roundRationalHz(num, den)
 					}
 				}
+				if phys == 0 {
+					phys = roundRationalHz(p.TargetInfo.RefreshRateNum, p.TargetInfo.RefreshRateDen)
+				}
+				return name, internal, dyn, phys
 			}
 		}
 	}
@@ -188,10 +303,10 @@ func findInternalDisplayDeviceName() (string, bool) {
 			continue
 		}
 		if dd.StateFlags&displayDevicePrimaryDevice != 0 {
-			return syscall.UTF16ToString(dd.DeviceName[:]), false
+			return syscall.UTF16ToString(dd.DeviceName[:]), false, false, 0
 		}
 	}
-	return "", false
+	return "", false, false, 0
 }
 
 func pickLowHighHz(freqs []uint32) (low, high uint32) {
@@ -220,9 +335,9 @@ func pickLowHighHz(freqs []uint32) (low, high uint32) {
 	return low, high
 }
 
-// GetInternalDisplayRefresh 查询笔记本内置屏（回退主屏）的当前及可用刷新率。
+// GetInternalDisplayRefresh 查询笔记本内置屏（回退主屏）的当前、可用刷新率及 Windows 11 动态刷新率状态。
 func GetInternalDisplayRefresh() (DisplayRefreshInfo, error) {
-	devName, isInternal := findInternalDisplayDeviceName()
+	devName, isInternal, dynamicOn, physicalHz := findInternalDisplayCCD()
 	if devName == "" {
 		return DisplayRefreshInfo{}, fmt.Errorf("未找到活动显示器")
 	}
@@ -267,19 +382,24 @@ func GetInternalDisplayRefresh() (DisplayRefreshInfo, error) {
 	sort.Slice(freqs, func(i, j int) bool { return freqs[i] < freqs[j] })
 
 	low, high := pickLowHighHz(freqs)
+	if physicalHz == 0 {
+		physicalHz = cur.DisplayFrequency
+	}
 	return DisplayRefreshInfo{
-		DeviceName:  devName,
-		IsInternal:  isInternal,
-		Width:       cur.PelsWidth,
-		Height:      cur.PelsHeight,
-		CurrentHz:   cur.DisplayFrequency,
-		AvailableHz: freqs,
-		LowHz:       low,
-		HighHz:      high,
+		DeviceName:            devName,
+		IsInternal:            isInternal,
+		Width:                 cur.PelsWidth,
+		Height:                cur.PelsHeight,
+		CurrentHz:             cur.DisplayFrequency,
+		PhysicalHz:            physicalHz,
+		DynamicRefreshEnabled: dynamicOn,
+		AvailableHz:           freqs,
+		LowHz:                 low,
+		HighHz:                high,
 	}, nil
 }
 
-// SetInternalDisplayRefresh 切换内置屏刷新率（仅修改 DisplayFrequency，不改变分辨率与缩放）。
+// SetInternalDisplayRefresh 切换内置屏固定刷新率（仅修改 DisplayFrequency，不改变分辨率与缩放）。
 func SetInternalDisplayRefresh(targetHz uint32) (DisplayRefreshInfo, error) {
 	if targetHz == 0 {
 		return GetInternalDisplayRefresh()
@@ -288,7 +408,7 @@ func SetInternalDisplayRefresh(targetHz uint32) (DisplayRefreshInfo, error) {
 	if err != nil {
 		return info, err
 	}
-	if info.CurrentHz == targetHz {
+	if info.CurrentHz == targetHz && !info.DynamicRefreshEnabled {
 		return info, nil
 	}
 
@@ -344,6 +464,113 @@ func SetInternalDisplayRefresh(targetHz uint32) (DisplayRefreshInfo, error) {
 	}
 	if after.CurrentHz != targetHz {
 		return after, fmt.Errorf("驱动已返回成功但刷新率仍为 %dHz（目标 %dHz）", after.CurrentHz, targetHz)
+	}
+	return after, nil
+}
+
+// SetInternalDisplayDynamicRefresh 仅开关 Windows 11 原生「动态刷新率（DRR）」，
+// 不修改当前基础物理刷新率、分辨率或多屏拓扑。
+func SetInternalDisplayDynamicRefresh(enable bool) (DisplayRefreshInfo, error) {
+	info, err := GetInternalDisplayRefresh()
+	if err != nil {
+		return info, err
+	}
+	if info.DynamicRefreshEnabled == enable {
+		return info, nil
+	}
+	if procSetDisplayConfig.Find() != nil {
+		return info, fmt.Errorf("当前系统不支持 SetDisplayConfig API")
+	}
+
+	paths, modes, err := queryActiveDisplayCCD(qdcOnlyActivePaths | qdcVirtualRefreshRateAware)
+	if err != nil {
+		return info, fmt.Errorf("读取动态刷新率配置失败（需要 Windows 11 及以上系统）: %w", err)
+	}
+	idx, _ := findInternalPathIndex(paths)
+	if idx < 0 {
+		return info, fmt.Errorf("未找到活动内置屏显示路径")
+	}
+
+	origFlags := paths[idx].Flags
+	origNum := paths[idx].TargetInfo.RefreshRateNum
+	origDen := paths[idx].TargetInfo.RefreshRateDen
+
+	physNum, physDen := origNum, origDen
+	tidx := targetModeIndex(paths[idx])
+	if int(tidx) < len(modes) {
+		if n, d, ok := targetModeVSyncFreq(modes[tidx]); ok {
+			physNum, physDen = n, d
+		}
+	}
+	physHz := roundRationalHz(physNum, physDen)
+
+	type drrAttempt struct {
+		flags    uint32
+		num, den uint32
+		sdcFlags uint32
+	}
+
+	baseSDC := uint32(sdcApply | sdcUseSuppliedDisplayConfig | sdcVirtualRefreshRateAware | sdcSaveToDatabase)
+	var attempts []drrAttempt
+	if enable {
+		halfNum, halfDen := halveRational(physNum, physDen)
+		boostFlags := origFlags | displayConfigPathBoostRefreshRate
+		// 优先使用标准 Windows 11 DRR 组合（虚拟半频 + 物理高刷 + BOOST 标志），
+		// 若部分驱动期望保持原 RefreshRate 或允许系统自动匹配则依次回退。
+		attempts = []drrAttempt{
+			{flags: boostFlags, num: halfNum, den: halfDen, sdcFlags: baseSDC},
+			{flags: boostFlags, num: origNum, den: origDen, sdcFlags: baseSDC | sdcAllowChanges},
+			{flags: boostFlags, num: halfNum, den: halfDen, sdcFlags: baseSDC | sdcAllowChanges},
+		}
+	} else {
+		clearFlags := origFlags &^ displayConfigPathBoostRefreshRate
+		// 关闭 DRR 时同步把虚拟刷新率恢复为物理上限刷新率，避免误掉回低刷新率
+		attempts = []drrAttempt{
+			{flags: clearFlags, num: physNum, den: physDen, sdcFlags: baseSDC},
+			{flags: clearFlags, num: physNum, den: physDen, sdcFlags: baseSDC | sdcAllowChanges},
+		}
+	}
+
+	var lastCode uintptr
+	applied := false
+	for _, att := range attempts {
+		paths[idx].Flags = att.flags
+		paths[idx].TargetInfo.RefreshRateNum = att.num
+		paths[idx].TargetInfo.RefreshRateDen = att.den
+		rc, _, _ := procSetDisplayConfig.Call(
+			uintptr(len(paths)),
+			uintptr(unsafe.Pointer(&paths[0])),
+			uintptr(len(modes)),
+			uintptr(unsafe.Pointer(&modes[0])),
+			uintptr(att.sdcFlags),
+		)
+		lastCode = rc
+		if rc == 0 {
+			applied = true
+			break
+		}
+	}
+
+	if !applied {
+		if enable && physHz > 0 && physHz < 100 {
+			return info, fmt.Errorf("开启系统动态刷新率失败（当前为 %dHz，需先设为高刷如 120Hz，code=%d）", physHz, lastCode)
+		}
+		action := "关闭"
+		if enable {
+			action = "开启"
+		}
+		return info, fmt.Errorf("%s系统动态刷新率失败 (code=%d)", action, lastCode)
+	}
+
+	after, err := GetInternalDisplayRefresh()
+	if err != nil {
+		return after, err
+	}
+	if after.DynamicRefreshEnabled != enable {
+		if enable && physHz > 0 && physHz < 100 {
+			return after, fmt.Errorf("当前为 %dHz，Windows 11 动态刷新率需在高刷档位下启用", physHz)
+		}
+		return after, fmt.Errorf("驱动已返回成功但动态刷新率仍为 %v（目标 %v）", after.DynamicRefreshEnabled, enable)
 	}
 	return after, nil
 }

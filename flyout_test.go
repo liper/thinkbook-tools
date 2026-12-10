@@ -112,6 +112,8 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 		checkCenter(L.sceneDCHZBtns[0], actDCHZNone)
 		checkCenter(L.sceneDCHZBtns[1], actDCHZLow)
 		checkCenter(L.sceneDCHZBtns[2], actDCHZHigh)
+		checkCenter(L.sceneDynamicCard, actToggleAutoDynamicHz)
+		checkCenter(L.sceneDynamicToggle, actToggleAutoDynamicHz)
 		checkCenter(L.sceneApplyBtn, actApplyAutoSceneNow)
 	}
 }

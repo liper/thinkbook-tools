@@ -190,6 +190,7 @@ const (
 	actBatteryDetail
 	actAutoSceneConfig
 	actToggleAutoScene
+	actToggleAutoDynamicHz
 	actApplyAutoSceneNow
 	actACPerfNone
 	actACPerfQuiet
@@ -633,6 +634,11 @@ type flyoutLayout struct {
 	sceneDCHZTrack   rect
 	sceneDCHZBtns    [3]rect
 
+	sceneDynamicCard   rect
+	sceneDynamicTitle  rect
+	sceneDynamicSub    rect
+	sceneDynamicToggle rect
+
 	sceneApplyBtn rect
 }
 
@@ -739,29 +745,34 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 
 		sceneToggleHeader: mkRect(flyoutWidthDIP-pad-40, 15, 40, 21),
 
-		sceneACCard:      mkRect(pad, 48, cw, 156),
-		sceneACTitle:     mkRect(pad+12, 54, 150, 20),
-		sceneACBadge:     mkRect(pad+cw-56, 55, 44, 18),
-		sceneACPerfLabel: mkRect(pad+12, 77, 100, 16),
-		sceneACPerfTrack: mkRect(pad+12, 95, trackW, 32),
-		sceneACPerfBtns:  mk4Pills(99),
-		sceneACHZLabel:   mkRect(pad+12, 133, 120, 16),
-		sceneACHZHint:    mkRect(pad+cw-112, 133, 100, 16),
-		sceneACHZTrack:   mkRect(pad+12, 151, trackW, 32),
-		sceneACHZBtns:    mk3Pills(155),
+		sceneACCard:      mkRect(pad, 46, cw, 136),
+		sceneACTitle:     mkRect(pad+12, 52, 150, 18),
+		sceneACBadge:     mkRect(pad+cw-56, 52, 44, 18),
+		sceneACPerfLabel: mkRect(pad+12, 73, 100, 15),
+		sceneACPerfTrack: mkRect(pad+12, 90, trackW, 30),
+		sceneACPerfBtns:  mk4Pills(93),
+		sceneACHZLabel:   mkRect(pad+12, 124, 120, 15),
+		sceneACHZHint:    mkRect(pad+cw-124, 124, 112, 15),
+		sceneACHZTrack:   mkRect(pad+12, 141, trackW, 30),
+		sceneACHZBtns:    mk3Pills(144),
 
-		sceneDCCard:      mkRect(pad, 212, cw, 156),
-		sceneDCTitle:     mkRect(pad+12, 218, 150, 20),
-		sceneDCBadge:     mkRect(pad+cw-56, 219, 44, 18),
-		sceneDCPerfLabel: mkRect(pad+12, 241, 100, 16),
-		sceneDCPerfTrack: mkRect(pad+12, 259, trackW, 32),
-		sceneDCPerfBtns:  mk4Pills(263),
-		sceneDCHZLabel:   mkRect(pad+12, 297, 120, 16),
-		sceneDCHZHint:    mkRect(pad+cw-112, 297, 100, 16),
-		sceneDCHZTrack:   mkRect(pad+12, 315, trackW, 32),
-		sceneDCHZBtns:    mk3Pills(319),
+		sceneDCCard:      mkRect(pad, 190, cw, 136),
+		sceneDCTitle:     mkRect(pad+12, 196, 150, 18),
+		sceneDCBadge:     mkRect(pad+cw-56, 196, 44, 18),
+		sceneDCPerfLabel: mkRect(pad+12, 217, 100, 15),
+		sceneDCPerfTrack: mkRect(pad+12, 234, trackW, 30),
+		sceneDCPerfBtns:  mk4Pills(237),
+		sceneDCHZLabel:   mkRect(pad+12, 268, 120, 15),
+		sceneDCHZHint:    mkRect(pad+cw-124, 268, 112, 15),
+		sceneDCHZTrack:   mkRect(pad+12, 285, trackW, 30),
+		sceneDCHZBtns:    mk3Pills(288),
 
-		sceneApplyBtn: mkRect(pad, 378, cw, 38),
+		sceneDynamicCard:   mkRect(pad, 334, cw, 44),
+		sceneDynamicTitle:  mkRect(pad+12, 339, cw-72, 17),
+		sceneDynamicSub:    mkRect(pad+12, 357, cw-72, 15),
+		sceneDynamicToggle: mkRect(pad+cw-52, 345, 40, 21),
+
+		sceneApplyBtn: mkRect(pad, 386, cw, 32),
 	}
 }
 
@@ -1199,6 +1210,7 @@ func (f *flyoutWindow) rebuildHitRegions() {
 			{action: actDCHZNone, bounds: L.sceneDCHZBtns[0], disabled: hzDisabled},
 			{action: actDCHZLow, bounds: L.sceneDCHZBtns[1], disabled: hzDisabled},
 			{action: actDCHZHigh, bounds: L.sceneDCHZBtns[2], disabled: hzDisabled},
+			{action: actToggleAutoDynamicHz, bounds: L.sceneDynamicCard, disabled: hzDisabled},
 			{action: actApplyAutoSceneNow, bounds: L.sceneApplyBtn},
 		}
 		return
@@ -1288,6 +1300,25 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		}
 		return
 
+	case actToggleAutoDynamicHz:
+		next := f.app.autoScene
+		next.AutoDynamicHz = !next.AutoDynamicHz
+		if next.AutoDynamicHz {
+			// 开启「动态刷新率」联动时自动将 AC/DC 刷新率设为「不变」，确保只开关动态刷新率而不修改基础刷新率
+			next.ACHz = 0
+			next.DCHz = 0
+		}
+		if err := hw.SaveAutoSceneConfig(next); err != nil {
+			f.app.updateTrayIcon("保存配置失败", err.Error(), niifError|niifNoSound)
+			return
+		}
+		f.app.autoScene = next
+		f.repaint()
+		if next.Enabled && f.app.power.Percent >= 0 {
+			f.runApplyAutoScene(f.app.power.PluggedIn)
+		}
+		return
+
 	case actApplyAutoSceneNow:
 		if f.app.power.Percent >= 0 {
 			f.runApplyAutoScene(f.app.power.PluggedIn)
@@ -1310,10 +1341,20 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACHz = 0 }, true)
 		return
 	case actACHZLow:
-		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACHz = f.app.disp.LowHz }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) {
+			c.ACHz = f.app.disp.LowHz
+			if c.DCHz > 0 {
+				c.AutoDynamicHz = false
+			}
+		}, true)
 		return
 	case actACHZHigh:
-		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.ACHz = f.app.disp.HighHz }, true)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) {
+			c.ACHz = f.app.disp.HighHz
+			if c.DCHz > 0 {
+				c.AutoDynamicHz = false
+			}
+		}, true)
 		return
 	case actDCPerfNone:
 		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCPerf = hw.PerfUnknown }, false)
@@ -1331,10 +1372,20 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCHz = 0 }, false)
 		return
 	case actDCHZLow:
-		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCHz = f.app.disp.LowHz }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) {
+			c.DCHz = f.app.disp.LowHz
+			if c.ACHz > 0 {
+				c.AutoDynamicHz = false
+			}
+		}, false)
 		return
 	case actDCHZHigh:
-		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) { c.DCHz = f.app.disp.HighHz }, false)
+		f.updateAutoSceneConfig(func(c *hw.AutoSceneConfig) {
+			c.DCHz = f.app.disp.HighHz
+			if c.ACHz > 0 {
+				c.AutoDynamicHz = false
+			}
+		}, false)
 		return
 
 	case actToggleFlip:
@@ -2777,6 +2828,13 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float6
 		}
 	}
 
+	dynCardBg := th.cardBg
+	if hzSupported {
+		dynCardBg = f.actionFill(actToggleAutoDynamicHz, th.cardBg, th.cardHoverBg, th.cardPressedBg)
+	}
+	cv.fillElevatedRoundedRect(L.sceneDynamicCard, s(8), dynCardBg, th.cardBorderTop, th.cardBorderBottom, px1)
+	f.drawToggle(cv, L.sceneDynamicToggle, cfg.AutoDynamicHz, !hzSupported, f.hoverAction == actToggleAutoDynamicHz, f.pressedAction == actToggleAutoDynamicHz)
+
 	applyBg := f.actionFill(actApplyAutoSceneNow, th.btnBg, th.btnHoverBg, th.btnPressedBg)
 	cv.fillElevatedRoundedRect(L.sceneApplyBtn, s(6), applyBg, th.btnBorderTop, th.btnBorderBottom, px1)
 
@@ -2797,7 +2855,7 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float6
 
 	hzHintText := "不支持多刷新率"
 	if hzSupported {
-		hzHintText = fmt.Sprintf("当前 %dHz", f.app.disp.CurrentHz)
+		hzHintText = f.app.disp.StatusHint()
 	}
 
 	for _, sc := range cards {
@@ -2845,6 +2903,13 @@ func (f *flyoutWindow) paintAutoScene(cv *dibCanvas, ts *textSurface, px1 float6
 			ts.drawTextLine(cv, font, sc.hzBtns[i], hzLabels[i], col, dtCenter)
 		}
 	}
+
+	dynTitleCol := th.textPrimary
+	if !hzSupported {
+		dynTitleCol = th.textMuted
+	}
+	ts.drawTextLine(cv, fBody, L.sceneDynamicTitle, "动态刷新率（DRR）", dynTitleCol, dtLeft)
+	ts.drawTextLine(cv, fSmall, L.sceneDynamicSub, "离电开启 · 插电关闭（不改刷新率）", th.textMuted, dtLeft)
 
 	applyText := "按当前电源状态立即应用"
 	applyCol := th.accentBlue
