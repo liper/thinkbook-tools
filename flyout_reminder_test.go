@@ -21,9 +21,9 @@ func TestReminderLayoutFitsPanel(t *testing.T) {
 			t.Fatalf("dpi=%d: 列表卡片超出面板 (%d,%d) > (%d,%d)", dpi, L.listCard.Right, L.listCard.Bottom, panelW, panelH)
 		}
 
-		for name, r := range map[string]rect{"hour": L.hourEdit, "minute": L.minEdit, "text": L.textEdit} {
+		for name, r := range map[string]rect{"time": L.timePick, "text": L.textEdit} {
 			if r.Left < L.formCard.Left || r.Right > L.formCard.Right || r.Top < L.formCard.Top || r.Bottom > L.formCard.Bottom {
-				t.Fatalf("dpi=%d: %s 输入框超出表单卡片", dpi, name)
+				t.Fatalf("dpi=%d: %s 控件超出表单卡片", dpi, name)
 			}
 		}
 
@@ -54,6 +54,31 @@ func TestReminderLayoutFitsPanel(t *testing.T) {
 			if L.rowDelete[i].Right > L.listCard.Right {
 				t.Fatalf("dpi=%d: 第 %d 行删除按钮超出列表卡片", dpi, i)
 			}
+		}
+	}
+}
+
+func TestMainSwitchRowsFitPanel(t *testing.T) {
+	for _, dpi := range []int{96, 144, 192} {
+		L := computeFlyoutLayout(dpi)
+		panelH := int32(scaleDIP(flyoutHeightDIP, dpi))
+
+		rows := []rect{L.autoSceneRow, L.reminderRow, L.usbRow, L.flipRow, L.autoRow}
+		for i := 1; i < len(rows); i++ {
+			if rows[i].Top < rows[i-1].Bottom {
+				t.Fatalf("dpi=%d: 第 %d 个开关行与上一行重叠", dpi, i)
+			}
+		}
+		last := rows[len(rows)-1]
+		if last.Bottom > L.switchCard.Bottom {
+			t.Fatalf("dpi=%d: 最后一个开关行超出卡片", dpi)
+		}
+		// 卡片底部必须留出与顶部一致的安全边距，避免最后一行被面板裁掉
+		if L.switchCard.Bottom+scaleDIP(10, dpi) > panelH {
+			t.Fatalf("dpi=%d: 开关卡片贴到面板底边（%d，面板高 %d）", dpi, L.switchCard.Bottom, panelH)
+		}
+		if L.sceneApplyBtn.Bottom > panelH-scaleDIP(10, dpi) {
+			t.Fatalf("dpi=%d: 联动页应用按钮超出面板", dpi)
 		}
 	}
 }

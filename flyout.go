@@ -84,7 +84,7 @@ const (
 	accentEnableAcrylicBlurBehind = 4
 	htClient                      = 1
 	flyoutWidthDIP                = 312
-	flyoutHeightDIP               = 428
+	flyoutHeightDIP               = 448
 	flyoutEdgeMarginDIP           = 10
 	flyoutDismissDebounceTimeout  = 260 * time.Millisecond
 )
@@ -722,23 +722,23 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		perfBal:   mkRect(segX1, 231, pillW, 24),
 		perfHigh:  mkRect(segX2, 231, pillW, 24),
 
-		switchCard:       mkRect(pad, 276, cw, 140),
-		autoSceneRow:     mkRect(pad, 276, cw-60, 28),
-		autoSceneLabel:   mkRect(pad+12, 276, 128, 28),
-		autoSceneCfgLink: mkRect(pad+142, 276, cw-204, 28),
-		autoSceneControl: mkRect(pad+cw-52, 280, 40, 21),
-		reminderRow:      mkRect(pad, 304, cw, 28),
-		reminderLabel:    mkRect(pad+12, 304, cw-110, 28),
-		reminderCfgLink:  mkRect(pad+cw-100, 304, 88, 28),
-		usbRow:           mkRect(pad, 332, cw, 28),
-		usbLabel:         mkRect(pad+12, 332, cw-80, 28),
-		usbControl:       mkRect(pad+cw-52, 336, 40, 21),
-		flipRow:          mkRect(pad, 360, cw, 28),
-		flipLabel:        mkRect(pad+12, 360, cw-70, 28),
-		flipControl:      mkRect(pad+cw-54, 364, 42, 21),
-		autoRow:          mkRect(pad, 388, cw, 28),
-		autoLabel:        mkRect(pad+12, 388, cw-80, 28),
-		autoControl:      mkRect(pad+cw-52, 392, 40, 21),
+		switchCard:       mkRect(pad, 276, cw, 160),
+		autoSceneRow:     mkRect(pad, 276, cw-60, 32),
+		autoSceneLabel:   mkRect(pad+12, 276, 128, 32),
+		autoSceneCfgLink: mkRect(pad+142, 276, cw-204, 32),
+		autoSceneControl: mkRect(pad+cw-52, 281, 40, 21),
+		reminderRow:      mkRect(pad, 308, cw, 32),
+		reminderLabel:    mkRect(pad+12, 308, cw-110, 32),
+		reminderCfgLink:  mkRect(pad+cw-100, 308, 88, 32),
+		usbRow:           mkRect(pad, 340, cw, 32),
+		usbLabel:         mkRect(pad+12, 340, cw-80, 32),
+		usbControl:       mkRect(pad+cw-52, 345, 40, 21),
+		flipRow:          mkRect(pad, 372, cw, 32),
+		flipLabel:        mkRect(pad+12, 372, cw-70, 32),
+		flipControl:      mkRect(pad+cw-54, 377, 42, 21),
+		autoRow:          mkRect(pad, 404, cw, 32),
+		autoLabel:        mkRect(pad+12, 404, cw-80, 32),
+		autoControl:      mkRect(pad+cw-52, 409, 40, 21),
 
 		detailBackBtn:    mkRect(pad, 13, 56, 24),
 		detailTitle:      mkRect(pad+64, 12, cw-116, 26),
@@ -774,12 +774,12 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		sceneDCHZTrack:   mkRect(pad+12, 285, trackW, 30),
 		sceneDCHZBtns:    mk3Pills(288),
 
-		sceneDynamicCard:   mkRect(pad, 334, cw, 44),
-		sceneDynamicTitle:  mkRect(pad+12, 339, cw-72, 17),
-		sceneDynamicSub:    mkRect(pad+12, 357, cw-72, 15),
-		sceneDynamicToggle: mkRect(pad+cw-52, 345, 40, 21),
+		sceneDynamicCard:   mkRect(pad, 344, cw, 44),
+		sceneDynamicTitle:  mkRect(pad+12, 349, cw-72, 17),
+		sceneDynamicSub:    mkRect(pad+12, 367, cw-72, 15),
+		sceneDynamicToggle: mkRect(pad+cw-52, 355, 40, 21),
 
-		sceneApplyBtn: mkRect(pad, 386, cw, 32),
+		sceneApplyBtn: mkRect(pad, 400, cw, 32),
 	}
 }
 

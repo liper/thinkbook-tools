@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"thinkbook-tools/internal/reminder"
@@ -33,13 +34,12 @@ const (
 const actReminderDeleteBase = actReminderRowBase + 100
 
 // remMaxRows 是提醒页列表一次最多展示的条数。
-const remMaxRows = 5
+const remMaxRows = 6
 
 const (
 	wsChild       = 0x40000000
 	wsVisible     = 0x10000000
 	wsTabStop     = 0x00010000
-	esNumber      = 0x00002000
 	esAutoHScroll = 0x00000080
 
 	wmSetFont      = 0x0030
@@ -50,6 +50,20 @@ const (
 
 	vkReturn = 0x0D
 	vkTab    = 0x09
+
+	// 日期时间选择控件（SysDateTimePick32）。DTM_* 以 DTM_FIRST=0x1000 为基址，不是 WM_USER。
+	dtsUpDown     = 0x0001
+	dtsTimeFormat = 0x0009
+	dtmGetSystem  = 0x1000 + 1
+	dtmSetSystem  = 0x1000 + 2
+	dtmSetMCColor = 0x1000 + 6
+	dtmSetFormatW = 0x1000 + 50
+	gdtValid      = 0
+
+	mcText       = 0x0003
+	mcBackGround = 0x0008
+
+	iccDateClasses = 0x00000100
 )
 
 var (
@@ -59,12 +73,19 @@ var (
 	procCallWindowProcW   = modUser32.NewProc("CallWindowProcW")
 	procCreateSolidBrush  = modGdi32.NewProc("CreateSolidBrush")
 	procSetBkColor        = modGdi32.NewProc("SetBkColor")
+	modComCtl32           = syscall.NewLazyDLL("comctl32.dll")
+	procInitCommonCtrlsEx = modComCtl32.NewProc("InitCommonControlsEx")
 
 	remEditCallback = syscall.NewCallback(remEditWndProc)
+	remDtpCallback  = syscall.NewCallback(remDtpWndProc)
 )
 
-// remEditOrigProc 是 EDIT 标准控件的原始窗口过程，子类化后仍需转给它处理其余消息。
-var remEditOrigProc uintptr
+// remEditOrigProc / remDtpOrigProc 分别是 EDIT 与 SysDateTimePick32 的原始窗口过程，
+// 子类化后仍需把其余消息转回原过程。
+var (
+	remEditOrigProc uintptr
+	remDtpOrigProc  uintptr
+)
 
 var remDayActions = [7]flyoutAction{
 	actReminderDayMon, actReminderDayTue, actReminderDayWed, actReminderDayThu,
@@ -73,18 +94,26 @@ var remDayActions = [7]flyoutAction{
 
 var remDayLabels = [7]string{"一", "二", "三", "四", "五", "六", "日"}
 
+type systemTime struct {
+	wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds uint16
+}
+
+type initCommonControls struct {
+	dwICC uint32
+}
+
 type reminderLayout struct {
 	formCard  rect
 	timeLabel rect
-	hourEdit  rect
-	colon     rect
-	minEdit   rect
+	timePick  rect
+	timeHint  rect
 	textLabel rect
 	textEdit  rect
 	modeLabel rect
 	modeTrack rect
 	modeBtns  [3]rect
 	dayLabel  rect
+	dayHint   rect
 	dayBtns   [7]rect
 	saveBtn   rect
 	cancelBtn rect
@@ -101,8 +130,7 @@ type reminderEditor struct {
 	days      [7]bool
 	editingID string
 
-	hourHwnd uintptr
-	minHwnd  uintptr
+	timeHwnd uintptr
 	textHwnd uintptr
 	font     uintptr
 	brush    uintptr
@@ -126,9 +154,8 @@ func computeReminderLayout(dpi int) reminderLayout {
 	L.formCard = mkRect(pad, 46, cw, 152)
 
 	L.timeLabel = mkRect(pad+12, 56, 40, 20)
-	L.hourEdit = mkRect(formX, 52, 42, 26)
-	L.colon = mkRect(formX+44, 52, 10, 26)
-	L.minEdit = mkRect(formX+56, 52, 42, 26)
+	L.timePick = mkRect(formX, 52, 116, 26)
+	L.timeHint = mkRect(formX+124, 52, formW-124, 26)
 
 	L.textLabel = mkRect(pad+12, 90, 40, 20)
 	L.textEdit = mkRect(formX, 86, formW, 26)
@@ -140,6 +167,7 @@ func computeReminderLayout(dpi int) reminderLayout {
 	}
 
 	L.dayLabel = mkRect(pad+12, 164, 40, 20)
+	L.dayHint = mkRect(formX, 162, formW, 12)
 	for i := 0; i < 7; i++ {
 		L.dayBtns[i] = mkRect(formX+i*dayCellW, 160, dayCellW-2, 26)
 	}
@@ -159,51 +187,72 @@ func computeReminderLayout(dpi int) reminderLayout {
 	return L
 }
 
-// ---------- 编辑控件（标准 EDIT 子窗口，自带输入法与光标） ----------
+// ---------- 内嵌控件 ----------
 
-func (f *flyoutWindow) ensureReminderEdits() {
+// ensureReminderControls 创建时间选择控件与内容输入框。
+// 两者都是标准 Win32 子窗口，因此中文输入法、光标、键盘微调全部由系统负责。
+func (f *flyoutWindow) ensureReminderControls() {
 	if f.hwnd == 0 {
 		return
 	}
+	initCommonControlsOnce()
 	if f.rem.font == 0 {
 		f.rem.font = createUIFont(scaleDIP(13, f.dpi), fwNormal)
 	}
 	hInst, _, _ := procGetModuleHandleW.Call(0)
-	className, _ := syscall.UTF16PtrFromString("EDIT")
+	gwlWndProcIdx := int32(-4)
 
-	newEdit := func(style uintptr, limit int) uintptr {
+	if f.rem.timeHwnd == 0 {
+		cls, _ := syscall.UTF16PtrFromString("SysDateTimePick32")
 		hwnd, _, _ := procCreateWindowExW.Call(
 			0,
-			uintptr(unsafe.Pointer(className)),
+			uintptr(unsafe.Pointer(cls)),
 			0,
-			uintptr(wsChild|wsVisible|wsTabStop|esAutoHScroll|style),
+			uintptr(wsChild|wsVisible|wsTabStop|dtsTimeFormat|dtsUpDown),
 			0, 0, 10, 10,
 			f.hwnd, 0, hInst, 0,
 		)
-		if hwnd == 0 {
-			return 0
+		if hwnd != 0 {
+			f.rem.timeHwnd = hwnd
+			procSendMessageW.Call(hwnd, wmSetFont, f.rem.font, 1)
+			fmtStr, _ := syscall.UTF16PtrFromString("HH:mm")
+			procSendMessageW.Call(hwnd, dtmSetFormatW, 0, uintptr(unsafe.Pointer(fmtStr)))
+			f.applyReminderEditColors(hwnd, remDtpCallback, &remDtpOrigProc, gwlWndProcIdx)
 		}
-		procSendMessageW.Call(hwnd, wmSetFont, f.rem.font, 1)
-		procSendMessageW.Call(hwnd, emSetLimitText, uintptr(limit), 0)
-		// GWL_WNDPROC = -4，需要经变量转换才能作为无符号参数传入
-		gwlWndProcIdx := int32(-4)
-		orig, _, _ := procSetWindowLongPtrW.Call(hwnd, uintptr(gwlWndProcIdx), remEditCallback)
-		if remEditOrigProc == 0 && orig != 0 {
-			remEditOrigProc = orig
-		}
-		return hwnd
 	}
 
-	if f.rem.hourHwnd == 0 {
-		f.rem.hourHwnd = newEdit(esNumber, 2)
-	}
-	if f.rem.minHwnd == 0 {
-		f.rem.minHwnd = newEdit(esNumber, 2)
-	}
 	if f.rem.textHwnd == 0 {
-		f.rem.textHwnd = newEdit(0, reminder.MaxTextRunes)
+		cls, _ := syscall.UTF16PtrFromString("EDIT")
+		hwnd, _, _ := procCreateWindowExW.Call(
+			0,
+			uintptr(unsafe.Pointer(cls)),
+			0,
+			uintptr(wsChild|wsVisible|wsTabStop|esAutoHScroll),
+			0, 0, 10, 10,
+			f.hwnd, 0, hInst, 0,
+		)
+		if hwnd != 0 {
+			f.rem.textHwnd = hwnd
+			procSendMessageW.Call(hwnd, wmSetFont, f.rem.font, 1)
+			procSendMessageW.Call(hwnd, emSetLimitText, uintptr(reminder.MaxTextRunes), 0)
+			f.applyReminderEditColors(hwnd, remEditCallback, &remEditOrigProc, gwlWndProcIdx)
+		}
 	}
+
 	f.syncReminderEditPositions()
+}
+
+// applyReminderEditColors 子类化子窗口以接管 Esc/回车/Tab，原始窗口过程按控件类分别保存。
+func (f *flyoutWindow) applyReminderEditColors(hwnd uintptr, callback uintptr, orig *uintptr, index int32) {
+	prev, _, _ := procSetWindowLongPtrW.Call(hwnd, uintptr(index), callback)
+	if *orig == 0 && prev != 0 {
+		*orig = prev
+	}
+}
+
+func initCommonControlsOnce() {
+	icc := initCommonControls{dwICC: iccDateClasses}
+	procInitCommonCtrlsEx.Call(uintptr(unsafe.Pointer(&icc)))
 }
 
 func (f *flyoutWindow) syncReminderEditPositions() {
@@ -219,18 +268,17 @@ func (f *flyoutWindow) syncReminderEditPositions() {
 			uintptr(swpNoZOrder|swpNoActivate),
 		)
 	}
-	place(f.rem.hourHwnd, L.hourEdit)
-	place(f.rem.minHwnd, L.minEdit)
+	place(f.rem.timeHwnd, L.timePick)
 	place(f.rem.textHwnd, L.textEdit)
 }
 
 func (f *flyoutWindow) destroyReminderEdits() {
-	for _, hwnd := range []uintptr{f.rem.hourHwnd, f.rem.minHwnd, f.rem.textHwnd} {
+	for _, hwnd := range []uintptr{f.rem.timeHwnd, f.rem.textHwnd} {
 		if hwnd != 0 {
 			procDestroyWindow.Call(hwnd)
 		}
 	}
-	f.rem.hourHwnd, f.rem.minHwnd, f.rem.textHwnd = 0, 0, 0
+	f.rem.timeHwnd, f.rem.textHwnd = 0, 0
 }
 
 func (f *flyoutWindow) ensureReminderBrush() uintptr {
@@ -243,10 +291,7 @@ func (f *flyoutWindow) ensureReminderBrush() uintptr {
 }
 
 func (f *flyoutWindow) releaseReminderResources() {
-	if f.rem.brush != 0 {
-		procDeleteObject.Call(f.rem.brush)
-		f.rem.brush = 0
-	}
+	f.releaseReminderBrush()
 	if f.rem.font != 0 {
 		procDeleteObject.Call(f.rem.font)
 		f.rem.font = 0
@@ -259,24 +304,21 @@ func (f *flyoutWindow) releaseReminderBrush() {
 		procDeleteObject.Call(f.rem.brush)
 		f.rem.brush = 0
 	}
+	f.applyReminderControlColors()
 }
 
-// applyReminderDPI 在 DPI 变化后重建输入框（字体高度与布局都依赖 DPI），并保留已输入的内容。
-func (f *flyoutWindow) applyReminderDPI() {
-	f.rem.layout = computeReminderLayout(f.dpi)
-	if f.view != flyoutViewReminder {
-		f.releaseReminderResources()
+// applyReminderControlColors 把当前主题的底色/文字色推给日期时间控件，
+// 否则原生控件在深色面板里会保持浅色底。
+func (f *flyoutWindow) applyReminderControlColors() {
+	if f.rem.timeHwnd == 0 {
 		return
 	}
-	hour := getWindowTextW(f.rem.hourHwnd)
-	minute := getWindowTextW(f.rem.minHwnd)
-	text := getWindowTextW(f.rem.textHwnd)
-	f.destroyReminderEdits()
-	f.releaseReminderResources()
-	f.ensureReminderEdits()
-	setWindowTextW(f.rem.hourHwnd, hour)
-	setWindowTextW(f.rem.minHwnd, minute)
-	setWindowTextW(f.rem.textHwnd, text)
+	bg := f.theme.trackBg
+	fg := f.theme.textPrimary
+	back := uintptr(uint32(bg.R) | uint32(bg.G)<<8 | uint32(bg.B)<<16)
+	text := uintptr(uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16)
+	procSendMessageW.Call(f.rem.timeHwnd, dtmSetMCColor, mcBackGround, back)
+	procSendMessageW.Call(f.rem.timeHwnd, dtmSetMCColor, mcText, text)
 }
 
 func getWindowTextW(hwnd uintptr) string {
@@ -302,7 +344,40 @@ func setWindowTextW(hwnd uintptr, s string) {
 	procSendMessageW.Call(hwnd, wmSetText, 0, uintptr(unsafe.Pointer(p)))
 }
 
-// remEditWndProc 接管 EDIT 的按键：Esc 关闭浮层/返回，回车保存，Tab 在字段间跳转。
+// setReminderTime 把界面时间设置为指定的时/分。
+func (f *flyoutWindow) setReminderTime(hour, minute int) {
+	if f.rem.timeHwnd == 0 {
+		return
+	}
+	now := time.Now()
+	st := systemTime{
+		wYear:      uint16(now.Year()),
+		wMonth:     uint16(now.Month()),
+		wDay:       uint16(now.Day()),
+		wHour:      uint16(hour),
+		wMinute:    uint16(minute),
+		wDayOfWeek: uint16(now.Weekday()),
+	}
+	procSendMessageW.Call(f.rem.timeHwnd, dtmSetSystem, gdtValid, uintptr(unsafe.Pointer(&st)))
+}
+
+// reminderTime 读回界面上选择的时间。
+func (f *flyoutWindow) reminderTime() (int, int, bool) {
+	if f.rem.timeHwnd == 0 {
+		return 0, 0, false
+	}
+	var st systemTime
+	ret, _, _ := procSendMessageW.Call(f.rem.timeHwnd, dtmGetSystem, 0, uintptr(unsafe.Pointer(&st)))
+	if ret != gdtValid {
+		return 0, 0, false
+	}
+	if st.wHour > 23 || st.wMinute > 59 {
+		return 0, 0, false
+	}
+	return int(st.wHour), int(st.wMinute), true
+}
+
+// remEditWndProc 接管内容输入框的按键：Esc 返回，回车保存，Tab 跳回时间控件。
 func remEditWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	f := globalFlyout
 	if f != nil && message == wmKeyDown {
@@ -325,14 +400,56 @@ func remEditWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintpt
 	return ret
 }
 
+// remDtpWndProc 接管时间控件的按键；其余按键（上下微调、字段左右切换）交给原生控件。
+func remDtpWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	f := globalFlyout
+	if f != nil && message == wmKeyDown {
+		switch wParam {
+		case vkEscape:
+			f.leaveReminderView()
+			return 0
+		case vkReturn:
+			f.saveReminderFromForm()
+			return 0
+		case vkTab:
+			f.focusNextReminderEdit(hwnd)
+			return 0
+		}
+	}
+	if remDtpOrigProc == 0 {
+		return 0
+	}
+	ret, _, _ := procCallWindowProcW.Call(remDtpOrigProc, hwnd, uintptr(message), wParam, lParam)
+	return ret
+}
+
 func (f *flyoutWindow) focusNextReminderEdit(current uintptr) {
-	order := []uintptr{f.rem.hourHwnd, f.rem.minHwnd, f.rem.textHwnd}
+	order := []uintptr{f.rem.timeHwnd, f.rem.textHwnd}
 	for i, h := range order {
 		if h == current {
 			procSetFocus.Call(order[(i+1)%len(order)])
 			return
 		}
 	}
+}
+
+// applyReminderDPI 在 DPI 变化后重建控件（字体与布局都依赖 DPI），并保留已填内容。
+func (f *flyoutWindow) applyReminderDPI() {
+	f.rem.layout = computeReminderLayout(f.dpi)
+	if f.view != flyoutViewReminder {
+		f.releaseReminderResources()
+		return
+	}
+	hour, minute, ok := f.reminderTime()
+	text := getWindowTextW(f.rem.textHwnd)
+	f.destroyReminderEdits()
+	f.releaseReminderResources()
+	f.ensureReminderControls()
+	if ok {
+		f.setReminderTime(hour, minute)
+	}
+	setWindowTextW(f.rem.textHwnd, text)
+	f.applyReminderControlColors()
 }
 
 // ---------- 视图切换与表单 ----------
@@ -342,11 +459,12 @@ func (f *flyoutWindow) enterReminderView() {
 	f.hoverAction = actNone
 	f.pressedAction = actNone
 	f.rem.layout = computeReminderLayout(f.dpi)
+	f.ensureReminderControls()
 	f.resetReminderForm()
-	f.ensureReminderEdits()
 	f.repaint()
-	if f.rem.textHwnd != 0 {
-		procSetFocus.Call(f.rem.textHwnd)
+	f.applyReminderControlColors()
+	if f.rem.timeHwnd != 0 {
+		procSetFocus.Call(f.rem.timeHwnd)
 	}
 }
 
@@ -364,8 +482,7 @@ func (f *flyoutWindow) resetReminderForm() {
 	for i := range f.rem.days {
 		f.rem.days[i] = false
 	}
-	setWindowTextW(f.rem.hourHwnd, "")
-	setWindowTextW(f.rem.minHwnd, "")
+	f.setReminderTime(9, 0)
 	setWindowTextW(f.rem.textHwnd, "")
 }
 
@@ -381,13 +498,13 @@ func (f *flyoutWindow) loadReminderIntoForm(r reminder.Reminder) {
 		}
 	}
 	if hour, minute, err := reminder.ParseTime(r.Time); err == nil {
-		setWindowTextW(f.rem.hourHwnd, fmt.Sprintf("%02d", hour))
-		setWindowTextW(f.rem.minHwnd, fmt.Sprintf("%02d", minute))
+		f.setReminderTime(hour, minute)
 	}
 	setWindowTextW(f.rem.textHwnd, r.Text)
 }
 
 // setReminderMode 切换重复方式：不重复时清空星期，每天时全选，自定义时保留当前勾选并允许编辑。
+// 前两种模式下星期格仍显示选中状态，但命中区被禁用（见 rebuildReminderHits）。
 func (f *flyoutWindow) setReminderMode(mode reminder.RepeatMode) {
 	f.rem.mode = mode
 	switch mode {
@@ -404,14 +521,15 @@ func (f *flyoutWindow) setReminderMode(mode reminder.RepeatMode) {
 }
 
 func (f *flyoutWindow) saveReminderFromForm() {
-	hourText := getWindowTextW(f.rem.hourHwnd)
-	minText := getWindowTextW(f.rem.minHwnd)
-	text := getWindowTextW(f.rem.textHwnd)
-
+	hour, minute, ok := f.reminderTime()
+	if !ok {
+		f.app.updateTrayIcon("提醒未保存", "请先选择提醒时间", niifError|niifNoSound)
+		return
+	}
 	r := reminder.Reminder{
 		ID:     f.rem.editingID,
-		Time:   hourText + ":" + minText,
-		Text:   text,
+		Time:   fmt.Sprintf("%02d:%02d", hour, minute),
+		Text:   getWindowTextW(f.rem.textHwnd),
 		Repeat: f.rem.mode,
 	}
 	for i, on := range f.rem.days {
@@ -480,11 +598,12 @@ func (f *flyoutWindow) handleReminderClick(act flyoutAction) {
 	if act >= actReminderDeleteBase && act < actReminderDeleteBase+remMaxRows {
 		idx := int(act - actReminderDeleteBase)
 		if idx < len(list) {
-			if err := f.app.deleteReminder(list[idx].ID); err != nil {
+			target := list[idx]
+			if err := f.app.deleteReminder(target.ID); err != nil {
 				f.app.updateTrayIcon("删除提醒失败", err.Error(), niifError|niifNoSound)
 				return
 			}
-			if f.rem.editingID == list[idx].ID {
+			if f.rem.editingID == target.ID {
 				f.resetReminderForm()
 			}
 			f.repaint()
@@ -528,10 +647,7 @@ func (f *flyoutWindow) paintReminders(cv *dibCanvas, ts *textSurface, px1 float6
 
 	cv.fillElevatedRoundedRect(L.formCard, s(8), th.cardBg, th.cardBorderTop, th.cardBorderBottom, px1)
 	cv.fillRoundedRect(L.modeTrack, s(6), th.trackBg, th.trackBorder, px1)
-
-	for _, r := range []rect{L.hourEdit, L.minEdit, L.textEdit} {
-		cv.fillRoundedRect(r, s(4), th.trackBg, th.trackBorder, px1)
-	}
+	cv.fillRoundedRect(L.textEdit, s(4), th.trackBg, th.trackBorder, px1)
 
 	modes := []struct {
 		act   flyoutAction
@@ -557,11 +673,13 @@ func (f *flyoutWindow) paintReminders(cv *dibCanvas, ts *textSurface, px1 float6
 	custom := f.rem.mode == reminder.RepeatCustom
 	for i := 0; i < 7; i++ {
 		act := remDayActions[i]
-		on := f.rem.days[i]
 		cell := L.dayBtns[i]
-		if on && custom {
+		// 选中态与是否可编辑无关：每天/不重复时同样显示选中，只是降低饱和度表示锁定
+		if f.rem.days[i] {
 			fill := th.accentFill
-			if f.pressedAction == act {
+			if !custom {
+				fill.A = uint8(float64(fill.A) * 0.45)
+			} else if f.pressedAction == act {
 				fill.A = uint8(float64(fill.A) * 0.85)
 			}
 			cv.fillElevatedRoundedRect(cell, s(4), fill, rgba{255, 255, 255, 36}, rgba{0, 0, 0, 32}, px1)
@@ -613,10 +731,18 @@ func (f *flyoutWindow) paintReminders(cv *dibCanvas, ts *textSurface, px1 float6
 	ts.drawTextLine(cv, fTitle, f.layout.detailTitle, "定时提醒", th.textPrimary, dtLeft)
 
 	ts.drawTextLine(cv, fBody, L.timeLabel, "时间", th.textSecondary, dtLeft)
-	ts.drawTextLine(cv, fBody, L.colon, ":", th.textSecondary, dtCenter)
 	ts.drawTextLine(cv, fBody, L.textLabel, "内容", th.textSecondary, dtLeft)
 	ts.drawTextLine(cv, fBody, L.modeLabel, "重复", th.textSecondary, dtLeft)
 	ts.drawTextLine(cv, fBody, L.dayLabel, "星期", th.textSecondary, dtLeft)
+	if !custom {
+		hint := "锁定"
+		if f.rem.mode == reminder.RepeatNone {
+			hint = "不重复：不勾选星期"
+		} else {
+			hint = "每天：全选且不可修改"
+		}
+		ts.drawTextLine(cv, fSmall, L.dayHint, hint, th.textMuted, dtRight)
+	}
 
 	for i, m := range modes {
 		col := th.textSecondary
@@ -632,11 +758,11 @@ func (f *flyoutWindow) paintReminders(cv *dibCanvas, ts *textSurface, px1 float6
 		col := th.textSecondary
 		font := fBody
 		switch {
-		case !custom:
-			col = th.textMuted
 		case f.rem.days[i]:
 			col = contrastTextColor(th.accentFill)
 			font = fBodyBold
+		case !custom:
+			col = th.textMuted
 		}
 		ts.drawTextLine(cv, font, L.dayBtns[i], remDayLabels[i], col, dtCenter)
 	}
@@ -666,7 +792,7 @@ func (f *flyoutWindow) paintReminders(cv *dibCanvas, ts *textSurface, px1 float6
 	}
 }
 
-// handleCtlColorEdit 让内嵌 EDIT 使用当前主题的底色与文字色。
+// handleCtlColorEdit 让内嵌输入框使用当前主题的底色与文字色。
 func (f *flyoutWindow) handleCtlColorEdit(hdc uintptr) uintptr {
 	bg := f.theme.trackBg
 	fg := f.theme.textPrimary
