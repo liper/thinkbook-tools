@@ -21,10 +21,17 @@ func TestReminderLayoutFitsPanel(t *testing.T) {
 			t.Fatalf("dpi=%d: 列表卡片超出面板 (%d,%d) > (%d,%d)", dpi, L.listCard.Right, L.listCard.Bottom, panelW, panelH)
 		}
 
-		for name, r := range map[string]rect{"time": L.timePick, "text": L.textEdit} {
+		for name, r := range map[string]rect{"time": L.timePick, "textBox": L.textBox, "text": L.textEdit} {
 			if r.Left < L.formCard.Left || r.Right > L.formCard.Right || r.Top < L.formCard.Top || r.Bottom > L.formCard.Bottom {
 				t.Fatalf("dpi=%d: %s 控件超出表单卡片", dpi, name)
 			}
+		}
+		if L.hourBox.Right > L.timeColon.Left || L.timeColon.Right > L.minBox.Left {
+			t.Fatalf("dpi=%d: 时间步进器分段重叠", dpi)
+		}
+		if L.textEdit.Left <= L.textBox.Left || L.textEdit.Right >= L.textBox.Right ||
+			L.textEdit.Top <= L.textBox.Top || L.textEdit.Bottom >= L.textBox.Bottom {
+			t.Fatalf("dpi=%d: 内嵌输入框未正确缩进在圆角容器内", dpi)
 		}
 
 		for i := 1; i < 3; i++ {
@@ -50,6 +57,9 @@ func TestReminderLayoutFitsPanel(t *testing.T) {
 		for i := 0; i < remMaxRows; i++ {
 			if L.listRows[i].Bottom > L.listCard.Bottom {
 				t.Fatalf("dpi=%d: 第 %d 行超出列表卡片", dpi, i)
+			}
+			if L.rowTimePill[i].Right > L.rowText[i].Left || L.rowText[i].Bottom > L.rowMeta[i].Top {
+				t.Fatalf("dpi=%d: 第 %d 行双行排版重叠", dpi, i)
 			}
 			if L.rowDelete[i].Right > L.listCard.Right {
 				t.Fatalf("dpi=%d: 第 %d 行删除按钮超出列表卡片", dpi, i)
@@ -138,4 +148,29 @@ func TestReminderWeekdayHitsEditableOnlyInCustom(t *testing.T) {
 	assertEditable(reminder.RepeatNone, false)
 	assertEditable(reminder.RepeatDaily, false)
 	assertEditable(reminder.RepeatCustom, true)
+}
+
+func TestReminderTimeStepperAndScrollClamp(t *testing.T) {
+	f := &flyoutWindow{app: &trayApp{}}
+	f.setReminderTime(0, 0)
+	f.stepReminderHour(-1)
+	if h, m, ok := f.reminderTime(); !ok || h != 23 || m != 0 {
+		t.Fatalf("stepReminderHour(-1) from 00:00 = %02d:%02d (%v), want 23:00", h, m, ok)
+	}
+	f.stepReminderHour(1)
+	if h, m, ok := f.reminderTime(); !ok || h != 0 || m != 0 {
+		t.Fatalf("stepReminderHour(+1) from 23:00 = %02d:%02d (%v), want 00:00", h, m, ok)
+	}
+	f.stepReminderMinute(-5)
+	if h, m, ok := f.reminderTime(); !ok || h != 0 || m != 55 {
+		t.Fatalf("stepReminderMinute(-5) from 00:00 = %02d:%02d (%v), want 00:55", h, m, ok)
+	}
+
+	f.rem.scrollOffset = 10
+	if maxOff := f.clampReminderScroll(remMaxRows + 2); maxOff != 2 || f.rem.scrollOffset != 2 {
+		t.Fatalf("clampReminderScroll(%d) = maxOff=%d offset=%d, want 2, 2", remMaxRows+2, maxOff, f.rem.scrollOffset)
+	}
+	if maxOff := f.clampReminderScroll(2); maxOff != 0 || f.rem.scrollOffset != 0 {
+		t.Fatalf("clampReminderScroll(2) = maxOff=%d offset=%d, want 0, 0", maxOff, f.rem.scrollOffset)
+	}
 }

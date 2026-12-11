@@ -28,6 +28,7 @@ const (
 	wmKeyDown                     = 0x0100
 	wmMouseMove                   = 0x0200
 	wmLButtonDown                 = 0x0201
+	wmMouseWheel                  = 0x020A
 	wmMouseLeave                  = 0x02A3
 	wmSetCursor                   = 0x0020
 	wmDpiChanged                  = 0x02E0
@@ -84,7 +85,7 @@ const (
 	accentEnableAcrylicBlurBehind = 4
 	htClient                      = 1
 	flyoutWidthDIP                = 312
-	flyoutHeightDIP               = 448
+	flyoutHeightDIP               = 480
 	flyoutEdgeMarginDIP           = 10
 	flyoutDismissDebounceTimeout  = 260 * time.Millisecond
 )
@@ -101,6 +102,7 @@ var (
 	procLoadCursorW                   = modUser32.NewProc("LoadCursorW")
 	procSetCursor                     = modUser32.NewProc("SetCursor")
 	procTrackMouseEvent               = modUser32.NewProc("TrackMouseEvent")
+	procScreenToClient                = modUser32.NewProc("ScreenToClient")
 	procMonitorFromRect               = modUser32.NewProc("MonitorFromRect")
 	procGetMonitorInfoW               = modUser32.NewProc("GetMonitorInfoW")
 	procSetWindowCompositionAttribute = modUser32.NewProc("SetWindowCompositionAttribute")
@@ -722,23 +724,23 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		perfBal:   mkRect(segX1, 231, pillW, 24),
 		perfHigh:  mkRect(segX2, 231, pillW, 24),
 
-		switchCard:       mkRect(pad, 276, cw, 160),
-		autoSceneRow:     mkRect(pad, 276, cw-60, 32),
-		autoSceneLabel:   mkRect(pad+12, 276, 128, 32),
-		autoSceneCfgLink: mkRect(pad+142, 276, cw-204, 32),
-		autoSceneControl: mkRect(pad+cw-52, 281, 40, 21),
-		reminderRow:      mkRect(pad, 308, cw, 32),
-		reminderLabel:    mkRect(pad+12, 308, cw-110, 32),
-		reminderCfgLink:  mkRect(pad+cw-100, 308, 88, 32),
-		usbRow:           mkRect(pad, 340, cw, 32),
-		usbLabel:         mkRect(pad+12, 340, cw-80, 32),
-		usbControl:       mkRect(pad+cw-52, 345, 40, 21),
-		flipRow:          mkRect(pad, 372, cw, 32),
-		flipLabel:        mkRect(pad+12, 372, cw-70, 32),
-		flipControl:      mkRect(pad+cw-54, 377, 42, 21),
-		autoRow:          mkRect(pad, 404, cw, 32),
-		autoLabel:        mkRect(pad+12, 404, cw-80, 32),
-		autoControl:      mkRect(pad+cw-52, 409, 40, 21),
+		switchCard:       mkRect(pad, 276, cw, 192),
+		autoSceneRow:     mkRect(pad, 277, cw-60, 38),
+		autoSceneLabel:   mkRect(pad+12, 277, 128, 38),
+		autoSceneCfgLink: mkRect(pad+142, 277, cw-204, 38),
+		autoSceneControl: mkRect(pad+cw-52, 285, 40, 21),
+		reminderRow:      mkRect(pad, 315, cw, 38),
+		reminderLabel:    mkRect(pad+12, 315, cw-110, 38),
+		reminderCfgLink:  mkRect(pad+cw-100, 315, 88, 38),
+		usbRow:           mkRect(pad, 353, cw, 38),
+		usbLabel:         mkRect(pad+12, 353, cw-80, 38),
+		usbControl:       mkRect(pad+cw-52, 361, 40, 21),
+		flipRow:          mkRect(pad, 391, cw, 38),
+		flipLabel:        mkRect(pad+12, 391, cw-70, 38),
+		flipControl:      mkRect(pad+cw-54, 399, 42, 21),
+		autoRow:          mkRect(pad, 429, cw, 38),
+		autoLabel:        mkRect(pad+12, 429, cw-80, 38),
+		autoControl:      mkRect(pad+cw-52, 437, 40, 21),
 
 		detailBackBtn:    mkRect(pad, 13, 56, 24),
 		detailTitle:      mkRect(pad+64, 12, cw-116, 26),
@@ -752,34 +754,34 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 
 		sceneToggleHeader: mkRect(flyoutWidthDIP-pad-40, 15, 40, 21),
 
-		sceneACCard:      mkRect(pad, 46, cw, 136),
-		sceneACTitle:     mkRect(pad+12, 52, 150, 18),
-		sceneACBadge:     mkRect(pad+cw-56, 52, 44, 18),
-		sceneACPerfLabel: mkRect(pad+12, 73, 100, 15),
-		sceneACPerfTrack: mkRect(pad+12, 90, trackW, 30),
-		sceneACPerfBtns:  mk4Pills(93),
-		sceneACHZLabel:   mkRect(pad+12, 124, 120, 15),
-		sceneACHZHint:    mkRect(pad+cw-124, 124, 112, 15),
-		sceneACHZTrack:   mkRect(pad+12, 141, trackW, 30),
-		sceneACHZBtns:    mk3Pills(144),
+		sceneACCard:      mkRect(pad, 48, cw, 148),
+		sceneACTitle:     mkRect(pad+12, 55, 150, 20),
+		sceneACBadge:     mkRect(pad+cw-56, 56, 44, 18),
+		sceneACPerfLabel: mkRect(pad+12, 78, 100, 16),
+		sceneACPerfTrack: mkRect(pad+12, 96, trackW, 32),
+		sceneACPerfBtns:  mk4Pills(100),
+		sceneACHZLabel:   mkRect(pad+12, 134, 120, 16),
+		sceneACHZHint:    mkRect(pad+cw-124, 134, 112, 16),
+		sceneACHZTrack:   mkRect(pad+12, 152, trackW, 32),
+		sceneACHZBtns:    mk3Pills(156),
 
-		sceneDCCard:      mkRect(pad, 190, cw, 136),
-		sceneDCTitle:     mkRect(pad+12, 196, 150, 18),
-		sceneDCBadge:     mkRect(pad+cw-56, 196, 44, 18),
-		sceneDCPerfLabel: mkRect(pad+12, 217, 100, 15),
-		sceneDCPerfTrack: mkRect(pad+12, 234, trackW, 30),
-		sceneDCPerfBtns:  mk4Pills(237),
-		sceneDCHZLabel:   mkRect(pad+12, 268, 120, 15),
-		sceneDCHZHint:    mkRect(pad+cw-124, 268, 112, 15),
-		sceneDCHZTrack:   mkRect(pad+12, 285, trackW, 30),
-		sceneDCHZBtns:    mk3Pills(288),
+		sceneDCCard:      mkRect(pad, 206, cw, 148),
+		sceneDCTitle:     mkRect(pad+12, 213, 150, 20),
+		sceneDCBadge:     mkRect(pad+cw-56, 214, 44, 18),
+		sceneDCPerfLabel: mkRect(pad+12, 236, 100, 16),
+		sceneDCPerfTrack: mkRect(pad+12, 254, trackW, 32),
+		sceneDCPerfBtns:  mk4Pills(258),
+		sceneDCHZLabel:   mkRect(pad+12, 292, 120, 16),
+		sceneDCHZHint:    mkRect(pad+cw-124, 292, 112, 16),
+		sceneDCHZTrack:   mkRect(pad+12, 310, trackW, 32),
+		sceneDCHZBtns:    mk3Pills(314),
 
-		sceneDynamicCard:   mkRect(pad, 344, cw, 44),
-		sceneDynamicTitle:  mkRect(pad+12, 349, cw-72, 17),
-		sceneDynamicSub:    mkRect(pad+12, 367, cw-72, 15),
-		sceneDynamicToggle: mkRect(pad+cw-52, 355, 40, 21),
+		sceneDynamicCard:   mkRect(pad, 364, cw, 52),
+		sceneDynamicTitle:  mkRect(pad+12, 371, cw-72, 18),
+		sceneDynamicSub:    mkRect(pad+12, 391, cw-72, 16),
+		sceneDynamicToggle: mkRect(pad+cw-52, 379, 40, 21),
 
-		sceneApplyBtn: mkRect(pad, 400, cw, 32),
+		sceneApplyBtn: mkRect(pad, 426, cw, 38),
 	}
 }
 
@@ -1721,6 +1723,12 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 				f.repaint()
 			}
 			return 0
+
+		case wmMouseWheel:
+			if f.view == flyoutViewReminder {
+				f.handleReminderWheel(wParam, lParam)
+				return 0
+			}
 
 		case wmLButtonDown:
 			x := int32(int16(lParam & 0xFFFF))
@@ -2671,7 +2679,7 @@ func (f *flyoutWindow) paintBatteryDetail(cv *dibCanvas, ts *textSurface, px1 fl
 	rows := buildBatteryDetailRows(f.app.health)
 	listPad := scaleDIP(6, f.dpi)
 	availH := (L.detailListCard.Bottom - L.detailListCard.Top) - listPad*2
-	rowH := scaleDIP(25, f.dpi)
+	rowH := scaleDIP(31, f.dpi)
 	if len(rows) > 0 && rowH*int32(len(rows)) > availH {
 		rowH = availH / int32(len(rows))
 		if rowH < scaleDIP(18, f.dpi) {
