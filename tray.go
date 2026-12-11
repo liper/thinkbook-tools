@@ -13,6 +13,7 @@ import (
 
 	"thinkbook-tools/internal/autostart"
 	"thinkbook-tools/internal/hw"
+	"thinkbook-tools/internal/reminder"
 )
 
 const (
@@ -229,6 +230,12 @@ type trayApp struct {
 	menuOpen               bool
 	uiMu                   sync.Mutex
 	uiCalls                []func()
+
+	reminders       []reminder.Reminder
+	reminderStore   reminder.Store
+	reminderFired   map[string]string
+	reminderMu      sync.Mutex
+	reminderLoadErr error
 }
 
 var globalTray *trayApp
@@ -336,6 +343,7 @@ func runTray() error {
 
 	app.refreshState()
 	app.autoScene = hw.LoadAutoSceneConfig(app.disp)
+	app.loadReminders()
 	if app.power.Percent >= 0 {
 		app.lastPowerKnown = true
 		app.lastPluggedIn = app.power.PluggedIn
@@ -345,6 +353,11 @@ func runTray() error {
 		return err
 	}
 	defer app.removeTrayIcon()
+
+	if app.reminderLoadErr != nil {
+		app.updateTrayIcon("提醒列表读取失败", app.reminderLoadErr.Error(), niifError|niifNoSound)
+	}
+	app.startReminderLoop()
 
 	if app.autoScene.Enabled && app.lastPowerKnown {
 		app.triggerAutoSceneAsync(app.power.PluggedIn, false)
@@ -406,6 +419,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				app.refreshState()
 				app.checkPowerTransition()
 				app.updateTrayIcon("", "", 0)
+				app.checkReminders()
 				if app.flyout != nil && app.flyout.visible {
 					app.flyout.repaint()
 				}

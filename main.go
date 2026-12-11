@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"thinkbook-tools/internal/hw"
+	"thinkbook-tools/internal/reminder"
 )
 
 const (
@@ -380,6 +382,9 @@ func runCLI(args []string) int {
 			return 2
 		}
 
+	case "reminders", "reminder":
+		return cliListReminders()
+
 	case "-v", "--version", "version":
 		fmt.Printf("thinkbook-tools %s\n", appVersion)
 		return 0
@@ -401,6 +406,7 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe flip [status|on|off|gui]  查询或开关开盖开机（需管理员权限）")
 		fmt.Println("  thinkbook-tools.exe hz [status|60|120|dynamic on|off] 查询或切换内置屏刷新率/动态刷新率")
 		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
+		fmt.Println("  thinkbook-tools.exe reminders       查看已保存的定时提醒与下次触发时间")
 		return 0
 
 	default:
@@ -446,6 +452,33 @@ func cliSwitch(target hw.ChargeMode) int {
 		fmt.Fprintf(os.Stderr, "警告: 硬件回读模式为 %s，与目标 %s 不一致\n", info.Mode.Label(), target.Label())
 		return 1
 	}
+	return 0
+}
+
+func cliListReminders() int {
+	store, err := reminder.DefaultStore()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取提醒列表失败: %v\n", err)
+		return 1
+	}
+	list, err := store.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取提醒列表失败: %v\n", err)
+		return 1
+	}
+	if len(list) == 0 {
+		fmt.Println("暂无定时提醒")
+		return 0
+	}
+	now := time.Now()
+	for _, r := range list {
+		next := "无（已错过）"
+		if due, ok := r.NextAfter(now); ok {
+			next = due.Format("2006-01-02 15:04")
+		}
+		fmt.Printf("%s  %s  [%s]  下次: %s\n", r.Time, r.Text, r.Summary(), next)
+	}
+	fmt.Printf("共 %d 条，存储位置: %s\n", len(list), store.Path)
 	return 0
 }
 
