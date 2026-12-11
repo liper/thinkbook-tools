@@ -25,6 +25,7 @@
   - **开盖开机（Flip to Boot）**：读写 UEFI 变量 `FBSWIF`；普通权限下点击「切换」按需 UAC 提权弹窗查看/切换，以管理员启动托盘时直接开关切换
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限。
+- **定时提醒**：在面板「定时提醒」页填写时间与不超过 20 个字的文字，到点通过 Windows 托盘气泡提醒；重复方式支持「不重复 / 每天 / 自定义（勾选周一至周日）」，选择前两者时星期不可编辑并自动清空或全选；「不重复」提醒触发后自动从列表移除。数据存于 `%APPDATA%\ThinkBookTools\reminders.json`，错过补发窗口（2 分钟）不补发。
 - **命令行模式**：支持脚本或快捷键快速查询与切换。
 
 ## 适用环境
@@ -75,6 +76,9 @@
 .\thinkbook-tools.exe scene status | Out-String
 .\thinkbook-tools.exe scene on | Out-String
 .\thinkbook-tools.exe scene off | Out-String
+
+# 查看已保存的定时提醒与下次触发时间
+.\thinkbook-tools.exe reminders | Out-String
 ```
 
 ## 从源码编译
@@ -104,6 +108,8 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 ├── main.go                     # 程序入口与 CLI 子命令
 ├── tray.go                     # 系统托盘生命周期与事件分发
 ├── flyout.go / flyout_test.go  # Windows 11 风格自定义圆角浮层面板（深浅色主题、双缓冲高 DPI 绘制）
+├── flyout_reminder.go / flyout_reminder_test.go # 定时提醒页（内嵌 EDIT 输入框、星期勾选、提醒列表）
+├── remindertray.go            # 提醒调度、到点气泡通知与列表增删改
 ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
 ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
 ├── version.go                  # 版本号兜底值（构建时由 tag 通过 -ldflags 注入）
@@ -116,6 +122,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 │   │   ├── display.go          # 笔记本内置屏识别（QueryDisplayConfig）与刷新率安全切换
 │   │   ├── fliptoboot.go       # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
 │   │   └── autoscene.go / *_test.go   # 插拔电自动场景联动策略
+│   ├── reminder/               # 提醒模型、重复规则与 JSON 持久化（纯逻辑，可单测）
 │   ├── autostart/autostart.go  # 当前用户开机自启管理
 │   └── winreg/winreg.go        # 注册表读写原语（DWORD / REG_SZ / 子键生命周期）
 ├── resource_windows_amd64.syso # 内嵌多分辨率应用图标与 ComCtl32 v6 / DPI 清单

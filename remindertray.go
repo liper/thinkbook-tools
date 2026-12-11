@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -90,6 +91,9 @@ func (a *trayApp) checkReminders() {
 		a.reminderMu.Unlock()
 		return
 	}
+	if a.reminderFired == nil {
+		a.reminderFired = map[string]string{}
+	}
 
 	kept := make([]reminder.Reminder, 0, len(a.reminders))
 	changed := false
@@ -145,6 +149,10 @@ func (a *trayApp) saveReminder(r reminder.Reminder) error {
 	r = r.Normalized()
 	if err := r.Validate(); err != nil {
 		return err
+	}
+	// 统一成两位小时，保证列表按时间字符串排序时顺序正确
+	if hour, minute, err := reminder.ParseTime(r.Time); err == nil {
+		r.Time = fmt.Sprintf("%02d:%02d", hour, minute)
 	}
 
 	a.reminderMu.Lock()

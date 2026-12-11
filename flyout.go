@@ -178,6 +178,7 @@ const (
 	flyoutViewMain flyoutView = iota
 	flyoutViewBatteryDetail
 	flyoutViewAutoScene
+	flyoutViewReminder
 )
 
 type flyoutAction int
@@ -589,6 +590,9 @@ type flyoutLayout struct {
 	autoSceneLabel   rect
 	autoSceneCfgLink rect
 	autoSceneControl rect
+	reminderRow      rect
+	reminderLabel    rect
+	reminderCfgLink  rect
 	usbRow           rect
 	usbLabel         rect
 	usbControl       rect
@@ -719,19 +723,22 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		perfHigh:  mkRect(segX2, 231, pillW, 24),
 
 		switchCard:       mkRect(pad, 276, cw, 140),
-		autoSceneRow:     mkRect(pad, 276, cw-60, 35),
-		autoSceneLabel:   mkRect(pad+12, 276, 128, 35),
-		autoSceneCfgLink: mkRect(pad+142, 276, cw-204, 35),
-		autoSceneControl: mkRect(pad+cw-52, 283, 40, 21),
-		usbRow:           mkRect(pad, 311, cw, 35),
-		usbLabel:         mkRect(pad+12, 311, cw-80, 35),
-		usbControl:       mkRect(pad+cw-52, 318, 40, 21),
-		flipRow:          mkRect(pad, 346, cw, 35),
-		flipLabel:        mkRect(pad+12, 346, cw-70, 35),
-		flipControl:      mkRect(pad+cw-54, 353, 42, 21),
-		autoRow:          mkRect(pad, 381, cw, 35),
-		autoLabel:        mkRect(pad+12, 381, cw-80, 35),
-		autoControl:      mkRect(pad+cw-52, 388, 40, 21),
+		autoSceneRow:     mkRect(pad, 276, cw-60, 28),
+		autoSceneLabel:   mkRect(pad+12, 276, 128, 28),
+		autoSceneCfgLink: mkRect(pad+142, 276, cw-204, 28),
+		autoSceneControl: mkRect(pad+cw-52, 280, 40, 21),
+		reminderRow:      mkRect(pad, 304, cw, 28),
+		reminderLabel:    mkRect(pad+12, 304, cw-110, 28),
+		reminderCfgLink:  mkRect(pad+cw-100, 304, 88, 28),
+		usbRow:           mkRect(pad, 332, cw, 28),
+		usbLabel:         mkRect(pad+12, 332, cw-80, 28),
+		usbControl:       mkRect(pad+cw-52, 336, 40, 21),
+		flipRow:          mkRect(pad, 360, cw, 28),
+		flipLabel:        mkRect(pad+12, 360, cw-70, 28),
+		flipControl:      mkRect(pad+cw-54, 364, 42, 21),
+		autoRow:          mkRect(pad, 388, cw, 28),
+		autoLabel:        mkRect(pad+12, 388, cw-80, 28),
+		autoControl:      mkRect(pad+cw-52, 392, 40, 21),
 
 		detailBackBtn:    mkRect(pad, 13, 56, 24),
 		detailTitle:      mkRect(pad+64, 12, cw-116, 26),
@@ -875,6 +882,7 @@ type flyoutWindow struct {
 	cursorHand      uintptr
 	cbMu            sync.Mutex
 	pendingUICalls  []func()
+	rem             reminderEditor
 }
 
 var (
@@ -939,6 +947,8 @@ func (f *flyoutWindow) destroy() {
 	if f == nil || f.hwnd == 0 {
 		return
 	}
+	f.destroyReminderEdits()
+	f.releaseReminderResources()
 	procDestroyWindow.Call(f.hwnd)
 	f.hwnd = 0
 }
@@ -1151,6 +1161,7 @@ func (f *flyoutWindow) hide() {
 	f.pressedAction = actNone
 	f.trackingMouse = false
 	f.lastHiddenAt = time.Now()
+	f.destroyReminderEdits()
 	procShowWindow.Call(f.hwnd, swHide)
 }
 
@@ -1184,6 +1195,10 @@ func (f *flyoutWindow) drainUI() {
 
 func (f *flyoutWindow) rebuildHitRegions() {
 	L := f.layout
+	if f.view == flyoutViewReminder {
+		f.rebuildReminderHits()
+		return
+	}
 	if f.view == flyoutViewBatteryDetail {
 		f.hits = []hitRegion{
 			{action: actBack, bounds: L.detailBackBtn},
@@ -1241,6 +1256,7 @@ func (f *flyoutWindow) rebuildHitRegions() {
 		{action: actPerfPerformance, bounds: L.perfHigh},
 		{action: actToggleAutoScene, bounds: sceneToggleHit},
 		{action: actAutoSceneConfig, bounds: L.autoSceneRow},
+		{action: actReminderConfig, bounds: L.reminderRow},
 		{action: actToggleUSB, bounds: L.usbRow, disabled: usbDisabled},
 		{action: actToggleFlip, bounds: L.flipRow, disabled: flipDisabled},
 		{action: actToggleAutoStart, bounds: L.autoRow},
@@ -1257,6 +1273,11 @@ func (f *flyoutWindow) hitTest(x, y int32) flyoutAction {
 }
 
 func (f *flyoutWindow) handleClick(act flyoutAction) {
+	if act >= actReminderConfig {
+		f.handleReminderClick(act)
+		return
+	}
+
 	switch act {
 	case actExit:
 		f.hide()
@@ -1264,10 +1285,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 		return
 
 	case actBack:
-		f.view = flyoutViewMain
-		f.hoverAction = actNone
-		f.pressedAction = actNone
-		f.repaint()
+		f.leaveReminderView()
 		return
 
 	case actBatteryDetail:
@@ -1633,6 +1651,7 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 
 		case wmSettingChange, wmDwmColorizationColorChanged:
 			f.refreshThemeAndBackdrop()
+			f.releaseReminderBrush()
 			if f.visible {
 				f.repaint()
 			}
@@ -1646,7 +1665,9 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 
 		case wmKeyDown:
 			if wParam == vkEscape {
-				if f.view != flyoutViewMain {
+				if f.view == flyoutViewReminder {
+					f.leaveReminderView()
+				} else if f.view != flyoutViewMain {
 					f.view = flyoutViewMain
 					f.hoverAction = actNone
 					f.pressedAction = actNone
@@ -1656,6 +1677,9 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 				}
 				return 0
 			}
+
+		case wmCtlColorEdit:
+			return f.handleCtlColorEdit(wParam)
 
 		case wmEraseBkgnd:
 			return 1
@@ -1725,6 +1749,7 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 			if newDPI >= 96 && newDPI != f.dpi {
 				f.dpi = newDPI
 				f.layout = computeFlyoutLayout(newDPI)
+				f.applyReminderDPI()
 				f.repaint()
 			}
 			return 0
@@ -2292,6 +2317,11 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
 		return
 	}
+	if f.view == flyoutViewReminder {
+		f.paintReminders(cv, ts, px1)
+		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
+		return
+	}
 
 	// 2. 顶部 Header（应用图标 + 标题 + 版本号 + WinUI 3 立体按钮）
 	appIconSz := int(L.headerAppIcon.Right - L.headerAppIcon.Left)
@@ -2420,7 +2450,11 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	if bg := f.actionFill(actToggleAutoStart, rgba{}, th.cardHoverBg, th.cardPressedBg); bg.A > 0 {
 		cv.fillRoundedRect(rect{L.autoRow.Left + 2, L.autoRow.Top + 1, L.autoRow.Right - 2, L.autoRow.Bottom - 2}, s(5), bg, rgba{}, 0)
 	}
+	if bg := f.actionFill(actReminderConfig, rgba{}, th.cardHoverBg, th.cardPressedBg); bg.A > 0 {
+		cv.fillRoundedRect(rect{L.reminderRow.Left + 2, L.reminderRow.Top + 1, L.reminderRow.Right - 2, L.reminderRow.Bottom - 1}, s(5), bg, rgba{}, 0)
+	}
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.autoSceneRow.Bottom, th.divider)
+	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.reminderRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.usbRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.flipRow.Bottom, th.divider)
 
@@ -2551,6 +2585,17 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		cfgLinkCol = th.textPrimary
 	}
 	ts.drawTextLine(cv, fSmall, L.autoSceneCfgLink, "配置 ›", cfgLinkCol, dtRight)
+
+	reminderLabel := "定时提醒"
+	if n := len(f.app.listReminders()); n > 0 {
+		reminderLabel = fmt.Sprintf("定时提醒 · %d 条", n)
+	}
+	ts.drawTextLine(cv, fBody, L.reminderLabel, reminderLabel, th.textPrimary, dtLeft)
+	remLinkCol := th.accentBlue
+	if f.hoverAction == actReminderConfig {
+		remLinkCol = th.textPrimary
+	}
+	ts.drawTextLine(cv, fSmall, L.reminderCfgLink, "配置 ›", remLinkCol, dtRight)
 
 	ts.drawTextLine(cv, fBody, L.usbLabel, "关机 USB 供电", th.textPrimary, dtLeft)
 	if !usbSupported {
