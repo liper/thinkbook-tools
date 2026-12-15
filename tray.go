@@ -14,6 +14,7 @@ import (
 	"thinkbook-tools/internal/autostart"
 	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/reminder"
+	"thinkbook-tools/internal/sysmon"
 )
 
 const (
@@ -236,6 +237,9 @@ type trayApp struct {
 	reminderFired   map[string]string
 	reminderMu      sync.Mutex
 	reminderLoadErr error
+
+	taskbarCfg sysmon.Config
+	taskbarMon *taskbarMonitorManager
 }
 
 var globalTray *trayApp
@@ -343,6 +347,10 @@ func runTray() error {
 
 	app.refreshState()
 	app.autoScene = hw.LoadAutoSceneConfig(app.disp)
+	app.taskbarCfg = sysmon.LoadConfig()
+	app.taskbarMon = newTaskbarMonitorManager(hwnd)
+	defer app.taskbarMon.Stop()
+	app.taskbarMon.ApplyConfig(app.taskbarCfg)
 	app.loadReminders()
 	if app.power.Percent >= 0 {
 		app.lastPowerKnown = true
@@ -395,10 +403,40 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if app.taskbarCreatedID != 0 && message == app.taskbarCreatedID {
 			app.refreshState()
 			_ = app.addTrayIcon()
+			if app.taskbarMon != nil {
+				app.taskbarMon.OnDisplayOrTaskbarChanged()
+			}
 			return 0
 		}
 
 		switch message {
+		case wmTaskbarSample:
+			if app.taskbarMon != nil {
+				app.taskbarMon.OnSampleReady()
+			}
+			return 0
+
+		case wmTaskbarOpenConfig:
+			if app.flyout != nil {
+				app.flyout.showView(flyoutViewTaskbarMonitor)
+			}
+			return 0
+
+		case wmDisplayChange:
+			if app.taskbarMon != nil {
+				app.taskbarMon.OnDisplayOrTaskbarChanged()
+			}
+			if app.flyout != nil && app.flyout.visible && app.flyout.view == flyoutViewTaskbarMonitor {
+				app.flyout.repaint()
+			}
+			return 0
+
+		case wmSettingChange, wmDwmColorizationColorChanged:
+			if app.taskbarMon != nil {
+				app.taskbarMon.OnThemeChanged()
+			}
+			return 0
+
 		case wmTrayCallback:
 			evt := uint32(lParam & 0xFFFF)
 			if evt == wmRButtonUp || evt == wmLButtonUp {
@@ -436,6 +474,9 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 1
 
 		case wmDestroy:
+			if app.taskbarMon != nil {
+				app.taskbarMon.Stop()
+			}
 			if app.flyout != nil {
 				app.flyout.destroy()
 			}

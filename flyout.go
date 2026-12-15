@@ -85,7 +85,7 @@ const (
 	accentEnableAcrylicBlurBehind = 4
 	htClient                      = 1
 	flyoutWidthDIP                = 312
-	flyoutHeightDIP               = 480
+	flyoutHeightDIP               = 518
 	flyoutEdgeMarginDIP           = 10
 	flyoutDismissDebounceTimeout  = 260 * time.Millisecond
 )
@@ -181,6 +181,7 @@ const (
 	flyoutViewBatteryDetail
 	flyoutViewAutoScene
 	flyoutViewReminder
+	flyoutViewTaskbarMonitor
 )
 
 type flyoutAction int
@@ -587,23 +588,27 @@ type flyoutLayout struct {
 	perfBal   rect
 	perfHigh  rect
 
-	switchCard       rect
-	autoSceneRow     rect
-	autoSceneLabel   rect
-	autoSceneCfgLink rect
-	autoSceneControl rect
-	reminderRow      rect
-	reminderLabel    rect
-	reminderCfgLink  rect
-	usbRow           rect
-	usbLabel         rect
-	usbControl       rect
-	flipRow          rect
-	flipLabel        rect
-	flipControl      rect
-	autoRow          rect
-	autoLabel        rect
-	autoControl      rect
+	switchCard        rect
+	autoSceneRow      rect
+	autoSceneLabel    rect
+	autoSceneCfgLink  rect
+	autoSceneControl  rect
+	taskbarMonRow     rect
+	taskbarMonLabel   rect
+	taskbarMonCfgLink rect
+	taskbarMonControl rect
+	reminderRow       rect
+	reminderLabel     rect
+	reminderCfgLink   rect
+	usbRow            rect
+	usbLabel          rect
+	usbControl        rect
+	flipRow           rect
+	flipLabel         rect
+	flipControl       rect
+	autoRow           rect
+	autoLabel         rect
+	autoControl       rect
 
 	// 电池健康详情视图布局
 	detailBackBtn    rect
@@ -724,23 +729,27 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		perfBal:   mkRect(segX1, 231, pillW, 24),
 		perfHigh:  mkRect(segX2, 231, pillW, 24),
 
-		switchCard:       mkRect(pad, 276, cw, 192),
-		autoSceneRow:     mkRect(pad, 277, cw-60, 38),
-		autoSceneLabel:   mkRect(pad+12, 277, 128, 38),
-		autoSceneCfgLink: mkRect(pad+142, 277, cw-204, 38),
-		autoSceneControl: mkRect(pad+cw-52, 285, 40, 21),
-		reminderRow:      mkRect(pad, 315, cw, 38),
-		reminderLabel:    mkRect(pad+12, 315, cw-110, 38),
-		reminderCfgLink:  mkRect(pad+cw-100, 315, 88, 38),
-		usbRow:           mkRect(pad, 353, cw, 38),
-		usbLabel:         mkRect(pad+12, 353, cw-80, 38),
-		usbControl:       mkRect(pad+cw-52, 361, 40, 21),
-		flipRow:          mkRect(pad, 391, cw, 38),
-		flipLabel:        mkRect(pad+12, 391, cw-70, 38),
-		flipControl:      mkRect(pad+cw-54, 399, 42, 21),
-		autoRow:          mkRect(pad, 429, cw, 38),
-		autoLabel:        mkRect(pad+12, 429, cw-80, 38),
-		autoControl:      mkRect(pad+cw-52, 437, 40, 21),
+		switchCard:        mkRect(pad, 276, cw, 230),
+		autoSceneRow:      mkRect(pad, 277, cw-60, 38),
+		autoSceneLabel:    mkRect(pad+12, 277, 128, 38),
+		autoSceneCfgLink:  mkRect(pad+142, 277, cw-204, 38),
+		autoSceneControl:  mkRect(pad+cw-52, 285, 40, 21),
+		taskbarMonRow:     mkRect(pad, 315, cw-60, 38),
+		taskbarMonLabel:   mkRect(pad+12, 315, 128, 38),
+		taskbarMonCfgLink: mkRect(pad+142, 315, cw-204, 38),
+		taskbarMonControl: mkRect(pad+cw-52, 323, 40, 21),
+		reminderRow:       mkRect(pad, 353, cw, 38),
+		reminderLabel:     mkRect(pad+12, 353, cw-110, 38),
+		reminderCfgLink:   mkRect(pad+cw-100, 353, 88, 38),
+		usbRow:            mkRect(pad, 391, cw, 38),
+		usbLabel:          mkRect(pad+12, 391, cw-80, 38),
+		usbControl:        mkRect(pad+cw-52, 399, 40, 21),
+		flipRow:           mkRect(pad, 429, cw, 38),
+		flipLabel:         mkRect(pad+12, 429, cw-70, 38),
+		flipControl:       mkRect(pad+cw-54, 437, 42, 21),
+		autoRow:           mkRect(pad, 467, cw, 38),
+		autoLabel:         mkRect(pad+12, 467, cw-80, 38),
+		autoControl:       mkRect(pad+cw-52, 475, 40, 21),
 
 		detailBackBtn:    mkRect(pad, 13, 56, 24),
 		detailTitle:      mkRect(pad+64, 12, cw-116, 26),
@@ -1112,9 +1121,29 @@ func (f *flyoutWindow) toggle() {
 }
 
 func (f *flyoutWindow) show() {
+	f.showView(flyoutViewMain)
+}
+
+func (f *flyoutWindow) showView(target flyoutView) {
 	if f == nil || f.hwnd == 0 {
 		return
 	}
+	if target == flyoutViewTaskbarMonitor && f.app != nil && f.app.taskbarMon != nil {
+		f.app.taskbarMon.RefreshDisplays()
+	}
+	if f.visible {
+		if f.view == flyoutViewReminder && target != flyoutViewReminder {
+			f.destroyReminderEdits()
+		}
+		f.view = target
+		f.hoverAction = actNone
+		f.pressedAction = actNone
+		f.rebuildHitRegions()
+		procSetForegroundWindow.Call(f.hwnd)
+		f.repaint()
+		return
+	}
+
 	f.app.refreshState()
 	f.app.checkPowerTransition()
 	f.app.updateTrayIcon("", "", 0)
@@ -1125,7 +1154,7 @@ func (f *flyoutWindow) show() {
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	work, dpi := f.queryMonitorAndDPI(pt)
 	f.dpi = dpi
-	f.view = flyoutViewMain
+	f.view = target
 	f.layout = computeFlyoutLayout(dpi)
 	f.rebuildHitRegions()
 	f.hoverAction = actNone
@@ -1201,6 +1230,10 @@ func (f *flyoutWindow) rebuildHitRegions() {
 		f.rebuildReminderHits()
 		return
 	}
+	if f.view == flyoutViewTaskbarMonitor {
+		f.rebuildTaskbarHits()
+		return
+	}
 	if f.view == flyoutViewBatteryDetail {
 		f.hits = []hitRegion{
 			{action: actBack, bounds: L.detailBackBtn},
@@ -1238,12 +1271,18 @@ func (f *flyoutWindow) rebuildHitRegions() {
 	flipDisabled := f.app.flipErr != nil && !errors.Is(f.app.flipErr, hw.ErrNeedAdminPrivilege)
 	healthDisabled := f.app.healthErr != nil
 
-	// 开关命中区域适当扩大，方便单手点击；点击左侧文字/配置区域则进入插拔电联动配置页
+	// 开关命中区域适当扩大，方便单手点击；点击左侧文字/配置区域则进入对应配置页
 	sceneToggleHit := rect{
 		Left:   L.autoSceneControl.Left - scaleDIP(6, f.dpi),
 		Top:    L.autoSceneRow.Top,
 		Right:  L.switchCard.Right,
 		Bottom: L.autoSceneRow.Bottom,
+	}
+	taskbarToggleHit := rect{
+		Left:   L.taskbarMonControl.Left - scaleDIP(6, f.dpi),
+		Top:    L.taskbarMonRow.Top,
+		Right:  L.switchCard.Right,
+		Bottom: L.taskbarMonRow.Bottom,
 	}
 
 	f.hits = []hitRegion{
@@ -1258,6 +1297,8 @@ func (f *flyoutWindow) rebuildHitRegions() {
 		{action: actPerfPerformance, bounds: L.perfHigh},
 		{action: actToggleAutoScene, bounds: sceneToggleHit},
 		{action: actAutoSceneConfig, bounds: L.autoSceneRow},
+		{action: actToggleTaskbarMon, bounds: taskbarToggleHit},
+		{action: actTaskbarConfig, bounds: L.taskbarMonRow},
 		{action: actReminderConfig, bounds: L.reminderRow},
 		{action: actToggleUSB, bounds: L.usbRow, disabled: usbDisabled},
 		{action: actToggleFlip, bounds: L.flipRow, disabled: flipDisabled},
@@ -1275,6 +1316,10 @@ func (f *flyoutWindow) hitTest(x, y int32) flyoutAction {
 }
 
 func (f *flyoutWindow) handleClick(act flyoutAction) {
+	if act >= actTaskbarConfig {
+		f.handleTaskbarClick(act)
+		return
+	}
 	if act >= actReminderConfig {
 		f.handleReminderClick(act)
 		return
@@ -2330,6 +2375,11 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
 		return
 	}
+	if f.view == flyoutViewTaskbarMonitor {
+		f.paintTaskbarMonitor(cv, ts, px1)
+		procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srcCopy)
+		return
+	}
 
 	// 2. 顶部 Header（应用图标 + 标题 + 版本号 + WinUI 3 立体按钮）
 	appIconSz := int(L.headerAppIcon.Right - L.headerAppIcon.Left)
@@ -2449,6 +2499,11 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	} else if f.hoverAction == actAutoSceneConfig || f.hoverAction == actToggleAutoScene {
 		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.autoSceneRow.Top + 2, L.switchCard.Right - 2, L.autoSceneRow.Bottom - 1}, s(5), th.cardHoverBg, rgba{}, 0)
 	}
+	if f.pressedAction == actTaskbarConfig {
+		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.taskbarMonRow.Top + 1, L.switchCard.Right - 2, L.taskbarMonRow.Bottom - 1}, s(5), th.cardPressedBg, rgba{}, 0)
+	} else if f.hoverAction == actTaskbarConfig || f.hoverAction == actToggleTaskbarMon {
+		cv.fillRoundedRect(rect{L.switchCard.Left + 2, L.taskbarMonRow.Top + 1, L.switchCard.Right - 2, L.taskbarMonRow.Bottom - 1}, s(5), th.cardHoverBg, rgba{}, 0)
+	}
 	if bg := f.actionFill(actToggleUSB, rgba{}, th.cardHoverBg, th.cardPressedBg); bg.A > 0 {
 		cv.fillRoundedRect(rect{L.usbRow.Left + 2, L.usbRow.Top + 1, L.usbRow.Right - 2, L.usbRow.Bottom - 1}, s(5), bg, rgba{}, 0)
 	}
@@ -2462,11 +2517,13 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		cv.fillRoundedRect(rect{L.reminderRow.Left + 2, L.reminderRow.Top + 1, L.reminderRow.Right - 2, L.reminderRow.Bottom - 1}, s(5), bg, rgba{}, 0)
 	}
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.autoSceneRow.Bottom, th.divider)
+	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.taskbarMonRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.reminderRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.usbRow.Bottom, th.divider)
 	cv.drawHLine(L.switchCard.Left+scaleDIP(12, f.dpi), L.switchCard.Right-scaleDIP(12, f.dpi), L.flipRow.Bottom, th.divider)
 
 	f.drawToggle(cv, L.autoSceneControl, f.app.autoScene.Enabled, false, f.hoverAction == actToggleAutoScene, f.pressedAction == actToggleAutoScene)
+	f.drawToggle(cv, L.taskbarMonControl, f.app.taskbarCfg.Enabled, false, f.hoverAction == actToggleTaskbarMon, f.pressedAction == actToggleTaskbarMon)
 
 	usbSupported := f.app.usbErr == nil && f.app.usb.Supported
 	if usbSupported {
@@ -2593,6 +2650,13 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 		cfgLinkCol = th.textPrimary
 	}
 	ts.drawTextLine(cv, fSmall, L.autoSceneCfgLink, "配置 ›", cfgLinkCol, dtRight)
+
+	ts.drawTextLine(cv, fBody, L.taskbarMonLabel, "任务栏监控", th.textPrimary, dtLeft)
+	tbLinkCol := th.accentBlue
+	if f.hoverAction == actTaskbarConfig {
+		tbLinkCol = th.textPrimary
+	}
+	ts.drawTextLine(cv, fSmall, L.taskbarMonCfgLink, "配置 ›", tbLinkCol, dtRight)
 
 	reminderLabel := "定时提醒"
 	if n := len(f.app.listReminders()); n > 0 {

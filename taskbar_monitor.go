@@ -1,0 +1,1047 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"thinkbook-tools/internal/sysmon"
+)
+
+const (
+	wmTaskbarSample     = wmApp + 4
+	wmTaskbarOpenConfig = wmApp + 5
+	wmContextMenu       = 0x007B
+	wmDisplayChange     = 0x007E
+	wmLButtonDblClk     = 0x0203
+	wmRButtonDown       = 0x0204
+
+	csDblClks = 0x0008
+
+	wsClipSiblings = 0x04000000
+	wsExLayered    = 0x00080000
+	wsExNoActivate = 0x08000000
+
+	gwlStyle = ^uintptr(15) // -16
+
+	ulwAlpha   = 0x00000002
+	acSrcOver  = 0x00
+	acSrcAlpha = 0x01
+
+	swShowNormal = 1
+
+	taskbarSampleInterval = 500 * time.Millisecond
+)
+
+var (
+	procFindWindowW         = modUser32.NewProc("FindWindowW")
+	procFindWindowExW       = modUser32.NewProc("FindWindowExW")
+	procEnumWindows         = modUser32.NewProc("EnumWindows")
+	procGetClassNameW       = modUser32.NewProc("GetClassNameW")
+	procGetWindowRect       = modUser32.NewProc("GetWindowRect")
+	procIsWindow            = modUser32.NewProc("IsWindow")
+	procIsWindowVisible     = modUser32.NewProc("IsWindowVisible")
+	procSetParent           = modUser32.NewProc("SetParent")
+	procGetWindowLongPtrW   = modUser32.NewProc("GetWindowLongPtrW")
+	procMonitorFromWindow   = modUser32.NewProc("MonitorFromWindow")
+	procUpdateLayeredWindow = modUser32.NewProc("UpdateLayeredWindow")
+	procShellExecuteW       = modShell32.NewProc("ShellExecuteW")
+
+	taskbarClassOnce sync.Once
+	taskbarClassErr  error
+
+	taskbarPaneMu sync.RWMutex
+	taskbarPanes  = make(map[uintptr]*taskbarPane)
+)
+
+type blendFunction struct {
+	BlendOp             byte
+	BlendFlags          byte
+	SourceConstantAlpha byte
+	AlphaFormat         byte
+}
+
+// taskbarDisplay 描述一个检测到的 Windows 任务栏及其所属显示器。
+type taskbarDisplay struct {
+	Hwnd         uintptr
+	Monitor      uintptr
+	IsPrimary    bool
+	SecondaryIdx int // 主屏为 -1，副屏按屏幕从左到右、从上到下排序为 0, 1, ...
+	MonRect      rect
+	DPI          int
+}
+
+func (d taskbarDisplay) ResolutionText() string {
+	w := d.MonRect.Right - d.MonRect.Left
+	h := d.MonRect.Bottom - d.MonRect.Top
+	pct := int(math.Round(float64(d.DPI) * 100.0 / 96.0))
+	if w > 0 && h > 0 {
+		return fmt.Sprintf("%d×%d (%d%%)", w, h, pct)
+	}
+	return fmt.Sprintf("%d%%", pct)
+}
+
+func (d taskbarDisplay) DisplayLabel() string {
+	if d.IsPrimary {
+		return "主显示器 · " + d.ResolutionText()
+	}
+	return fmt.Sprintf("副显示器 %d · %s", d.SecondaryIdx+1, d.ResolutionText())
+}
+
+// listTaskbarDisplays 枚举主任务栏（Shell_TrayWnd）与所有副屏任务栏（Shell_SecondaryTrayWnd）。
+func listTaskbarDisplays() []taskbarDisplay {
+	var primary *taskbarDisplay
+	var secondaries []taskbarDisplay
+
+	primaryClass, _ := syscall.UTF16PtrFromString("Shell_TrayWnd")
+	if hPrimary, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(primaryClass)), 0); hPrimary != 0 {
+		info := inspectTaskbarWindow(hPrimary, true)
+		primary = &info
+	}
+
+	var rawSecondary []uintptr
+	cb := syscall.NewCallback(func(hwnd, lParam uintptr) uintptr {
+		if getWindowClassName(hwnd) == "Shell_SecondaryTrayWnd" {
+			rawSecondary = append(rawSecondary, hwnd)
+		}
+		return 1
+	})
+	procEnumWindows.Call(cb, 0)
+
+	for _, h := range rawSecondary {
+		secondaries = append(secondaries, inspectTaskbarWindow(h, false))
+	}
+
+	sort.Slice(secondaries, func(i, j int) bool {
+		if secondaries[i].MonRect.Left != secondaries[j].MonRect.Left {
+			return secondaries[i].MonRect.Left < secondaries[j].MonRect.Left
+		}
+		if secondaries[i].MonRect.Top != secondaries[j].MonRect.Top {
+			return secondaries[i].MonRect.Top < secondaries[j].MonRect.Top
+		}
+		return secondaries[i].Hwnd < secondaries[j].Hwnd
+	})
+	for i := range secondaries {
+		secondaries[i].SecondaryIdx = i
+	}
+
+	out := make([]taskbarDisplay, 0, 1+len(secondaries))
+	if primary != nil {
+		out = append(out, *primary)
+	}
+	out = append(out, secondaries...)
+	return out
+}
+
+func inspectTaskbarWindow(hwnd uintptr, isPrimary bool) taskbarDisplay {
+	d := taskbarDisplay{
+		Hwnd:         hwnd,
+		IsPrimary:    isPrimary,
+		SecondaryIdx: -1,
+		DPI:          96,
+	}
+	if procMonitorFromWindow.Find() == nil {
+		hMon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
+		d.Monitor = hMon
+		if hMon != 0 {
+			var mi monitorInfo
+			mi.CbSize = uint32(unsafe.Sizeof(mi))
+			if ret, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); ret != 0 {
+				d.MonRect = mi.RcMonitor
+			}
+			d.DPI = getDPIForMonitor(hMon)
+		}
+	}
+	if procGetDpiForWindow.Find() == nil {
+		if dpi, _, _ := procGetDpiForWindow.Call(hwnd); dpi > 0 {
+			d.DPI = int(dpi)
+		}
+	}
+	if d.DPI <= 0 {
+		d.DPI = 96
+	}
+	return d
+}
+
+func getDPIForMonitor(hMon uintptr) int {
+	if hMon != 0 && procGetDpiForMonitor.Find() == nil {
+		var dx, dy uint32
+		if hr, _, _ := procGetDpiForMonitor.Call(hMon, mdtEffectiveDPI, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); hr == 0 && dx >= 96 {
+			return int(dx)
+		}
+	}
+	return 96
+}
+
+func getWindowClassName(hwnd uintptr) string {
+	var buf [64]uint16
+	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+// resolveTaskbarTargets 按选项 B 解析需要挂载任务栏监控的目标显示器。
+// 当模式为指定副屏但副屏未连接/索引越界时，自动临时回退到主显示器。
+func resolveTaskbarTargets(cfg sysmon.Config, displays []taskbarDisplay) (targets []taskbarDisplay, fellBackToPrimary bool) {
+	cfg = cfg.Normalize()
+	if !cfg.Enabled || len(displays) == 0 {
+		return nil, false
+	}
+
+	var primary *taskbarDisplay
+	var secondaries []taskbarDisplay
+	for i := range displays {
+		if displays[i].IsPrimary {
+			primary = &displays[i]
+		} else {
+			secondaries = append(secondaries, displays[i])
+		}
+	}
+
+	switch cfg.DisplayMode {
+	case sysmon.DisplayAll:
+		return displays, false
+	case sysmon.DisplaySecondary:
+		if cfg.SecondaryIndex >= 0 && cfg.SecondaryIndex < len(secondaries) {
+			return []taskbarDisplay{secondaries[cfg.SecondaryIndex]}, false
+		}
+		// 副屏未连接或索引越界：临时回退到主显示器
+		if primary != nil {
+			return []taskbarDisplay{*primary}, true
+		}
+		if len(secondaries) > 0 {
+			return []taskbarDisplay{secondaries[0]}, false
+		}
+		return nil, false
+	default:
+		if primary != nil {
+			return []taskbarDisplay{*primary}, false
+		}
+		return []taskbarDisplay{displays[0]}, false
+	}
+}
+
+// isTaskbarLightTheme 检测 Windows 任务栏当前是否为浅色底（默认始终启用自适应）。
+// 任务栏遵循 SystemUsesLightTheme，而非应用主题 AppsUseLightTheme。
+func isTaskbarLightTheme() bool {
+	return queryPersonalizeDWORD("SystemUsesLightTheme", 0) != 0
+}
+
+// taskbarTextColor 根据 Windows 11 任务栏当前深浅色与强调色设置返回高对比度文字颜色。
+// 深色任务栏使用纯白 #FFFFFF，浅色任务栏使用纯黑 #000000。
+func taskbarTextColor() rgba {
+	lightTaskbar := isTaskbarLightTheme()
+	// 若开启了“在开始菜单和任务栏上显示强调色”(ColorPrevalence=1 且非浅色模式)，
+	// 任务栏实际底色为系统强调色，根据强调色亮度自动选择黑白字。
+	if !lightTaskbar && queryPersonalizeDWORD("ColorPrevalence", 0) != 0 {
+		accent := getSystemAccentColor()
+		if relativeLuminance(accent) > 0.54 {
+			return rgba{0, 0, 0, 255}
+		}
+		return rgba{255, 255, 255, 255}
+	}
+	if lightTaskbar {
+		return rgba{0, 0, 0, 255}
+	}
+	return rgba{255, 255, 255, 255}
+}
+
+// taskbarMonitorManager 管理后台 500ms 采集循环与所有已挂载的任务栏监控窗口。
+// 所有窗口操作均在主 UI 线程执行。
+type taskbarMonitorManager struct {
+	ownerHWND uintptr
+	cfg       sysmon.Config
+
+	sampler *sysmon.Sampler
+	mu      sync.Mutex
+	latest  sysmon.Snapshot
+	stopCh  chan struct{}
+	running bool
+
+	panes             []*taskbarPane
+	displays          []taskbarDisplay
+	fellBackToPrimary bool
+	tickCount         uint64
+}
+
+func newTaskbarMonitorManager(ownerHWND uintptr) *taskbarMonitorManager {
+	return &taskbarMonitorManager{
+		ownerHWND: ownerHWND,
+		cfg:       sysmon.DefaultConfig(),
+		sampler:   sysmon.NewSampler(),
+	}
+}
+
+// ApplyConfig 应用新配置（启用/禁用、切换主副屏/全屏），并在必要时启停采样协程。
+func (m *taskbarMonitorManager) ApplyConfig(cfg sysmon.Config) {
+	m.cfg = cfg.Normalize()
+	if !m.cfg.Enabled {
+		m.stopSampler()
+		m.destroyAllPanes()
+		m.fellBackToPrimary = false
+		return
+	}
+	m.startSampler()
+	m.Rebuild()
+}
+
+// RefreshDisplays 重新枚举显示器列表（供配置子页刷新副屏列表）。
+func (m *taskbarMonitorManager) RefreshDisplays() []taskbarDisplay {
+	m.displays = listTaskbarDisplays()
+	return m.displays
+}
+
+// SecondaryDisplays 返回最近一次枚举到的所有副显示器。
+func (m *taskbarMonitorManager) SecondaryDisplays() []taskbarDisplay {
+	if len(m.displays) == 0 {
+		m.displays = listTaskbarDisplays()
+	}
+	var out []taskbarDisplay
+	for _, d := range m.displays {
+		if !d.IsPrimary {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func (m *taskbarMonitorManager) FellBackToPrimary() bool {
+	return m.fellBackToPrimary
+}
+
+// Rebuild 按当前配置与当前已连接显示器重建所有任务栏窗口（用于配置变更、热插拔、explorer 重启）。
+func (m *taskbarMonitorManager) Rebuild() {
+	m.displays = listTaskbarDisplays()
+	m.destroyAllPanes()
+	if !m.cfg.Enabled {
+		m.fellBackToPrimary = false
+		return
+	}
+
+	targets, fallback := resolveTaskbarTargets(m.cfg, m.displays)
+	m.fellBackToPrimary = fallback
+
+	snap := m.snapshot()
+	textCol := taskbarTextColor()
+	for _, target := range targets {
+		p, err := newTaskbarPane(m.ownerHWND, target)
+		if err != nil {
+			continue
+		}
+		p.updateLayoutAndPosition(true)
+		p.render(snap, textCol)
+		m.panes = append(m.panes, p)
+	}
+}
+
+// OnSampleReady 在主 UI 线程响应后台 500ms 采样完成消息。
+func (m *taskbarMonitorManager) OnSampleReady() {
+	if !m.cfg.Enabled {
+		return
+	}
+	m.tickCount++
+
+	// 检测任务栏句柄是否因 explorer 重启或显示器热插拔失效；若失效或当前无面板则自动重建。
+	needRebuild := len(m.panes) == 0
+	if !needRebuild {
+		for _, p := range m.panes {
+			if !p.isParentValid() {
+				needRebuild = true
+				break
+			}
+		}
+	}
+	// 每 5 秒（10 ticks）额外核对一次副屏回退恢复（例如某些显卡驱动不发 WM_DISPLAYCHANGE）
+	if !needRebuild && m.fellBackToPrimary && m.tickCount%10 == 0 {
+		cur := listTaskbarDisplays()
+		_, stillFallback := resolveTaskbarTargets(m.cfg, cur)
+		if !stillFallback {
+			needRebuild = true
+		}
+	}
+	if needRebuild {
+		m.Rebuild()
+		return
+	}
+
+	snap := m.snapshot()
+	textCol := taskbarTextColor()
+	ensureTop := m.tickCount%4 == 0 // 每 2 秒校准一次 Z-order，防止被 Win11 XAML 宿主覆盖
+	for _, p := range m.panes {
+		p.updateLayoutAndPosition(ensureTop)
+		p.render(snap, textCol)
+	}
+}
+
+// OnThemeChanged 在系统深浅色或强调色变更时立即重绘所有任务栏监控窗。
+func (m *taskbarMonitorManager) OnThemeChanged() {
+	if !m.cfg.Enabled || len(m.panes) == 0 {
+		return
+	}
+	snap := m.snapshot()
+	textCol := taskbarTextColor()
+	for _, p := range m.panes {
+		p.render(snap, textCol)
+	}
+}
+
+// OnDisplayOrTaskbarChanged 在显示器插拔、分辨率变更或 explorer 重启时重新挂载。
+func (m *taskbarMonitorManager) OnDisplayOrTaskbarChanged() {
+	m.displays = listTaskbarDisplays()
+	if !m.cfg.Enabled {
+		return
+	}
+	m.Rebuild()
+}
+
+// Stop 在程序退出时停止采集并销毁所有任务栏子窗口。
+func (m *taskbarMonitorManager) Stop() {
+	m.stopSampler()
+	m.destroyAllPanes()
+	if m.sampler != nil {
+		m.sampler.Close()
+	}
+}
+
+func (m *taskbarMonitorManager) snapshot() sysmon.Snapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.latest
+}
+
+func (m *taskbarMonitorManager) startSampler() {
+	m.mu.Lock()
+	if m.running {
+		m.mu.Unlock()
+		return
+	}
+	stopCh := make(chan struct{})
+	m.stopCh = stopCh
+	m.running = true
+	m.mu.Unlock()
+
+	go func() {
+		// 立即采样一次拿到初始内存/基准，避免开启后空白等待
+		first := m.sampler.Sample()
+		m.mu.Lock()
+		m.latest = first
+		m.mu.Unlock()
+		if m.ownerHWND != 0 {
+			procPostMessageW.Call(m.ownerHWND, wmTaskbarSample, 0, 0)
+		}
+
+		ticker := time.NewTicker(taskbarSampleInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				snap := m.sampler.Sample()
+				m.mu.Lock()
+				m.latest = snap
+				m.mu.Unlock()
+				if m.ownerHWND != 0 {
+					procPostMessageW.Call(m.ownerHWND, wmTaskbarSample, 0, 0)
+				}
+			}
+		}
+	}()
+}
+
+func (m *taskbarMonitorManager) stopSampler() {
+	m.mu.Lock()
+	if !m.running {
+		m.mu.Unlock()
+		return
+	}
+	ch := m.stopCh
+	m.stopCh = nil
+	m.running = false
+	m.mu.Unlock()
+	close(ch)
+}
+
+func (m *taskbarMonitorManager) destroyAllPanes() {
+	for _, p := range m.panes {
+		p.destroy()
+	}
+	m.panes = nil
+}
+
+// taskbarPane 代表挂载到某一个任务栏上的监控子窗口。
+type taskbarPane struct {
+	ownerHWND uintptr
+	display   taskbarDisplay
+	hwnd      uintptr
+	dpi       int
+
+	font     uintptr
+	col1Name int32
+	col1Val  int32
+	col2Name int32
+	col2Val  int32
+	spaceW   int32
+	colonW   int32
+	colGap   int32
+	padX     int32
+	lineH    int32
+	paneW    int32
+	paneH    int32
+
+	lastX int32
+	lastY int32
+	lastW int32
+	lastH int32
+
+	// 复用每窗口内存 DC 与文本离屏画布，避免 500ms 周期频繁分配释放 GDI 对象
+	memDC  uintptr
+	dibBmp uintptr
+	oldBmp uintptr
+	canvas *dibCanvas
+	ts     *textSurface
+	surfW  int
+	surfH  int
+}
+
+func ensureTaskbarPaneClass() error {
+	taskbarClassOnce.Do(func() {
+		hInst, _, _ := procGetModuleHandleW.Call(0)
+		className, _ := syscall.UTF16PtrFromString("ThinkBookTaskbarMonClass")
+		cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
+		wc := wndClassEx{
+			CbSize:        uint32(unsafe.Sizeof(wndClassEx{})),
+			Style:         csDblClks,
+			LpfnWndProc:   syscall.NewCallback(taskbarPaneWndProc),
+			HInstance:     hInst,
+			HCursor:       cursor,
+			LpszClassName: className,
+		}
+		atom, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+		if atom == 0 {
+			taskbarClassErr = fmt.Errorf("注册任务栏监控窗口类失败: %w", err)
+		}
+	})
+	return taskbarClassErr
+}
+
+func newTaskbarPane(ownerHWND uintptr, display taskbarDisplay) (*taskbarPane, error) {
+	if err := ensureTaskbarPaneClass(); err != nil {
+		return nil, err
+	}
+	if display.Hwnd == 0 {
+		return nil, fmt.Errorf("无效的任务栏句柄")
+	}
+
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	className, _ := syscall.UTF16PtrFromString("ThinkBookTaskbarMonClass")
+	title, _ := syscall.UTF16PtrFromString("ThinkBookTaskbarMonitor")
+
+	// 先以 WS_POPUP + WS_EX_LAYERED 创建，再 SetParent 挂载并切换为 WS_CHILD，
+	// 规避跨进程直接以父窗口创建 WS_CHILD 时的兼容性差异。
+	hwnd, _, err := procCreateWindowExW.Call(
+		uintptr(wsExLayered|wsExToolWindow|wsExNoActivate),
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(title)),
+		uintptr(wsPopup|wsClipSiblings),
+		0, 0, 120, 40,
+		0, 0, hInst, 0,
+	)
+	if hwnd == 0 {
+		return nil, fmt.Errorf("创建任务栏监控窗口失败: %w", err)
+	}
+
+	p := &taskbarPane{
+		ownerHWND: ownerHWND,
+		display:   display,
+		hwnd:      hwnd,
+		dpi:       display.DPI,
+		lastX:     -1,
+		lastY:     -1,
+	}
+
+	taskbarPaneMu.Lock()
+	taskbarPanes[hwnd] = p
+	taskbarPaneMu.Unlock()
+
+	// 挂载为目标任务栏的子窗口
+	procSetParent.Call(hwnd, display.Hwnd)
+	style, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlStyle)
+	style = (style &^ uintptr(wsPopup)) | uintptr(wsChild|wsClipSiblings)
+	procSetWindowLongPtrW.Call(hwnd, gwlStyle, style)
+
+	p.rebuildMetrics(display.DPI)
+	return p, nil
+}
+
+func (p *taskbarPane) destroy() {
+	if p == nil {
+		return
+	}
+	p.releaseSurface()
+	if p.font != 0 {
+		procDeleteObject.Call(p.font)
+		p.font = 0
+	}
+	if p.hwnd != 0 {
+		taskbarPaneMu.Lock()
+		delete(taskbarPanes, p.hwnd)
+		taskbarPaneMu.Unlock()
+		procDestroyWindow.Call(p.hwnd)
+		p.hwnd = 0
+	}
+}
+
+func (p *taskbarPane) isParentValid() bool {
+	if p == nil || p.hwnd == 0 || p.display.Hwnd == 0 {
+		return false
+	}
+	r1, _, _ := procIsWindow.Call(p.hwnd)
+	r2, _, _ := procIsWindow.Call(p.display.Hwnd)
+	return r1 != 0 && r2 != 0
+}
+
+func (p *taskbarPane) rebuildMetrics(dpi int) {
+	if dpi <= 0 {
+		dpi = 96
+	}
+	p.dpi = dpi
+
+	if p.font != 0 {
+		procDeleteObject.Call(p.font)
+		p.font = 0
+	}
+	// 中英文统一使用 Microsoft YaHei UI Regular（9pt / 12 DIP）。
+	pxHeight := int32(math.Round(9.0 * float64(dpi) / 72.0))
+	if pxHeight < 11 {
+		pxHeight = 11
+	}
+	p.font = createNamedFont("Microsoft YaHei UI", pxHeight, fwNormal)
+	if p.font == 0 {
+		p.font = createNamedFont("Microsoft YaHei", pxHeight, fwNormal)
+	}
+	if p.font == 0 {
+		p.font = createNamedFont("Segoe UI", pxHeight, fwNormal)
+	}
+
+	// 测量固定槽位宽度：文字左对齐 + 1 空格 + 垂直对齐的 ":" + 1 空格 + 数值右对齐
+	refDC, _, _ := procCreateCompatibleDC.Call(0)
+	if refDC != 0 {
+		defer procDeleteDC.Call(refDC)
+		p.col1Name = maxInt32(measureTextWidth(refDC, p.font, "↑"), measureTextWidth(refDC, p.font, "↓"))
+		p.col1Val = maxInt32(measureTextWidth(refDC, p.font, "999.9 M"), measureTextWidth(refDC, p.font, "1023 B"))
+		p.col2Name = maxInt32(measureTextWidth(refDC, p.font, "CPU"), measureTextWidth(refDC, p.font, "内存"))
+		p.col2Val = measureTextWidth(refDC, p.font, "100%")
+		p.spaceW = measureTextWidth(refDC, p.font, " ")
+		p.colonW = measureTextWidth(refDC, p.font, ":")
+	} else {
+		p.col1Name = scaleDIP(10, dpi)
+		p.col1Val = scaleDIP(48, dpi)
+		p.col2Name = scaleDIP(28, dpi)
+		p.col2Val = scaleDIP(30, dpi)
+		p.spaceW = scaleDIP(4, dpi)
+		p.colonW = scaleDIP(4, dpi)
+	}
+	if p.spaceW < scaleDIP(3, dpi) {
+		p.spaceW = scaleDIP(3, dpi)
+	}
+	if p.colonW < scaleDIP(3, dpi) {
+		p.colonW = scaleDIP(3, dpi)
+	}
+
+	p.colGap = scaleDIP(10, dpi)
+	p.padX = scaleDIP(4, dpi)
+	p.lineH = pxHeight + scaleDIP(4, dpi)
+	col1W := p.col1Name + p.spaceW + p.colonW + p.spaceW + p.col1Val
+	col2W := p.col2Name + p.spaceW + p.colonW + p.spaceW + p.col2Val
+	p.paneW = p.padX*2 + col1W + p.colGap + col2W
+}
+
+func createNamedFont(face string, pxHeight int32, weight int32) uintptr {
+	f, _ := syscall.UTF16PtrFromString(face)
+	h, _, _ := procCreateFontW.Call(
+		uintptr(int32(-pxHeight)),
+		0, 0, 0,
+		uintptr(weight),
+		0, 0, 0,
+		1, // DEFAULT_CHARSET
+		0, 0,
+		cleartypeQuality,
+		0,
+		uintptr(unsafe.Pointer(f)),
+	)
+	return h
+}
+
+func (p *taskbarPane) ensureSurface(w, h int) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	if p.surfW == w && p.surfH == h && p.memDC != 0 && p.canvas != nil && p.ts != nil {
+		return true
+	}
+	p.releaseSurface()
+
+	dc, _, _ := procCreateCompatibleDC.Call(0)
+	if dc == 0 {
+		return false
+	}
+	bmp, cv := newDIBCanvas(w, h)
+	if bmp == 0 || cv == nil {
+		procDeleteDC.Call(dc)
+		return false
+	}
+	oldBmp, _, _ := procSelectObject.Call(dc, bmp)
+	ts := newTextSurface(dc, w, h)
+	if ts == nil {
+		procSelectObject.Call(dc, oldBmp)
+		procDeleteObject.Call(bmp)
+		procDeleteDC.Call(dc)
+		return false
+	}
+
+	p.memDC = dc
+	p.dibBmp = bmp
+	p.oldBmp = oldBmp
+	p.canvas = cv
+	p.ts = ts
+	p.surfW = w
+	p.surfH = h
+	return true
+}
+
+func (p *taskbarPane) releaseSurface() {
+	if p.ts != nil {
+		p.ts.close()
+		p.ts = nil
+	}
+	if p.memDC != 0 {
+		if p.oldBmp != 0 {
+			procSelectObject.Call(p.memDC, p.oldBmp)
+			p.oldBmp = 0
+		}
+		procDeleteDC.Call(p.memDC)
+		p.memDC = 0
+	}
+	if p.dibBmp != 0 {
+		procDeleteObject.Call(p.dibBmp)
+		p.dibBmp = 0
+	}
+	p.canvas = nil
+	p.surfW = 0
+	p.surfH = 0
+}
+
+// computeRelativeRect 计算监控子窗口在父任务栏客户区中的目标位置与尺寸。
+func (p *taskbarPane) computeRelativeRect() (x, y, w, h int32, ok bool) {
+	var trayRect rect
+	if ret, _, _ := procGetWindowRect.Call(p.display.Hwnd, uintptr(unsafe.Pointer(&trayRect))); ret == 0 {
+		return 0, 0, 0, 0, false
+	}
+	trayW := trayRect.Right - trayRect.Left
+	trayH := trayRect.Bottom - trayRect.Top
+	if trayW <= 0 || trayH <= 0 {
+		return 0, 0, 0, 0, false
+	}
+
+	// 检查 DPI 是否变化（如系统动态调缩放）
+	curDPI := p.dpi
+	if procGetDpiForWindow.Find() == nil {
+		if d, _, _ := procGetDpiForWindow.Call(p.display.Hwnd); d > 0 {
+			curDPI = int(d)
+		}
+	}
+	if curDPI != p.dpi {
+		p.rebuildMetrics(curDPI)
+	}
+
+	w = p.paneW
+	h = trayH
+	minH := p.lineH*2 + scaleDIP(2, p.dpi)
+	if h < minH {
+		h = minH
+	}
+	p.paneH = h
+
+	gap := scaleDIP(6, p.dpi)
+	if p.display.IsPrimary {
+		// 主任务栏：紧贴通知区域 TrayNotifyWnd 左侧
+		notifyName, _ := syscall.UTF16PtrFromString("TrayNotifyWnd")
+		hNotify, _, _ := procFindWindowExW.Call(p.display.Hwnd, 0, uintptr(unsafe.Pointer(notifyName)), 0)
+		if hNotify != 0 {
+			var nrc rect
+			if ret, _, _ := procGetWindowRect.Call(hNotify, uintptr(unsafe.Pointer(&nrc))); ret != 0 && nrc.Left > trayRect.Left {
+				notifyLeft := nrc.Left - trayRect.Left
+				x = notifyLeft - w - gap
+			}
+		}
+		if x <= 0 {
+			x = trayW - scaleDIP(210, p.dpi) - w
+		}
+	} else {
+		// 副任务栏：优先尝试查找独立时钟子窗口，找不到（Win11 XAML 副屏时钟）则预留右侧时钟安全区
+		var clockLeft int32
+		for _, cls := range []string{"ClockButton", "TrayClockWClass"} {
+			clsPtr, _ := syscall.UTF16PtrFromString(cls)
+			hClk, _, _ := procFindWindowExW.Call(p.display.Hwnd, 0, uintptr(unsafe.Pointer(clsPtr)), 0)
+			if hClk != 0 {
+				var crc rect
+				if ret, _, _ := procGetWindowRect.Call(hClk, uintptr(unsafe.Pointer(&crc))); ret != 0 && crc.Right-crc.Left > 20 && crc.Left > trayRect.Left {
+					clockLeft = crc.Left - trayRect.Left
+					break
+				}
+			}
+		}
+		if clockLeft > w+gap {
+			x = clockLeft - w - gap
+		} else {
+			// Win11 副屏默认右侧日期/时间区域宽度约 92 DIP + 右边距 8 DIP
+			x = trayW - scaleDIP(100, p.dpi) - w
+		}
+	}
+
+	minX := scaleDIP(4, p.dpi)
+	if x < minX {
+		x = minX
+	}
+	if x+w > trayW-minX {
+		x = trayW - minX - w
+		if x < 0 {
+			x = 0
+		}
+	}
+	y = (trayH - h) / 2
+	if y < 0 {
+		y = 0
+	}
+	return x, y, w, h, true
+}
+
+func (p *taskbarPane) updateLayoutAndPosition(ensureTop bool) {
+	x, y, w, h, ok := p.computeRelativeRect()
+	if !ok {
+		return
+	}
+	changed := x != p.lastX || y != p.lastY || w != p.lastW || h != p.lastH
+	if !changed && !ensureTop {
+		return
+	}
+	flags := uintptr(swpNoActivate | swpShowWindow)
+	if !changed {
+		flags |= swpNoMove | swpNoSize
+	}
+	// HWND_TOP = 0：保持在任务栏内部 XAML 宿主层之上
+	procSetWindowPos.Call(p.hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), flags)
+	p.lastX, p.lastY, p.lastW, p.lastH = x, y, w, h
+}
+
+func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
+	if p == nil || p.hwnd == 0 {
+		return
+	}
+	w := int(p.lastW)
+	h := int(p.lastH)
+	if w <= 0 || h <= 0 {
+		w = int(p.paneW)
+		h = int(p.paneH)
+	}
+	if !p.ensureSurface(w, h) {
+		return
+	}
+
+	// 使用 Alpha=1 的极微透明背景，肉眼完全不可见，但确保矩形内任意位置都能稳定命中双击事件。
+	p.canvas.clear(rgba{0, 0, 0, 1})
+
+	rowH := p.lineH
+	if int(rowH*2) > h {
+		rowH = int32(h / 2)
+	}
+	topPad := (int32(h) - rowH*2) / 2
+	if topPad < 0 {
+		topPad = 0
+	}
+	row0Top := topPad
+	row0Bot := row0Top + rowH
+	row1Top := row0Bot
+	row1Bot := row1Top + rowH
+
+	xCol1Name := p.padX
+	xCol1Colon := xCol1Name + p.col1Name + p.spaceW
+	xCol1Val := xCol1Colon + p.colonW + p.spaceW
+
+	xCol2Name := xCol1Val + p.col1Val + p.colGap
+	xCol2Colon := xCol2Name + p.col2Name + p.spaceW
+	xCol2Val := xCol2Colon + p.colonW + p.spaceW
+
+	upStr := sysmon.FormatSpeed(snap.UpBytesPerSec)
+	downStr := sysmon.FormatSpeed(snap.DownBytesPerSec)
+	cpuStr := sysmon.FormatPercent(snap.CPUPercent)
+	memStr := sysmon.FormatPercent(snap.MemPercent)
+
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Name, row0Top, xCol1Name + p.col1Name, row0Bot}, "↑", textCol, dtLeft)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Colon, row0Top, xCol1Colon + p.colonW, row0Bot}, ":", textCol, dtCenter)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Val, row0Top, xCol1Val + p.col1Val, row0Bot}, upStr, textCol, dtRight)
+
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Name, row1Top, xCol1Name + p.col1Name, row1Bot}, "↓", textCol, dtLeft)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Colon, row1Top, xCol1Colon + p.colonW, row1Bot}, ":", textCol, dtCenter)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Val, row1Top, xCol1Val + p.col1Val, row1Bot}, downStr, textCol, dtRight)
+
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Name, row0Top, xCol2Name + p.col2Name, row0Bot}, "CPU", textCol, dtLeft)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Colon, row0Top, xCol2Colon + p.colonW, row0Bot}, ":", textCol, dtCenter)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Val, row0Top, xCol2Val + p.col2Val, row0Bot}, cpuStr, textCol, dtRight)
+
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Name, row1Top, xCol2Name + p.col2Name, row1Bot}, "内存", textCol, dtLeft)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Colon, row1Top, xCol2Colon + p.colonW, row1Bot}, ":", textCol, dtCenter)
+	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Val, row1Top, xCol2Val + p.col2Val, row1Bot}, memStr, textCol, dtRight)
+
+	sz := size2D{CX: int32(w), CY: int32(h)}
+	ptSrc := point{X: 0, Y: 0}
+	bf := blendFunction{
+		BlendOp:             acSrcOver,
+		BlendFlags:          0,
+		SourceConstantAlpha: 255,
+		AlphaFormat:         acSrcAlpha,
+	}
+	// pptDst 传 nil：保留 SetWindowPos 设置的父窗口相对位置，仅更新分层像素与尺寸。
+	procUpdateLayeredWindow.Call(
+		p.hwnd,
+		0,
+		0,
+		uintptr(unsafe.Pointer(&sz)),
+		p.memDC,
+		uintptr(unsafe.Pointer(&ptSrc)),
+		0,
+		uintptr(unsafe.Pointer(&bf)),
+		ulwAlpha,
+	)
+}
+
+func taskbarPaneWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case wmLButtonDblClk:
+		go launchTaskManager()
+		return 0
+	case wmRButtonDown, wmContextMenu:
+		// 拦截右键默认行为，避免弹出 Windows 任务栏右键菜单
+		return 0
+	case wmRButtonUp:
+		taskbarPaneMu.RLock()
+		p := taskbarPanes[hwnd]
+		taskbarPaneMu.RUnlock()
+		if p != nil && p.ownerHWND != 0 {
+			procPostMessageW.Call(p.ownerHWND, wmTaskbarOpenConfig, 0, 0)
+		}
+		return 0
+	case wmDpiChanged:
+		taskbarPaneMu.RLock()
+		p := taskbarPanes[hwnd]
+		taskbarPaneMu.RUnlock()
+		if p != nil {
+			newDPI := int(wParam & 0xFFFF)
+			if newDPI > 0 {
+				p.rebuildMetrics(newDPI)
+				p.updateLayoutAndPosition(true)
+			}
+		}
+		return 0
+	case wmEraseBkgnd:
+		return 1
+	}
+	ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+	return ret
+}
+
+func launchTaskManager() {
+	if procShellExecuteW.Find() != nil {
+		return
+	}
+	verb, _ := syscall.UTF16PtrFromString("open")
+	file, _ := syscall.UTF16PtrFromString(`C:\Windows\System32\Taskmgr.exe`)
+	procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)),
+		0,
+		0,
+		swShowNormal,
+	)
+}
+
+func maxInt32(a, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// drawTaskbarText 专用于透明分层任务栏窗口：在离屏 ClearType 转灰度覆盖率的基础上
+// 应用与 Win11 DirectWrite 接近的对比度增益，使亮/暗色文字与右侧系统时钟粗细与亮度一致。
+func drawTaskbarText(ts *textSurface, cv *dibCanvas, font uintptr, r rect, text string, col rgba, flags uint32) {
+	if ts == nil || cv == nil || text == "" || col.A == 0 {
+		return
+	}
+	x0 := int(r.Left) - 2
+	y0 := int(r.Top) - 2
+	x1 := int(r.Right) + 2
+	y1 := int(r.Bottom) + 2
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 > ts.w {
+		x1 = ts.w
+	}
+	if y1 > ts.h {
+		y1 = ts.h
+	}
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+
+	for y := y0; y < y1; y++ {
+		row := y * ts.w
+		for x := x0; x < x1; x++ {
+			ts.pixels[row+x] = 0
+		}
+	}
+
+	oldFont, _, _ := procSelectObject.Call(ts.dc, font)
+	p, _ := syscall.UTF16PtrFromString(text)
+	rc := r
+	procDrawTextW.Call(ts.dc, uintptr(unsafe.Pointer(p)), ^uintptr(0), uintptr(unsafe.Pointer(&rc)), uintptr(flags|dtSingleLine|dtVCenter|dtEndEllipsis|dtNoPrefix))
+	procSelectObject.Call(ts.dc, oldFont)
+	procGdiFlush.Call()
+
+	// 浅色文字仅做极轻微伽马校正（0.94），避免边缘加胖偏粗；深色文字（浅色任务栏）用 0.88 保持清晰锐利。
+	gamma := 0.94
+	if relativeLuminance(col) < 0.45 {
+		gamma = 0.88
+	}
+	for y := y0; y < y1; y++ {
+		row := y * ts.w
+		for x := x0; x < x1; x++ {
+			px := ts.pixels[row+x] & 0x00FFFFFF
+			if px == 0 {
+				continue
+			}
+			r8 := (px >> 16) & 0xFF
+			g8 := (px >> 8) & 0xFF
+			b8 := px & 0xFF
+			cov := float64(r8+g8+b8) / (3.0 * 255.0)
+			if cov < 0.99 {
+				cov = math.Pow(cov, gamma)
+			}
+			cv.blendPixel(x, y, col, cov)
+		}
+	}
+}
