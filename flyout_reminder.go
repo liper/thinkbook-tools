@@ -207,7 +207,7 @@ func computeReminderLayout(dpi int) reminderLayout {
 // 确保外层圆角绘制与内嵌 EDIT 的 WM_CTLCOLOREDIT 画刷色值完全一致。
 func reminderInputBgColor(dark bool) rgba {
 	if dark {
-		return rgba{38, 41, 48, 255}
+		return rgba{26, 29, 35, 255}
 	}
 	return rgba{255, 255, 255, 255}
 }

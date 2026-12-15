@@ -198,8 +198,9 @@ func TestFlyoutWindowCreateAndRenderCanvas(t *testing.T) {
 
 	th := buildFlyoutTheme(true, true, defaultFluentAccent)
 	cv.clear(th.windowBg)
-	if cv.pixels[0] != 0 {
-		t.Fatalf("acrylic clear expected transparent pixel 0, got 0x%08x", cv.pixels[0])
+	bgA := (cv.pixels[0] >> 24) & 0xFF
+	if bgA == 0 || bgA == 255 {
+		t.Fatalf("dark acrylic clear expected translucent tint alpha in (0,255), got %d (pixel=0x%08x)", bgA, cv.pixels[0])
 	}
 	cv.fillElevatedRoundedRect(L.batteryCard, 16, th.cardBg, th.cardBorderTop, th.cardBorderBottom, 2)
 	cv.fillCircle(100, 100, 20, th.toggleOnBg)

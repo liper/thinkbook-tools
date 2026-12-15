@@ -290,32 +290,33 @@ func buildFlyoutTheme(dark bool, acrylic bool, baseAccent rgba) flyoutTheme {
 	onAcc := contrastTextColor(accFill)
 
 	if dark {
-		winBg := rgba{32, 32, 32, 255}
+		winBg := rgba{22, 24, 28, 255}
 		if acrylic {
-			winBg = rgba{0, 0, 0, 0}
+			// 在原生 DWM 亚克力模糊层之上叠加深炭色半透明底罩，保留背后色彩柔光透出同时压住浅色背景防泛白
+			winBg = rgba{16, 18, 22, 76}
 		}
 		return flyoutTheme{
 			dark:             true,
 			acrylic:          acrylic,
 			windowBg:         winBg,
-			windowBorder:     rgba{117, 117, 117, 102},
-			windowInnerRim:   rgba{255, 255, 255, 16},
-			cardBg:           rgba{255, 255, 255, 14},
-			cardHoverBg:      rgba{255, 255, 255, 23},
-			cardPressedBg:    rgba{255, 255, 255, 10},
-			cardBorderTop:    rgba{255, 255, 255, 24},
-			cardBorderBottom: rgba{0, 0, 0, 48},
-			divider:          rgba{255, 255, 255, 20},
-			trackBg:          rgba{0, 0, 0, 56},
-			trackBorder:      rgba{255, 255, 255, 16},
+			windowBorder:     rgba{117, 117, 117, 92},
+			windowInnerRim:   rgba{255, 255, 255, 14},
+			cardBg:           rgba{255, 255, 255, 11},
+			cardHoverBg:      rgba{255, 255, 255, 20},
+			cardPressedBg:    rgba{255, 255, 255, 8},
+			cardBorderTop:    rgba{255, 255, 255, 20},
+			cardBorderBottom: rgba{0, 0, 0, 80},
+			divider:          rgba{255, 255, 255, 16},
+			trackBg:          rgba{0, 0, 0, 84},
+			trackBorder:      rgba{255, 255, 255, 14},
 			pillHoverBg:      rgba{255, 255, 255, 18},
 			pillPressedBg:    rgba{255, 255, 255, 10},
 			pillNeutralFill:  rgba{255, 255, 255, 42},
-			btnBg:            rgba{255, 255, 255, 16},
-			btnHoverBg:       rgba{255, 255, 255, 25},
+			btnBg:            rgba{255, 255, 255, 14},
+			btnHoverBg:       rgba{255, 255, 255, 24},
 			btnPressedBg:     rgba{255, 255, 255, 9},
-			btnBorderTop:     rgba{255, 255, 255, 30},
-			btnBorderBottom:  rgba{255, 255, 255, 16},
+			btnBorderTop:     rgba{255, 255, 255, 26},
+			btnBorderBottom:  rgba{255, 255, 255, 12},
 			btnDangerBg:      rgba{196, 43, 28, 170},
 			btnDangerHoverBg: rgba{196, 43, 28, 220},
 			btnDangerText:    rgba{255, 255, 255, 255},
@@ -1052,7 +1053,7 @@ func (f *flyoutWindow) applyDWMStyle(dark bool) {
 		// 2. Win11 21H2 / Win10 1803+ 回退到 SetWindowCompositionAttribute 亚克力
 		var tint uint32 = 0xCCF3F3F3 // AABBGGRR 浅色毛玻璃
 		if dark {
-			tint = 0xCC202020 // AABBGGRR 深色毛玻璃
+			tint = 0x80161210 // AABBGGRR 深炭色毛玻璃
 		}
 		if f.setWindowCompositionAccent(accentEnableAcrylicBlurBehind, tint) {
 			f.wcaActive = true
