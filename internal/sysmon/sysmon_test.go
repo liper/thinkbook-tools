@@ -160,6 +160,198 @@ func TestConfigNormalizeAndSummary(t *testing.T) {
 	}
 }
 
+func TestConfigItemsOrderAndVisibility(t *testing.T) {
+	cfg := DefaultConfig()
+	if !cfg.ShowNet || !cfg.ShowPerf {
+		t.Fatalf("默认应开启网速和性能: %+v", cfg)
+	}
+	if cfg.ShowBattery {
+		t.Fatalf("电量信息默认应关闭: %+v", cfg)
+	}
+	if cfg.Order != [3]ItemKind{ItemNetSpeed, ItemPerf, ItemBattery} {
+		t.Fatalf("默认顺序应为 网速→性能→电量, got %v", cfg.Order)
+	}
+	items := cfg.VisibleItems()
+	if len(items) != 2 || items[0] != ItemNetSpeed || items[1] != ItemPerf {
+		t.Fatalf("默认可见项应为 网速→性能, got %v", items)
+	}
+
+	cfg.ShowBattery = true
+	items = cfg.VisibleItems()
+	if len(items) != 3 || items[0] != ItemNetSpeed || items[1] != ItemPerf || items[2] != ItemBattery {
+		t.Fatalf("打开电量后应显示三项, got %v", items)
+	}
+
+	cfg = cfg.MoveItemTo(ItemBattery, 0)
+	if cfg.Order != [3]ItemKind{ItemBattery, ItemNetSpeed, ItemPerf} {
+		t.Fatalf("MoveItemTo(Battery, 0) order = %v", cfg.Order)
+	}
+	items = cfg.VisibleItems()
+	if len(items) != 3 || items[0] != ItemBattery || items[1] != ItemNetSpeed || items[2] != ItemPerf {
+		t.Fatalf("电量拖到最左后顺序应为 电量→网速→性能, got %v", items)
+	}
+
+	cfg = cfg.MoveItemTo(ItemNetSpeed, 2)
+	if cfg.Order != [3]ItemKind{ItemBattery, ItemPerf, ItemNetSpeed} {
+		t.Fatalf("MoveItemTo(Net, 2) order = %v", cfg.Order)
+	}
+
+	cfg.ShowPerf = false
+	items = cfg.VisibleItems()
+	if len(items) != 2 || items[0] != ItemBattery || items[1] != ItemNetSpeed {
+		t.Fatalf("关闭性能后应显示 电量→网速, got %v", items)
+	}
+
+	cfg.ShowNet = false
+	cfg.ShowBattery = false
+	if len(cfg.VisibleItems()) != 0 {
+		t.Fatalf("三项都关闭时不应显示任何项目")
+	}
+
+	// 目标位置越界时钳制到末位
+	cfg = DefaultConfig().MoveItemTo(ItemNetSpeed, 9)
+	if cfg.Order != [3]ItemKind{ItemPerf, ItemBattery, ItemNetSpeed} {
+		t.Fatalf("MoveItemTo 越界应钳制到末位, got %v", cfg.Order)
+	}
+	bad := Config{ShowNet: true, ShowPerf: true, ShowBattery: true, Order: [3]ItemKind{ItemPerf, ItemPerf, ItemNetSpeed}}.Normalize()
+	if bad.Order != defaultItemOrder() {
+		t.Fatalf("非法顺序应恢复默认, got %v", bad.Order)
+	}
+
+	encoded := encodeItemOrder([3]ItemKind{ItemPerf, ItemBattery, ItemNetSpeed})
+	decoded, ok := decodeItemOrder(encoded)
+	if !ok || decoded != [3]ItemKind{ItemPerf, ItemBattery, ItemNetSpeed} {
+		t.Fatalf("encode/decode order 损失: %v -> %v ok=%v", encoded, decoded, ok)
+	}
+	// 旧版两项目顺序值（无版本标记）应兼容并补上电量项
+	if legacy, ok := decodeItemOrder(0x0001); !ok || legacy != [3]ItemKind{ItemPerf, ItemNetSpeed, ItemBattery} {
+		t.Fatalf("旧版顺序解码失败: %v ok=%v", legacy, ok)
+	}
+	if legacy, ok := decodeItemOrder(0x0100); !ok || legacy != [3]ItemKind{ItemNetSpeed, ItemPerf, ItemBattery} {
+		t.Fatalf("旧版默认顺序解码失败: %v ok=%v", legacy, ok)
+	}
+	if _, ok := decodeItemOrder(itemOrderVersionMark | 0x030201); ok {
+		t.Fatalf("非法编码不应被接受")
+	}
+}
+
+func TestFormatBatteryPowerAndRemainingTime(t *testing.T) {
+	cases := []struct {
+		rate int32
+		has  bool
+		want string
+	}{
+		{0, false, "--"},
+		{0, true, "0.0 W"},
+		{12300, true, "+12.3 W"},
+		{-8450, true, "-8.4 W"},
+	}
+	for _, tc := range cases {
+		if got := FormatBatteryPower(tc.rate, tc.has); got != tc.want {
+			t.Errorf("FormatBatteryPower(%d,%v) = %q, want %q", tc.rate, tc.has, got, tc.want)
+		}
+	}
+	timeCases := []struct {
+		minutes int
+		want    string
+	}{
+		{-1, "--"},
+		{0, "<1m"},
+		{45, "45m"},
+		{60, "1h00m"},
+		{205, "3h25m"},
+		{6000, "99h+"},
+	}
+	for _, tc := range timeCases {
+		if got := FormatBatteryRemainingTime(tc.minutes); got != tc.want {
+			t.Errorf("FormatBatteryRemainingTime(%d) = %q, want %q", tc.minutes, got, tc.want)
+		}
+	}
+}
+
+func TestBatteryRemainMinutesUsesRecent360Samples(t *testing.T) {
+	s := NewSampler()
+	// 前 10 次采样应被滑动窗口淘汰，仅最近 batteryRateSamples 次（360 次）生效
+	for i := 0; i < 10; i++ {
+		s.recordBatteryRate(-1000)
+	}
+	for i := 0; i < batteryRateSamples; i++ {
+		s.recordBatteryRate(-10000) // -10 W
+	}
+	if len(s.batteryRates) != batteryRateSamples {
+		t.Fatalf("ring size = %d, want %d", len(s.batteryRates), batteryRateSamples)
+	}
+	// 50Wh / 10W = 5h = 300min
+	mins, ok := s.batteryRemainMinutes(50000, true)
+	if !ok || mins != 300 {
+		t.Fatalf("batteryRemainMinutes = %d ok=%v, want 300 true", mins, ok)
+	}
+
+	if _, ok := s.batteryRemainMinutes(0, false); ok {
+		t.Fatalf("容量未知时不应估算剩余时长")
+	}
+
+	// 剩余时间计算应剔除为正的功率样本
+	mixed := NewSampler()
+	for i := 0; i < 60; i++ {
+		mixed.recordBatteryRate(20000) // 正功率不应参与剩余时间计算
+	}
+	for i := 0; i < 60; i++ {
+		mixed.recordBatteryRate(-10000)
+	}
+	mins, ok = mixed.batteryRemainMinutes(50000, true)
+	if !ok || mins != 300 {
+		t.Fatalf("混合样本剩余时长 = %d ok=%v, want 300 true", mins, ok)
+	}
+
+	// 只有正功率样本时无法估算剩余时长
+	chargeOnly := NewSampler()
+	for i := 0; i < batteryRateSamples; i++ {
+		chargeOnly.recordBatteryRate(5000)
+	}
+	if _, ok := chargeOnly.batteryRemainMinutes(50000, true); ok {
+		t.Fatalf("仅正功率样本不应估算剩余时长")
+	}
+
+	// 充满时间计算应剔除为负的功率样本
+	charge := NewSampler()
+	for i := 0; i < 100; i++ {
+		charge.recordBatteryRate(-30000) // 负功率不应参与充满时间计算
+	}
+	for i := 0; i < 20; i++ {
+		charge.recordBatteryRate(5000) // +5 W
+	}
+	// 待充 25Wh / 5W = 5h = 300min
+	mins, ok = charge.batteryChargeToFullMinutes(25000, true)
+	if !ok || mins != 300 {
+		t.Fatalf("batteryChargeToFullMinutes = %d ok=%v, want 300 true", mins, ok)
+	}
+	if _, ok := charge.batteryChargeToFullMinutes(25000, false); ok {
+		t.Fatalf("待充容量未知时不应估算充满时间")
+	}
+	if _, ok := charge.batteryChargeToFullMinutes(0, true); !ok {
+		t.Fatalf("已充满时应返回 0 分钟")
+	}
+	discharge := NewSampler()
+	for i := 0; i < 20; i++ {
+		discharge.recordBatteryRate(-10000)
+	}
+	if _, ok := discharge.batteryChargeToFullMinutes(25000, true); ok {
+		t.Fatalf("仅负功率样本不应估算充满时间")
+	}
+
+	idle := NewSampler()
+	for i := 0; i < 10; i++ {
+		idle.recordBatteryRate(-20)
+	}
+	if _, ok := idle.batteryRemainMinutes(50000, true); ok {
+		t.Fatalf("接近 0 的平均功率不应估算剩余时长")
+	}
+	if _, ok := idle.batteryChargeToFullMinutes(25000, true); ok {
+		t.Fatalf("没有正功率样本不应估算充满时间")
+	}
+}
+
 func TestLiveWindowsSampling(t *testing.T) {
 	s := NewSampler()
 	defer s.Close()

@@ -280,17 +280,46 @@ func newTaskbarMonitorManager(ownerHWND uintptr) *taskbarMonitorManager {
 	}
 }
 
-// ApplyConfig 应用新配置（启用/禁用、切换主副屏/全屏），并在必要时启停采样协程。
+// ApplyConfig 应用新配置（启用/禁用、切换主副屏/全屏、显示项目开关与顺序），并在必要时启停采样协程。
 func (m *taskbarMonitorManager) ApplyConfig(cfg sysmon.Config) {
 	m.cfg = cfg.Normalize()
-	if !m.cfg.Enabled {
+	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
 		m.stopSampler()
 		m.destroyAllPanes()
 		m.fellBackToPrimary = false
 		return
 	}
 	m.startSampler()
+	if m.refreshPanesInPlace() {
+		return
+	}
 	m.Rebuild()
+}
+
+// refreshPanesInPlace 在目标显示器未变化时原地刷新已有任务栏窗口的列布局与绘制，避免销毁重建闪烁。
+func (m *taskbarMonitorManager) refreshPanesInPlace() bool {
+	if len(m.panes) == 0 || len(m.displays) == 0 {
+		return false
+	}
+	targets, fallback := resolveTaskbarTargets(m.cfg, m.displays)
+	if len(targets) != len(m.panes) {
+		return false
+	}
+	for i, p := range m.panes {
+		if p.hwnd == 0 || p.display.Hwnd != targets[i].Hwnd {
+			return false
+		}
+	}
+	m.fellBackToPrimary = fallback
+	snap := m.snapshot()
+	textCol := taskbarTextColor()
+	for i, p := range m.panes {
+		p.cfg = m.cfg
+		p.rebuildMetrics(targets[i].DPI)
+		p.updateLayoutAndPosition(true)
+		p.render(snap, textCol)
+	}
+	return true
 }
 
 // RefreshDisplays 重新枚举显示器列表（供配置子页刷新副屏列表）。
@@ -321,7 +350,7 @@ func (m *taskbarMonitorManager) FellBackToPrimary() bool {
 func (m *taskbarMonitorManager) Rebuild() {
 	m.displays = listTaskbarDisplays()
 	m.destroyAllPanes()
-	if !m.cfg.Enabled {
+	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
 		m.fellBackToPrimary = false
 		return
 	}
@@ -332,7 +361,7 @@ func (m *taskbarMonitorManager) Rebuild() {
 	snap := m.snapshot()
 	textCol := taskbarTextColor()
 	for _, target := range targets {
-		p, err := newTaskbarPane(m.ownerHWND, target)
+		p, err := newTaskbarPane(m.ownerHWND, target, m.cfg)
 		if err != nil {
 			continue
 		}
@@ -344,7 +373,7 @@ func (m *taskbarMonitorManager) Rebuild() {
 
 // OnSampleReady 在主 UI 线程响应后台 500ms 采样完成消息。
 func (m *taskbarMonitorManager) OnSampleReady() {
-	if !m.cfg.Enabled {
+	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
 		return
 	}
 	m.tickCount++
@@ -483,19 +512,22 @@ type taskbarPane struct {
 	display   taskbarDisplay
 	hwnd      uintptr
 	dpi       int
+	cfg       sysmon.Config
 
-	font     uintptr
-	col1Name int32
-	col1Val  int32
-	col2Name int32
-	col2Val  int32
-	spaceW   int32
-	colonW   int32
-	colGap   int32
-	padX     int32
-	lineH    int32
-	paneW    int32
-	paneH    int32
+	font         uintptr
+	netNameW     int32
+	netValW      int32
+	perfNameW    int32
+	perfValW     int32
+	batteryNameW int32
+	batteryValW  int32
+	spaceW       int32
+	colonW       int32
+	colGap       int32
+	padX         int32
+	lineH        int32
+	paneW        int32
+	paneH        int32
 
 	lastX int32
 	lastY int32
@@ -533,7 +565,7 @@ func ensureTaskbarPaneClass() error {
 	return taskbarClassErr
 }
 
-func newTaskbarPane(ownerHWND uintptr, display taskbarDisplay) (*taskbarPane, error) {
+func newTaskbarPane(ownerHWND uintptr, display taskbarDisplay, cfg sysmon.Config) (*taskbarPane, error) {
 	if err := ensureTaskbarPaneClass(); err != nil {
 		return nil, err
 	}
@@ -564,6 +596,7 @@ func newTaskbarPane(ownerHWND uintptr, display taskbarDisplay) (*taskbarPane, er
 		display:   display,
 		hwnd:      hwnd,
 		dpi:       display.DPI,
+		cfg:       cfg.Normalize(),
 		lastX:     -1,
 		lastY:     -1,
 	}
@@ -614,6 +647,7 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 		dpi = 96
 	}
 	p.dpi = dpi
+	p.cfg = p.cfg.Normalize()
 
 	if p.font != 0 {
 		procDeleteObject.Call(p.font)
@@ -632,21 +666,25 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 		p.font = createNamedFont("Segoe UI", pxHeight, fwNormal)
 	}
 
-	// 测量固定槽位宽度：文字左对齐 + 1 空格 + 垂直对齐的 ":" + 1 空格 + 数值右对齐
+	// 按项目分别测量固定槽位宽度：文字左对齐 + 1 空格 + 垂直对齐的 ":" + 1 空格 + 数值右对齐
 	refDC, _, _ := procCreateCompatibleDC.Call(0)
 	if refDC != 0 {
 		defer procDeleteDC.Call(refDC)
-		p.col1Name = maxInt32(measureTextWidth(refDC, p.font, "↑"), measureTextWidth(refDC, p.font, "↓"))
-		p.col1Val = maxInt32(measureTextWidth(refDC, p.font, "999.9 M"), measureTextWidth(refDC, p.font, "1023 B"))
-		p.col2Name = maxInt32(measureTextWidth(refDC, p.font, "CPU"), measureTextWidth(refDC, p.font, "内存"))
-		p.col2Val = measureTextWidth(refDC, p.font, "100%")
+		p.netNameW = maxInt32(measureTextWidth(refDC, p.font, "↑"), measureTextWidth(refDC, p.font, "↓"))
+		p.netValW = maxInt32(measureTextWidth(refDC, p.font, "999.9 M"), measureTextWidth(refDC, p.font, "1023 B"))
+		p.perfNameW = maxInt32(measureTextWidth(refDC, p.font, "CPU"), measureTextWidth(refDC, p.font, "内存"))
+		p.perfValW = measureTextWidth(refDC, p.font, "100%")
+		p.batteryNameW = maxInt32(measureTextWidth(refDC, p.font, "功率"), maxInt32(measureTextWidth(refDC, p.font, "剩余"), measureTextWidth(refDC, p.font, "充满")))
+		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "-999.9 W"), maxInt32(measureTextWidth(refDC, p.font, "+999.9 W"), measureTextWidth(refDC, p.font, "99h59m")))
 		p.spaceW = measureTextWidth(refDC, p.font, " ")
 		p.colonW = measureTextWidth(refDC, p.font, ":")
 	} else {
-		p.col1Name = scaleDIP(10, dpi)
-		p.col1Val = scaleDIP(48, dpi)
-		p.col2Name = scaleDIP(28, dpi)
-		p.col2Val = scaleDIP(30, dpi)
+		p.netNameW = scaleDIP(10, dpi)
+		p.netValW = scaleDIP(48, dpi)
+		p.perfNameW = scaleDIP(28, dpi)
+		p.perfValW = scaleDIP(30, dpi)
+		p.batteryNameW = scaleDIP(28, dpi)
+		p.batteryValW = scaleDIP(56, dpi)
 		p.spaceW = scaleDIP(4, dpi)
 		p.colonW = scaleDIP(4, dpi)
 	}
@@ -660,9 +698,27 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 	p.colGap = scaleDIP(10, dpi)
 	p.padX = scaleDIP(4, dpi)
 	p.lineH = pxHeight + scaleDIP(4, dpi)
-	col1W := p.col1Name + p.spaceW + p.colonW + p.spaceW + p.col1Val
-	col2W := p.col2Name + p.spaceW + p.colonW + p.spaceW + p.col2Val
-	p.paneW = p.padX*2 + col1W + p.colGap + col2W
+	colW := func(kind sysmon.ItemKind) int32 {
+		switch kind {
+		case sysmon.ItemPerf:
+			return p.perfNameW + p.spaceW + p.colonW + p.spaceW + p.perfValW
+		case sysmon.ItemBattery:
+			return p.batteryNameW + p.spaceW + p.colonW + p.spaceW + p.batteryValW
+		default:
+			return p.netNameW + p.spaceW + p.colonW + p.spaceW + p.netValW
+		}
+	}
+	items := p.cfg.VisibleItems()
+	p.paneW = 0
+	if len(items) > 0 {
+		p.paneW = p.padX * 2
+		for i, kind := range items {
+			if i > 0 {
+				p.paneW += p.colGap
+			}
+			p.paneW += colW(kind)
+		}
+	}
 }
 
 func createNamedFont(face string, pxHeight int32, weight int32) uintptr {
@@ -764,6 +820,9 @@ func (p *taskbarPane) computeRelativeRect() (x, y, w, h int32, ok bool) {
 	}
 
 	w = p.paneW
+	if w <= 0 {
+		return 0, 0, 0, 0, false
+	}
 	h = trayH
 	minH := p.lineH*2 + scaleDIP(2, p.dpi)
 	if h < minH {
@@ -847,6 +906,10 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 	if p == nil || p.hwnd == 0 {
 		return
 	}
+	items := p.cfg.VisibleItems()
+	if len(items) == 0 {
+		return
+	}
 	w := int(p.lastW)
 	h := int(p.lastH)
 	if w <= 0 || h <= 0 {
@@ -873,34 +936,50 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 	row1Top := row0Bot
 	row1Bot := row1Top + rowH
 
-	xCol1Name := p.padX
-	xCol1Colon := xCol1Name + p.col1Name + p.spaceW
-	xCol1Val := xCol1Colon + p.colonW + p.spaceW
-
-	xCol2Name := xCol1Val + p.col1Val + p.colGap
-	xCol2Colon := xCol2Name + p.col2Name + p.spaceW
-	xCol2Val := xCol2Colon + p.colonW + p.spaceW
-
 	upStr := sysmon.FormatSpeed(snap.UpBytesPerSec)
 	downStr := sysmon.FormatSpeed(snap.DownBytesPerSec)
 	cpuStr := sysmon.FormatPercent(snap.CPUPercent)
 	memStr := sysmon.FormatPercent(snap.MemPercent)
+	powerStr := sysmon.FormatBatteryPower(snap.BatteryRateMW, snap.HasBatteryRate)
+	remainStr := sysmon.FormatBatteryRemainingTime(snap.BatteryTimeMinutes)
+	remainLabel := "剩余"
+	if snap.BatteryTimeMode == sysmon.BatteryTimeToFull {
+		remainLabel = "充满"
+	}
 
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Name, row0Top, xCol1Name + p.col1Name, row0Bot}, "↑", textCol, dtLeft)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Colon, row0Top, xCol1Colon + p.colonW, row0Bot}, ":", textCol, dtCenter)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Val, row0Top, xCol1Val + p.col1Val, row0Bot}, upStr, textCol, dtRight)
+	x := p.padX
+	for i, kind := range items {
+		if i > 0 {
+			x += p.colGap
+		}
+		var nameW, valW int32
+		var topName, bottomName, topVal, bottomVal string
+		switch kind {
+		case sysmon.ItemPerf:
+			nameW, valW = p.perfNameW, p.perfValW
+			topName, topVal = "CPU", cpuStr
+			bottomName, bottomVal = "内存", memStr
+		case sysmon.ItemBattery:
+			nameW, valW = p.batteryNameW, p.batteryValW
+			topName, topVal = "功率", powerStr
+			bottomName, bottomVal = remainLabel, remainStr
 
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Name, row1Top, xCol1Name + p.col1Name, row1Bot}, "↓", textCol, dtLeft)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Colon, row1Top, xCol1Colon + p.colonW, row1Bot}, ":", textCol, dtCenter)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol1Val, row1Top, xCol1Val + p.col1Val, row1Bot}, downStr, textCol, dtRight)
-
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Name, row0Top, xCol2Name + p.col2Name, row0Bot}, "CPU", textCol, dtLeft)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Colon, row0Top, xCol2Colon + p.colonW, row0Bot}, ":", textCol, dtCenter)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Val, row0Top, xCol2Val + p.col2Val, row0Bot}, cpuStr, textCol, dtRight)
-
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Name, row1Top, xCol2Name + p.col2Name, row1Bot}, "内存", textCol, dtLeft)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Colon, row1Top, xCol2Colon + p.colonW, row1Bot}, ":", textCol, dtCenter)
-	drawTaskbarText(p.ts, p.canvas, p.font, rect{xCol2Val, row1Top, xCol2Val + p.col2Val, row1Bot}, memStr, textCol, dtRight)
+		default:
+			nameW, valW = p.netNameW, p.netValW
+			topName, topVal = "↑", upStr
+			bottomName, bottomVal = "↓", downStr
+		}
+		nameX := x
+		colonX := nameX + nameW + p.spaceW
+		valX := colonX + p.colonW + p.spaceW
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{nameX, row0Top, nameX + nameW, row0Bot}, topName, textCol, dtLeft)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{colonX, row0Top, colonX + p.colonW, row0Bot}, ":", textCol, dtCenter)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{valX, row0Top, valX + valW, row0Bot}, topVal, textCol, dtRight)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{nameX, row1Top, nameX + nameW, row1Bot}, bottomName, textCol, dtLeft)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{colonX, row1Top, colonX + p.colonW, row1Bot}, ":", textCol, dtCenter)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{valX, row1Top, valX + valW, row1Bot}, bottomVal, textCol, dtRight)
+		x = valX + valW
+	}
 
 	sz := size2D{CX: int32(w), CY: int32(h)}
 	ptSrc := point{X: 0, Y: 0}

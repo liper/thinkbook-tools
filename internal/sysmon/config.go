@@ -44,19 +44,116 @@ func sanitizeDisplayMode(v uint32) DisplayMode {
 	}
 }
 
+// ItemKind 表示任务栏监控中可单独开关和排序的显示项目。
+type ItemKind uint32
+
+const (
+	// ItemNetSpeed 实时网速（↑ / ↓ 两行）。
+	ItemNetSpeed ItemKind = 0
+	// ItemPerf 性能（CPU / 内存 两行）。
+	ItemPerf ItemKind = 1
+	// ItemBattery 电量信息（功率 / 剩余 两行）。
+	ItemBattery ItemKind = 2
+
+	itemKindCount = 3
+)
+
+func (k ItemKind) Label() string {
+	switch k {
+	case ItemPerf:
+		return "性能"
+	case ItemBattery:
+		return "电量"
+	default:
+		return "网速"
+	}
+}
+
+// ItemDesc 返回显示项目在配置页中的简短说明。
+func (k ItemKind) ItemDesc() string {
+	switch k {
+	case ItemPerf:
+		return "CPU · 内存"
+	case ItemBattery:
+		return "功率 · 剩余"
+	default:
+		return "↑↓ 实时网速"
+	}
+}
+
+func sanitizeItemKind(v uint32) (ItemKind, bool) {
+	switch ItemKind(v) {
+	case ItemNetSpeed, ItemPerf, ItemBattery:
+		return ItemKind(v), true
+	default:
+		return ItemNetSpeed, false
+	}
+}
+
+func defaultItemOrder() [itemKindCount]ItemKind {
+	return [itemKindCount]ItemKind{ItemNetSpeed, ItemPerf, ItemBattery}
+}
+
+const itemOrderVersionMark = 0x80000000
+
+func encodeItemOrder(order [itemKindCount]ItemKind) uint32 {
+	return itemOrderVersionMark | uint32(order[0]) | uint32(order[1])<<8 | uint32(order[2])<<16
+}
+
+// decodeItemOrder 兼容旧版仅保存两项顺序的编码（无版本标记）：前两项沿用，补上电量项。
+func decodeItemOrder(v uint32) ([itemKindCount]ItemKind, bool) {
+	if v&itemOrderVersionMark == 0 {
+		first, ok1 := sanitizeItemKind(v & 0xFF)
+		second, ok2 := sanitizeItemKind((v >> 8) & 0xFF)
+		if ok1 && ok2 && first != second && first != ItemBattery && second != ItemBattery {
+			return [itemKindCount]ItemKind{first, second, ItemBattery}, true
+		}
+		return defaultItemOrder(), false
+	}
+	v &^= itemOrderVersionMark
+	var out [itemKindCount]ItemKind
+	var seen uint32
+	for i := 0; i < itemKindCount; i++ {
+		kind, ok := sanitizeItemKind((v >> (8 * i)) & 0xFF)
+		if !ok || seen&(1<<uint(kind)) != 0 {
+			return defaultItemOrder(), false
+		}
+		seen |= 1 << uint(kind)
+		out[i] = kind
+	}
+	return out, true
+}
+
+func normalizeItemOrder(order [itemKindCount]ItemKind) [itemKindCount]ItemKind {
+	raw := encodeItemOrder(order)
+	decoded, ok := decodeItemOrder(raw)
+	if !ok {
+		return defaultItemOrder()
+	}
+	return decoded
+}
+
 // Config 保存任务栏监控的持久化设置。
 type Config struct {
 	Enabled        bool
 	DisplayMode    DisplayMode
 	SecondaryIndex int // 0-based 副显示器序号，仅 DisplayMode == DisplaySecondary 时生效
+	ShowNet        bool
+	ShowPerf       bool
+	ShowBattery    bool
+	Order          [itemKindCount]ItemKind // 显示顺序：索引 0 对应任务栏最左列，依次向右
 }
 
-// DefaultConfig 返回默认配置：默认关闭，开启后默认显示在主显示器。
+// DefaultConfig 返回默认配置：默认关闭，开启后默认显示在主显示器，网速、性能在左中，电量信息默认关闭。
 func DefaultConfig() Config {
 	return Config{
 		Enabled:        false,
 		DisplayMode:    DisplayPrimary,
 		SecondaryIndex: 0,
+		ShowNet:        true,
+		ShowPerf:       true,
+		ShowBattery:    false,
+		Order:          defaultItemOrder(),
 	}
 }
 
@@ -66,6 +163,65 @@ func (c Config) Normalize() Config {
 	if c.SecondaryIndex < 0 {
 		c.SecondaryIndex = 0
 	}
+	c.Order = normalizeItemOrder(c.Order)
+	return c
+}
+
+// VisibleItems 返回当前开启的显示项目，按任务栏从左到右的展示顺序排列。
+func (c Config) VisibleItems() []ItemKind {
+	c = c.Normalize()
+	out := make([]ItemKind, 0, itemKindCount)
+	for _, kind := range c.Order {
+		if c.ItemEnabled(kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
+}
+
+// ItemEnabled 返回指定显示项目是否开启。
+func (c Config) ItemEnabled(kind ItemKind) bool {
+	switch kind {
+	case ItemPerf:
+		return c.ShowPerf
+	case ItemBattery:
+		return c.ShowBattery
+	default:
+		return c.ShowNet
+	}
+}
+
+// MoveItemTo 将指定项目移动到目标显示位置（0 最左，依次向右），其余项目保持相对顺序顺延。
+func (c Config) MoveItemTo(kind ItemKind, target int) Config {
+	if target < 0 {
+		target = 0
+	}
+	if target > itemKindCount-1 {
+		target = itemKindCount - 1
+	}
+	c.Order = normalizeItemOrder(c.Order)
+	cur := c.Order[:]
+	from := -1
+	for i, k := range cur {
+		if k == kind {
+			from = i
+			break
+		}
+	}
+	if from < 0 || from == target {
+		return c
+	}
+	rest := make([]ItemKind, 0, itemKindCount-1)
+	for _, k := range cur {
+		if k != kind {
+			rest = append(rest, k)
+		}
+	}
+	out := make([]ItemKind, 0, itemKindCount)
+	out = append(out, rest[:target]...)
+	out = append(out, kind)
+	out = append(out, rest[target:]...)
+	copy(c.Order[:], out)
 	return c
 }
 
@@ -102,6 +258,20 @@ func LoadConfig() Config {
 	if v, ok := key.GetDWORD("SecondaryIndex"); ok {
 		cfg.SecondaryIndex = int(v)
 	}
+	if v, ok := key.GetDWORD("ShowNet"); ok {
+		cfg.ShowNet = v != 0
+	}
+	if v, ok := key.GetDWORD("ShowPerf"); ok {
+		cfg.ShowPerf = v != 0
+	}
+	if v, ok := key.GetDWORD("ShowBattery"); ok {
+		cfg.ShowBattery = v != 0
+	}
+	if v, ok := key.GetDWORD("ItemOrder"); ok {
+		if order, valid := decodeItemOrder(v); valid {
+			cfg.Order = order
+		}
+	}
 	return cfg.Normalize()
 }
 
@@ -124,5 +294,27 @@ func SaveConfig(cfg Config) error {
 	if err := key.SetDWORD("DisplayMode", uint32(cfg.DisplayMode)); err != nil {
 		return err
 	}
-	return key.SetDWORD("SecondaryIndex", uint32(cfg.SecondaryIndex))
+	if err := key.SetDWORD("SecondaryIndex", uint32(cfg.SecondaryIndex)); err != nil {
+		return err
+	}
+	var showNet, showPerf, showBattery uint32
+	if cfg.ShowNet {
+		showNet = 1
+	}
+	if cfg.ShowPerf {
+		showPerf = 1
+	}
+	if cfg.ShowBattery {
+		showBattery = 1
+	}
+	if err := key.SetDWORD("ShowNet", showNet); err != nil {
+		return err
+	}
+	if err := key.SetDWORD("ShowPerf", showPerf); err != nil {
+		return err
+	}
+	if err := key.SetDWORD("ShowBattery", showBattery); err != nil {
+		return err
+	}
+	return key.SetDWORD("ItemOrder", encodeItemOrder(cfg.Order))
 }

@@ -14,6 +14,7 @@ import (
 
 	"thinkbook-tools/internal/autostart"
 	"thinkbook-tools/internal/hw"
+	"thinkbook-tools/internal/sysmon"
 	"thinkbook-tools/internal/winreg"
 )
 
@@ -893,6 +894,10 @@ type flyoutWindow struct {
 	dragCursor      point
 	dragWinX        int32
 	dragWinY        int32
+	reordering      bool
+	reorderKind     sysmon.ItemKind
+	reorderY        int32
+	reorderGrabDY   int32
 	busy            bool
 	busyKind        flyoutAction
 	lastHiddenAt    time.Time
@@ -1200,8 +1205,9 @@ func (f *flyoutWindow) hide() {
 	f.hoverAction = actNone
 	f.pressedAction = actNone
 	f.trackingMouse = false
-	if f.dragging {
+	if f.dragging || f.reordering {
 		f.dragging = false
+		f.reordering = false
 		procReleaseCapture.Call()
 	}
 	f.lastHiddenAt = time.Now()
@@ -1793,6 +1799,14 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 			}
 
 		case wmMouseMove:
+			x := int32(int16(lParam & 0xFFFF))
+			y := int32(int16((lParam >> 16) & 0xFFFF))
+			if f.reordering {
+				f.reorderY = y
+				f.updateReorder(y)
+				f.repaint()
+				return 0
+			}
 			if f.dragging {
 				var pt point
 				if ret, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ret != 0 {
@@ -1810,8 +1824,6 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 				procTrackMouseEvent.Call(uintptr(unsafe.Pointer(&tme)))
 				f.trackingMouse = true
 			}
-			x := int32(int16(lParam & 0xFFFF))
-			y := int32(int16((lParam >> 16) & 0xFFFF))
 			hit := f.hitTest(x, y)
 			if hit != f.hoverAction {
 				f.hoverAction = hit
@@ -1821,7 +1833,7 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 
 		case wmMouseLeave:
 			f.trackingMouse = false
-			if f.dragging {
+			if f.dragging || f.reordering {
 				return 0
 			}
 			if f.hoverAction != actNone || f.pressedAction != actNone {
@@ -1835,6 +1847,10 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 			if f.dragging {
 				f.dragging = false
 			}
+			if f.reordering {
+				f.reordering = false
+				f.repaint()
+			}
 			return 0
 
 		case wmMouseWheel:
@@ -1846,17 +1862,28 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 		case wmLButtonDown:
 			x := int32(int16(lParam & 0xFFFF))
 			y := int32(int16((lParam >> 16) & 0xFFFF))
+			hit := f.hitTest(x, y)
+			if hit == actNone {
+				if kind, row, ok := f.taskbarItemRowAt(x, y); ok {
+					f.beginReorder(kind, row, y)
+					return 0
+				}
+			}
 			if f.canDragFrom(x, y) {
 				f.beginDrag()
 				return 0
 			}
-			f.pressedAction = f.hitTest(x, y)
+			f.pressedAction = hit
 			if f.pressedAction != actNone {
 				f.repaint()
 			}
 			return 0
 
 		case wmLButtonUp:
+			if f.reordering {
+				f.endReorder()
+				return 0
+			}
 			if f.dragging {
 				f.endDrag()
 				return 0
