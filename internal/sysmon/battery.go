@@ -18,8 +18,10 @@ const (
 
 	batteryUnknownRate = 0x80000000
 
-	// batteryRateSamples 为剩余使用时长的平均功率滑动窗口大小。
-	batteryRateSamples = 360
+	// batteryRateEMAAlpha 为功率指数移动平均的平滑系数（每 500ms 采样一次，时间常数约 30 秒）。
+	batteryRateEMAAlpha = 1.0 / 60.0
+	// batteryEMAExpireSamples 为某方向 EMA 连续未收到同符号样本的最大次数，超过后丢弃旧均值。
+	batteryEMAExpireSamples = 120
 )
 
 var (
@@ -289,33 +291,67 @@ func (s *Sampler) sampleBatteryStatus() (batteryReading, bool) {
 	return out, false
 }
 
-// recordBatteryRate 记录一次有效功率采样，只保留最近 batteryRateSamples 次。
-func (s *Sampler) recordBatteryRate(rateMW int32) {
-	s.batteryRates = append(s.batteryRates, rateMW)
-	if len(s.batteryRates) > batteryRateSamples {
-		s.batteryRates = s.batteryRates[len(s.batteryRates)-batteryRateSamples:]
+// rateEMA 维护单一符号方向（充电或放电）功率的指数移动平均。
+type rateEMA struct {
+	valueMW float64
+	active  bool
+	stale   int
+}
+
+func (e *rateEMA) add(rateMW int32) {
+	if !e.active {
+		e.valueMW = float64(rateMW)
+		e.active = true
+		e.stale = 0
+		return
+	}
+	e.valueMW += batteryRateEMAAlpha * (float64(rateMW) - e.valueMW)
+	e.stale = 0
+}
+
+// tickOther 在遇到非本方向样本或读数缺失时调用，连续过久无同符号样本后丢弃旧均值。
+func (e *rateEMA) tickOther() {
+	if !e.active {
+		return
+	}
+	e.stale++
+	if e.stale >= batteryEMAExpireSamples {
+		e.active = false
+		e.stale = 0
+		e.valueMW = 0
 	}
 }
 
-// batteryRemainMinutes 按最近 batteryRateSamples 次采样中负面（放电）功率的平均值与当前剩余容量估算使用时长。
+func (e *rateEMA) average() (float64, bool) {
+	if !e.active {
+		return 0, false
+	}
+	return e.valueMW, true
+}
+
+// observeBatteryRate 将一次功率采样按其正负分别并入充电或放电方向的 EMA，另一方向仅累计过期计数。
+func (s *Sampler) observeBatteryRate(rateMW int32) {
+	switch {
+	case rateMW < 0:
+		s.dischargeEMA.add(rateMW)
+		s.chargeEMA.tickOther()
+	case rateMW > 0:
+		s.chargeEMA.add(rateMW)
+		s.dischargeEMA.tickOther()
+	default:
+		s.dischargeEMA.tickOther()
+		s.chargeEMA.tickOther()
+	}
+}
+
+// batteryRemainMinutes 按放电方向 EMA 平均功率与当前剩余容量估算使用时长。
 func (s *Sampler) batteryRemainMinutes(capacityMWh uint32, hasCapacity bool) (int, bool) {
-	if !hasCapacity || capacityMWh == 0 || len(s.batteryRates) == 0 {
+	if !hasCapacity || capacityMWh == 0 {
 		return 0, false
 	}
-	var sum int64
-	n := 0
-	for _, r := range s.batteryRates {
-		if r < 0 {
-			sum += int64(r)
-			n++
-		}
-	}
-	if n == 0 {
-		return 0, false
-	}
-	avgMW := float64(sum) / float64(n)
-	if avgMW >= -50 {
-		// 平均放电功率接近 0 时不做剩余时长估算
+	avgMW, ok := s.dischargeEMA.average()
+	if !ok || avgMW >= -50 {
+		// 无有效放电样本或平均放电功率接近 0 时不做剩余时长估算
 		return 0, false
 	}
 	mins := int(math.Round(float64(capacityMWh) / (-avgMW) * 60.0))
@@ -325,25 +361,14 @@ func (s *Sampler) batteryRemainMinutes(capacityMWh uint32, hasCapacity bool) (in
 	return mins, true
 }
 
-// batteryChargeToFullMinutes 按最近 batteryRateSamples 次采样中正面（充电）功率的平均值与待充容量估算充满时长。
+// batteryChargeToFullMinutes 按充电方向 EMA 平均功率与待充容量估算充满时长。
 func (s *Sampler) batteryChargeToFullMinutes(gapMWh uint32, hasGap bool) (int, bool) {
-	if !hasGap || len(s.batteryRates) == 0 {
+	if !hasGap {
 		return 0, false
 	}
-	var sum int64
-	n := 0
-	for _, r := range s.batteryRates {
-		if r > 0 {
-			sum += int64(r)
-			n++
-		}
-	}
-	if n == 0 {
-		return 0, false
-	}
-	avgMW := float64(sum) / float64(n)
-	if avgMW < 50 {
-		// 平均充电功率过小（接近静置）时不估算
+	avgMW, ok := s.chargeEMA.average()
+	if !ok || avgMW < 50 {
+		// 无有效充电样本或平均充电功率过小（接近静置）时不估算
 		return 0, false
 	}
 	if gapMWh == 0 {

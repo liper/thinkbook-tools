@@ -4,6 +4,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"thinkbook-tools/internal/sysmon"
 )
@@ -195,6 +196,66 @@ func TestFlyoutTaskbarItemsCardAndReorderHits(t *testing.T) {
 		if kind, _, ok := fw.taskbarItemRowAt(rowX, rowY); !ok || kind != sysmon.ItemBattery {
 			t.Fatalf("dpi=%d 电量拖到首位后行体拖拽应映射到电量, got %v ok=%v", dpi, kind, ok)
 		}
+	}
+}
+
+func TestBatteryDisplayHysteresisAndThrottle(t *testing.T) {
+	d := batteryDisplayState{minutes: -1}
+	base := time.Unix(1000, 0)
+	at := func(sec int, mode sysmon.BatteryTimeMode, mins int) sysmon.Snapshot {
+		return d.apply(sysmon.Snapshot{BatteryTimeMode: mode, BatteryTimeMinutes: mins}, base.Add(time.Duration(sec)*time.Second))
+	}
+
+	// 冷启动零值快照（Mode=None, Minutes=0）不得显示成 <1m
+	if s := at(0, sysmon.BatteryTimeNone, 0); s.BatteryTimeMode != sysmon.BatteryTimeNone || s.BatteryTimeMinutes != -1 {
+		t.Fatalf("零值快照应显示 --, got mode=%v minutes=%d", s.BatteryTimeMode, s.BatteryTimeMinutes)
+	}
+
+	// 首次有效估算立即显示
+	if s := at(0, sysmon.BatteryTimeRemaining, 120); s.BatteryTimeMode != sysmon.BatteryTimeRemaining || s.BatteryTimeMinutes != 120 {
+		t.Fatalf("首次估算应立即显示 120, got mode=%v minutes=%d", s.BatteryTimeMode, s.BatteryTimeMinutes)
+	}
+	// 相差 2 分钟但距上次刷新不足 10 秒：不更新
+	if s := at(5, sysmon.BatteryTimeRemaining, 122); s.BatteryTimeMinutes != 120 {
+		t.Fatalf("10 秒内不应刷新: got %d, want 120", s.BatteryTimeMinutes)
+	}
+	// 已过 10 秒但差值仅 1 分钟：不更新
+	if s := at(10, sysmon.BatteryTimeRemaining, 121); s.BatteryTimeMinutes != 120 {
+		t.Fatalf("差值不足 2 分钟不应刷新: got %d, want 120", s.BatteryTimeMinutes)
+	}
+	// 差值 ≥2 分钟且距上次刷新 ≥10 秒：更新
+	if s := at(12, sysmon.BatteryTimeRemaining, 123); s.BatteryTimeMinutes != 123 {
+		t.Fatalf("应更新到 123, got %d", s.BatteryTimeMinutes)
+	}
+	// 更新后 10 秒内即使差值很大也不更新
+	if s := at(15, sysmon.BatteryTimeRemaining, 130); s.BatteryTimeMinutes != 123 {
+		t.Fatalf("更新后 10 秒内不应再次刷新: got %d, want 123", s.BatteryTimeMinutes)
+	}
+	if s := at(22, sysmon.BatteryTimeRemaining, 130); s.BatteryTimeMinutes != 130 {
+		t.Fatalf("满 10 秒且差值足够应更新到 130, got %d", s.BatteryTimeMinutes)
+	}
+	// 估算失效立即显示 --
+	if s := at(25, sysmon.BatteryTimeRemaining, -1); s.BatteryTimeMinutes != -1 || s.BatteryTimeMode != sysmon.BatteryTimeRemaining {
+		t.Fatalf("失效应立即显示 --, got mode=%v minutes=%d", s.BatteryTimeMode, s.BatteryTimeMinutes)
+	}
+	// 恢复有效后立即显示首个新值
+	if s := at(26, sysmon.BatteryTimeRemaining, 60); s.BatteryTimeMinutes != 60 {
+		t.Fatalf("恢复后应立即显示 60, got %d", s.BatteryTimeMinutes)
+	}
+	// 切换为充满模式：即使仍在 10 秒节流内且差值不足也立即切换
+	if s := at(27, sysmon.BatteryTimeToFull, 45); s.BatteryTimeMode != sysmon.BatteryTimeToFull || s.BatteryTimeMinutes != 45 {
+		t.Fatalf("模式切换应立即生效, got mode=%v minutes=%d", s.BatteryTimeMode, s.BatteryTimeMinutes)
+	}
+	if s := at(28, sysmon.BatteryTimeToFull, 43); s.BatteryTimeMinutes != 45 {
+		t.Fatalf("充满模式 10 秒内不应刷新: got %d, want 45", s.BatteryTimeMinutes)
+	}
+	if s := at(38, sysmon.BatteryTimeToFull, 43); s.BatteryTimeMinutes != 43 {
+		t.Fatalf("充满模式满 10 秒且差值足够应更新到 43, got %d", s.BatteryTimeMinutes)
+	}
+
+	d.reset()
+	if s := at(0, sysmon.BatteryTimeRemaining, 90); s.BatteryTimeMinutes != 90 {
+		t.Fatalf("reset 后首个估算应立即显示 90, got %d", s.BatteryTimeMinutes)
 	}
 }
 

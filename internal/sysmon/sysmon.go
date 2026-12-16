@@ -189,7 +189,8 @@ type Sampler struct {
 	batteryPath         []uint16
 	batteryPathResolved bool
 	batteryFullMWh      uint32
-	batteryRates        []int32
+	dischargeEMA        rateEMA // 放电（负功率）方向指数移动平均
+	chargeEMA           rateEMA // 充电（正功率）方向指数移动平均
 
 	last Snapshot
 }
@@ -256,7 +257,10 @@ func (s *Sampler) Sample() Snapshot {
 		if reading.hasRate {
 			snap.BatteryRateMW = reading.rateMW
 			snap.HasBatteryRate = true
-			s.recordBatteryRate(reading.rateMW)
+			s.observeBatteryRate(reading.rateMW)
+		} else {
+			s.dischargeEMA.tickOther()
+			s.chargeEMA.tickOther()
 		}
 		if reading.hasCapacity {
 			capacityMWh = reading.capacityMWh
@@ -266,6 +270,9 @@ func (s *Sampler) Sample() Snapshot {
 			fullMWh = reading.fullMWh
 			hasFull = true
 		}
+	} else {
+		s.dischargeEMA.tickOther()
+		s.chargeEMA.tickOther()
 	}
 	if !hasFull && s.batteryFullMWh > 0 {
 		fullMWh = s.batteryFullMWh

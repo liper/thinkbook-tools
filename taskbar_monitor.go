@@ -270,13 +270,15 @@ type taskbarMonitorManager struct {
 	displays          []taskbarDisplay
 	fellBackToPrimary bool
 	tickCount         uint64
+	battDisplay       batteryDisplayState
 }
 
 func newTaskbarMonitorManager(ownerHWND uintptr) *taskbarMonitorManager {
 	return &taskbarMonitorManager{
-		ownerHWND: ownerHWND,
-		cfg:       sysmon.DefaultConfig(),
-		sampler:   sysmon.NewSampler(),
+		ownerHWND:   ownerHWND,
+		cfg:         sysmon.DefaultConfig(),
+		sampler:     sysmon.NewSampler(),
+		battDisplay: batteryDisplayState{minutes: -1},
 	}
 }
 
@@ -440,10 +442,79 @@ func (m *taskbarMonitorManager) Stop() {
 	}
 }
 
+const (
+	batteryDisplayMinDeltaMinutes = 2
+	batteryDisplayRefreshInterval = 10 * time.Second
+)
+
+// batteryDisplayState 抑制剩余/充满时间文本的频繁跳动：
+// 同方向下仅当新估算与当前显示值相差至少 2 分钟、且距上次刷新至少 10 秒时才更新；
+// 方向切换或估算失效时立即同步，避免在「充满」标签下继续显示旧的剩余时间。
+type batteryDisplayState struct {
+	mode      sysmon.BatteryTimeMode
+	minutes   int
+	valid     bool
+	lastShown time.Time
+}
+
+func (d *batteryDisplayState) reset() {
+	*d = batteryDisplayState{minutes: -1}
+}
+
+func (d *batteryDisplayState) apply(snap sysmon.Snapshot, now time.Time) sysmon.Snapshot {
+	rawMode := snap.BatteryTimeMode
+	rawMinutes := snap.BatteryTimeMinutes
+	if rawMode == sysmon.BatteryTimeNone || rawMinutes < 0 {
+		rawMode = snap.BatteryTimeMode
+		if rawMode != sysmon.BatteryTimeRemaining && rawMode != sysmon.BatteryTimeToFull {
+			rawMode = sysmon.BatteryTimeNone
+		}
+		rawMinutes = -1
+	}
+
+	switch {
+	case rawMode != d.mode:
+		// 充放电方向切换：立即展示新方向对应的状态与时间
+		d.mode = rawMode
+		d.minutes = rawMinutes
+		d.valid = rawMinutes >= 0
+		d.lastShown = now
+	case !d.valid:
+		if rawMinutes >= 0 {
+			d.minutes = rawMinutes
+			d.valid = true
+			d.lastShown = now
+		} else {
+			d.minutes = -1
+		}
+	case rawMinutes < 0:
+		// 估算失效立即显示 "--"
+		d.minutes = -1
+		d.valid = false
+		d.lastShown = now
+	case d.valid:
+		diff := rawMinutes - d.minutes
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff >= batteryDisplayMinDeltaMinutes && now.Sub(d.lastShown) >= batteryDisplayRefreshInterval {
+			d.minutes = rawMinutes
+			d.lastShown = now
+		}
+	}
+
+	snap.BatteryTimeMode = d.mode
+	snap.BatteryTimeMinutes = -1
+	if d.valid {
+		snap.BatteryTimeMinutes = d.minutes
+	}
+	return snap
+}
+
 func (m *taskbarMonitorManager) snapshot() sysmon.Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.latest
+	return m.battDisplay.apply(m.latest, time.Now())
 }
 
 func (m *taskbarMonitorManager) startSampler() {
@@ -495,6 +566,7 @@ func (m *taskbarMonitorManager) stopSampler() {
 	ch := m.stopCh
 	m.stopCh = nil
 	m.running = false
+	m.battDisplay.reset()
 	m.mu.Unlock()
 	close(ch)
 }

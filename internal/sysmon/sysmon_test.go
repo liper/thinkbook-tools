@@ -269,62 +269,74 @@ func TestFormatBatteryPowerAndRemainingTime(t *testing.T) {
 	}
 }
 
-func TestBatteryRemainMinutesUsesRecent360Samples(t *testing.T) {
+func TestBatteryRateEMA(t *testing.T) {
+	// 首样本直接作为初值，后续按平滑系数逼近新值
+	e := rateEMA{}
+	e.add(-10000)
+	e.add(-20000)
+	want := -10000.0 + batteryRateEMAAlpha*(-10000.0)
+	if !e.active || math.Abs(e.valueMW-want) > 0.01 {
+		t.Fatalf("EMA after 2 samples = %v active=%v, want %v", e.valueMW, e.active, want)
+	}
+	for i := 0; i < 600; i++ {
+		e.add(-20000)
+	}
+	if math.Abs(e.valueMW-(-20000)) > 1 {
+		t.Fatalf("EMA 长期应收敛到稳定值 -20000, got %v", e.valueMW)
+	}
+
+	// 连续非本方向样本达到过期阈值后丢弃旧均值
+	stale := rateEMA{}
+	stale.add(5000)
+	for i := 0; i < batteryEMAExpireSamples-1; i++ {
+		stale.tickOther()
+	}
+	if !stale.active {
+		t.Fatalf("未达到过期阈值不应丢弃 EMA")
+	}
+	stale.tickOther()
+	if stale.active {
+		t.Fatalf("超过过期阈值应丢弃 EMA")
+	}
+}
+
+func TestBatteryTimeModesWithEMA(t *testing.T) {
+	// 放电：只有负功率样本影响剩余时间
 	s := NewSampler()
-	// 前 10 次采样应被滑动窗口淘汰，仅最近 batteryRateSamples 次（360 次）生效
-	for i := 0; i < 10; i++ {
-		s.recordBatteryRate(-1000)
+	for i := 0; i < 50; i++ {
+		s.observeBatteryRate(-10000)
 	}
-	for i := 0; i < batteryRateSamples; i++ {
-		s.recordBatteryRate(-10000) // -10 W
-	}
-	if len(s.batteryRates) != batteryRateSamples {
-		t.Fatalf("ring size = %d, want %d", len(s.batteryRates), batteryRateSamples)
+	for i := 0; i < 50; i++ {
+		s.observeBatteryRate(20000) // 正功率不应改变放电 EMA
 	}
 	// 50Wh / 10W = 5h = 300min
 	mins, ok := s.batteryRemainMinutes(50000, true)
 	if !ok || mins != 300 {
-		t.Fatalf("batteryRemainMinutes = %d ok=%v, want 300 true", mins, ok)
+		t.Fatalf("batteryRemainMinutes = %d ok=%v, want 300 true (放电 EMA 不应被正功率污染)", mins, ok)
 	}
-
 	if _, ok := s.batteryRemainMinutes(0, false); ok {
 		t.Fatalf("容量未知时不应估算剩余时长")
 	}
-
-	// 剩余时间计算应剔除为正的功率样本
-	mixed := NewSampler()
-	for i := 0; i < 60; i++ {
-		mixed.recordBatteryRate(20000) // 正功率不应参与剩余时间计算
+	// 正功率样本持续超过过期阈值后，旧的放电均值应失效
+	for i := 0; i < batteryEMAExpireSamples; i++ {
+		s.observeBatteryRate(20000)
 	}
-	for i := 0; i < 60; i++ {
-		mixed.recordBatteryRate(-10000)
-	}
-	mins, ok = mixed.batteryRemainMinutes(50000, true)
-	if !ok || mins != 300 {
-		t.Fatalf("混合样本剩余时长 = %d ok=%v, want 300 true", mins, ok)
+	if _, ok := s.batteryRemainMinutes(50000, true); ok {
+		t.Fatalf("放电 EMA 过期后不应继续估算剩余时长")
 	}
 
-	// 只有正功率样本时无法估算剩余时长
-	chargeOnly := NewSampler()
-	for i := 0; i < batteryRateSamples; i++ {
-		chargeOnly.recordBatteryRate(5000)
-	}
-	if _, ok := chargeOnly.batteryRemainMinutes(50000, true); ok {
-		t.Fatalf("仅正功率样本不应估算剩余时长")
-	}
-
-	// 充满时间计算应剔除为负的功率样本
+	// 充满：只有正功率样本影响充满时间
 	charge := NewSampler()
 	for i := 0; i < 100; i++ {
-		charge.recordBatteryRate(-30000) // 负功率不应参与充满时间计算
+		charge.observeBatteryRate(-30000) // 负功率不应影响充电 EMA
 	}
 	for i := 0; i < 20; i++ {
-		charge.recordBatteryRate(5000) // +5 W
+		charge.observeBatteryRate(5000) // +5 W
 	}
 	// 待充 25Wh / 5W = 5h = 300min
 	mins, ok = charge.batteryChargeToFullMinutes(25000, true)
 	if !ok || mins != 300 {
-		t.Fatalf("batteryChargeToFullMinutes = %d ok=%v, want 300 true", mins, ok)
+		t.Fatalf("batteryChargeToFullMinutes = %d ok=%v, want 300 true (充电 EMA 不应被负功率污染)", mins, ok)
 	}
 	if _, ok := charge.batteryChargeToFullMinutes(25000, false); ok {
 		t.Fatalf("待充容量未知时不应估算充满时间")
@@ -332,23 +344,30 @@ func TestBatteryRemainMinutesUsesRecent360Samples(t *testing.T) {
 	if _, ok := charge.batteryChargeToFullMinutes(0, true); !ok {
 		t.Fatalf("已充满时应返回 0 分钟")
 	}
+
+	// 仅负功率时不应估算充满时间
 	discharge := NewSampler()
 	for i := 0; i < 20; i++ {
-		discharge.recordBatteryRate(-10000)
+		discharge.observeBatteryRate(-10000)
 	}
 	if _, ok := discharge.batteryChargeToFullMinutes(25000, true); ok {
 		t.Fatalf("仅负功率样本不应估算充满时间")
 	}
 
+	// 接近 0 的功率不估算
 	idle := NewSampler()
 	for i := 0; i < 10; i++ {
-		idle.recordBatteryRate(-20)
+		idle.observeBatteryRate(-20)
 	}
 	if _, ok := idle.batteryRemainMinutes(50000, true); ok {
 		t.Fatalf("接近 0 的平均功率不应估算剩余时长")
 	}
-	if _, ok := idle.batteryChargeToFullMinutes(25000, true); ok {
-		t.Fatalf("没有正功率样本不应估算充满时间")
+	tiny := NewSampler()
+	for i := 0; i < 10; i++ {
+		tiny.observeBatteryRate(30)
+	}
+	if _, ok := tiny.batteryChargeToFullMinutes(25000, true); ok {
+		t.Fatalf("接近 0 的充电功率不应估算充满时间")
 	}
 }
 
