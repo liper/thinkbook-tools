@@ -4,7 +4,7 @@
 ![Go](https://img.shields.io/badge/Go-1.21%2B-00ADD8)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-专为联想 ThinkBook / IdeaPad / Yoga 等使用 `AcpiVpc.sys`（`\\.\EnergyDrv`）驱动的笔记本设计的**零依赖、纯 Go 原生 Windows 系统托盘与命令行工具**，无需安装或常驻联想电脑管家 / Lenovo Vantage，即可随时切换充电模式、性能模式、关机 USB 供电、开盖开机并实时查看电池健康度。
+专为联想 ThinkBook / IdeaPad / Yoga 等使用 `AcpiVpc.sys`（`\\.\EnergyDrv`）驱动的笔记本设计的**零依赖、纯 Go 原生 Windows 系统托盘与命令行工具**，无需安装或常驻联想电脑管家 / Lenovo Vantage，即可随时切换充电模式、性能模式、关机 USB 供电、开盖开机，实时查看电池健康度，并在任务栏常驻显示网速、CPU / 内存占用与电池功率 / 剩余时间。
 
 ## 界面预览
 
@@ -15,7 +15,7 @@
 - **零外部依赖、零 CGO、日常无需管理员权限**：仅使用 Go 标准库调用 Win32 API，单文件 `.exe`，内存占用极低。
 - **高分屏原生清晰渲染**：内置 Per-Monitor V2 DPI 感知与 ComCtl32 v6 清单，在 150% / 200% 及多屏混合缩放环境下托盘菜单与图标均原生锐利显示。
 - **Windows 11 风格自定义圆角托盘面板**：
-  - 点击托盘图标弹出高分屏原生圆角控制面板（自动跟随 Windows 浅色 / 深色主题），支持连续点击切换充电模式、性能模式与快捷开关**原地刷新不关闭**，点击外部区域或按 `Esc` 自动收起
+  - 点击托盘图标弹出高分屏原生圆角控制面板（自动跟随 Windows 浅色 / 深色主题），支持连续点击切换充电模式、性能模式与快捷开关**原地刷新不关闭**，点击外部区域或按 `Esc` 自动收起；按住顶部标题区域（按钮除外）可拖拽移动面板
   - **应用主图标**：ThinkBook 风格深色能量徽章（内嵌多分辨率 `.exe` 图标、托盘与面板标题栏一致展示）
   - **电池健康度监控**（心形脉搏动态图标）：直接展示电量、健康度 %、循环次数与实时温度，点击卡片可弹出完整电池健康报告（设计/满充容量、电压、充放电功率、电芯厂商、序列号、出厂及首用日期）
   - **充电模式**（三段式一键切换，电池状态图标）：养护 / 常规 / 快充
@@ -23,6 +23,10 @@
   - **插拔电自动场景联动**：内置「插拔电联动」开关与配置页，插电 / 离电自动切换性能模式与笔记本内置屏刷新率（默认插电「智能 + 120Hz」、离电「节能 + 60Hz」，仅作用于内置屏，支持自定义且仅在电源状态变化时触发，不干扰手动临时调整）
   - **关机 USB 供电（Always-On USB）**：免管理员权限直接切换开关
   - **开盖开机（Flip to Boot）**：读写 UEFI 变量 `FBSWIF`；普通权限下点击「切换」按需 UAC 提权弹窗查看/切换，以管理员启动托盘时直接开关切换
+- **任务栏系统监控（多显示器）**：
+  - 将监控窗格嵌入主屏 / 副屏任务栏，每 500ms 刷新，可独立开关并拖拽排序三类显示项目：**网速**（↑ / ↓ 实时速率）、**性能**（CPU / 内存占用率）、**电量**（电池充放电功率 + 预计剩余 / 充满时间）；配置页列表从上到下的顺序对应任务栏从左到右的列顺序，开关或排序变更会立即同步到任务栏
+  - 显示位置支持「仅主屏 / 指定副屏 / 全部屏幕」，指定副屏断开时自动临时回退主屏；自动跟随 Windows 11 任务栏深浅色与强调色；双击监控区打开任务管理器，右键监控区直接进入任务栏监控配置页；配置保存于 `HKCU\Software\ThinkBookTools\TaskbarMonitor`
+  - 电池时间估算：放电（负功率）与充电（正功率）各自维护独立的指数移动平均（EMA，α = 1/60，约 30 秒时间常数，互不污染，长时间无同号样本后自动失效）；放电显示「剩余」使用时长，充电显示「充满」所需时长；展示层带 2 分钟滞回与 10 秒刷新节流，文本不再频繁跳动
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限。
 - **定时提醒**：在面板「定时提醒」页用原生日期时间控件选择时间（上下微调或键盘直接输入），并填写不超过 20 个字的文字，到点通过 Windows 托盘气泡提醒；重复方式支持「不重复 / 每天 / 自定义（勾选周一至周日）」，选择前两者时星期不可编辑，并自动全部取消或全部选中（选中态仍显示，仅呈锁定色并带提示）；「不重复」提醒触发后自动从列表移除。数据存于 `%APPDATA%\ThinkBookTools\reminders.json`，错过补发窗口（2 分钟）不补发。
@@ -38,7 +42,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行 `thinkbook-tools.exe`，点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情。
+直接双击运行 `thinkbook-tools.exe`，点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
 
 ### 2. 命令行模式
 
@@ -107,7 +111,9 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 ├── doc.go                      # 程序说明（package main 文档）
 ├── main.go                     # 程序入口与 CLI 子命令
 ├── tray.go                     # 系统托盘生命周期与事件分发
-├── flyout.go / flyout_test.go  # Windows 11 风格自定义圆角浮层面板（深浅色主题、双缓冲高 DPI 绘制）
+├── taskbar_monitor.go / taskbar_monitor_test.go # 任务栏监控：嵌入主/副屏任务栏、分层窗口绘制、采样调度与展示防抖
+├── flyout.go / flyout_test.go  # Windows 11 风格自定义圆角浮层面板（深浅色主题、双缓冲高 DPI 绘制、头部拖拽）
+├── flyout_taskbar.go           # 任务栏监控配置页（显示位置、副屏列表、显示项目开关与拖拽排序）
 ├── flyout_reminder.go / flyout_reminder_test.go # 定时提醒页（内嵌时间选择控件与文本框、星期勾选、提醒列表）
 ├── remindertray.go            # 提醒调度、到点气泡通知与列表增删改
 ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
@@ -123,6 +129,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 │   │   ├── fliptoboot.go       # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
 │   │   └── autoscene.go / *_test.go   # 插拔电自动场景联动策略
 │   ├── reminder/               # 提醒模型、重复规则与 JSON 持久化（纯逻辑，可单测）
+│   ├── sysmon/                 # 系统监控采样（网速/CPU/内存/电池功率与剩余时间）与任务栏监控配置持久化
 │   ├── autostart/autostart.go  # 当前用户开机自启管理
 │   └── winreg/winreg.go        # 注册表读写原语（DWORD / REG_SZ / 子键生命周期）
 ├── resource_windows_amd64.syso # 内嵌多分辨率应用图标与 ComCtl32 v6 / DPI 清单
@@ -145,6 +152,10 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
    - `0x0A` / `0x0B`：开启 / 关闭关机 USB 供电
 4. **电池健康度与温度**：融合 Windows 原生电池接口（`SetupDiGetClassDevs(GUID_DEVCLASS_BATTERY)` + `IOCTL_BATTERY_QUERY_INFORMATION` / `STATUS`）与 `\\.\EnergyDrv` 智能电池接口（`0x83102138` 83 字节结构体获取温度/电芯厂商/出厂及首用日期，`0x83102120` 循环次数兜底）。
 5. **开盖开机（Flip to Boot）**：启用进程令牌 `SeSystemEnvironmentPrivilege` 后调用 `Get/SetFirmwareEnvironmentVariableExW` 读写 UEFI NVRAM 变量 `FBSWIF`（GUID `{d743491e-f484-4952-a87d-8d5dd189b70c}`，第 0 字节 `0x01` 开 / `0x00` 关）。
+6. **任务栏系统监控**：
+   - **数据采集**：`GetIfTable2` 统计活跃物理网卡收发字节差得到上下行速率；CPU 优先读取 PDH 英文计数器 `\Processor Information(_Total)\% Processor Utility`（失败回退 `% Processor Time` 或 `GetSystemTimes` 差值）；`GlobalMemoryStatusEx` 读取内存占用；电池功率与容量通过原生电池设备 IOCTL `IOCTL_BATTERY_QUERY_STATUS` / `INFORMATION` 读取，剩余电量来自 `GetSystemPowerStatus`。
+   - **时间估算**：功率按正负拆分为充电 / 放电两个方向的指数移动平均，剩余时间 = 当前剩余容量 ÷ 放电平均功率，充满时间 = 待充容量 ÷ 充电平均功率；展示层只在新估算与当前显示相差 ≥2 分钟且距上次刷新 ≥10 秒时更新文本。
+   - **窗口嵌入与绘制**：`SetParent` 将子窗口挂载到 `Shell_TrayWnd` / `Shell_SecondaryTrayWnd` 并定位在通知区域 / 时钟左侧，`WS_EX_LAYERED` + `UpdateLayeredWindow` 透明绘制文字；深浅色跟随任务栏注册表项 `SystemUsesLightTheme`，支持 Explorer 重启、休眠唤醒、显示器热插拔与 DPI 变化后的自动重建。
 
 ## 注意事项与免责声明
 
