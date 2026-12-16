@@ -167,6 +167,53 @@ func TestFlyoutPositionClamping(t *testing.T) {
 	}
 }
 
+func TestFlyoutHeaderDragRegion(t *testing.T) {
+	mid := func(r rect) (int32, int32) {
+		return (r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2
+	}
+	for _, dpi := range []int{96, 120, 144, 192} {
+		fw := &flyoutWindow{app: &trayApp{}, dpi: dpi, layout: computeFlyoutLayout(dpi)}
+		fw.rebuildHitRegions()
+		L := fw.layout
+
+		titleX, titleY := mid(L.headerTitle)
+		if !fw.canDragFrom(titleX, titleY) {
+			t.Fatalf("dpi=%d 主视图标题区应可拖拽", dpi)
+		}
+		for name, btn := range map[string]rect{"刷新": L.btnRefresh, "退出": L.btnExit, "电池卡片": L.batteryCard} {
+			bx, by := mid(btn)
+			if fw.canDragFrom(bx, by) {
+				t.Fatalf("dpi=%d %s 不应触发拖拽", dpi, name)
+			}
+		}
+		headerY := scaleDIP(flyoutDragHeaderDIP, dpi)
+		if fw.canDragFrom(-1, titleY) || fw.canDragFrom(titleX, -1) || fw.canDragFrom(L.width, titleY) || fw.canDragFrom(titleX, headerY) {
+			t.Fatalf("dpi=%d 越界坐标不应触发拖拽", dpi)
+		}
+
+		for _, view := range []flyoutView{flyoutViewBatteryDetail, flyoutViewAutoScene, flyoutViewReminder, flyoutViewTaskbarMonitor} {
+			fw.view = view
+			fw.rebuildHitRegions()
+			dx, dy := mid(L.detailTitle)
+			if !fw.canDragFrom(dx, dy) {
+				t.Fatalf("dpi=%d view=%v 子页标题区应可拖拽", dpi, view)
+			}
+			bx, by := mid(L.detailBackBtn)
+			if fw.canDragFrom(bx, by) {
+				t.Fatalf("dpi=%d view=%v 返回按钮不应触发拖拽", dpi, view)
+			}
+		}
+	}
+}
+
+func TestFlyoutDragTargetOffset(t *testing.T) {
+	fw := &flyoutWindow{dragWinX: -1920, dragWinY: 100, dragCursor: point{X: -1800, Y: 150}}
+	x, y := fw.dragTarget(point{X: -1750, Y: 180})
+	if x != -1870 || y != 130 {
+		t.Fatalf("dragTarget = (%d,%d), want (-1870,130)", x, y)
+	}
+}
+
 func TestFlyoutWindowCreateAndRenderCanvas(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

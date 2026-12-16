@@ -28,6 +28,7 @@ const (
 	wmKeyDown                     = 0x0100
 	wmMouseMove                   = 0x0200
 	wmLButtonDown                 = 0x0201
+	wmCaptureChanged              = 0x0215
 	wmMouseWheel                  = 0x020A
 	wmMouseLeave                  = 0x02A3
 	wmSetCursor                   = 0x0020
@@ -87,6 +88,7 @@ const (
 	flyoutWidthDIP                = 312
 	flyoutHeightDIP               = 518
 	flyoutEdgeMarginDIP           = 10
+	flyoutDragHeaderDIP           = 44
 	flyoutDismissDebounceTimeout  = 260 * time.Millisecond
 )
 
@@ -102,6 +104,8 @@ var (
 	procLoadCursorW                   = modUser32.NewProc("LoadCursorW")
 	procSetCursor                     = modUser32.NewProc("SetCursor")
 	procTrackMouseEvent               = modUser32.NewProc("TrackMouseEvent")
+	procSetCapture                    = modUser32.NewProc("SetCapture")
+	procReleaseCapture                = modUser32.NewProc("ReleaseCapture")
 	procScreenToClient                = modUser32.NewProc("ScreenToClient")
 	procMonitorFromRect               = modUser32.NewProc("MonitorFromRect")
 	procGetMonitorInfoW               = modUser32.NewProc("GetMonitorInfoW")
@@ -885,6 +889,10 @@ type flyoutWindow struct {
 	hoverAction     flyoutAction
 	pressedAction   flyoutAction
 	trackingMouse   bool
+	dragging        bool
+	dragCursor      point
+	dragWinX        int32
+	dragWinY        int32
 	busy            bool
 	busyKind        flyoutAction
 	lastHiddenAt    time.Time
@@ -1192,6 +1200,10 @@ func (f *flyoutWindow) hide() {
 	f.hoverAction = actNone
 	f.pressedAction = actNone
 	f.trackingMouse = false
+	if f.dragging {
+		f.dragging = false
+		procReleaseCapture.Call()
+	}
 	f.lastHiddenAt = time.Now()
 	f.destroyReminderEdits()
 	procShowWindow.Call(f.hwnd, swHide)
@@ -1676,6 +1688,44 @@ func (f *flyoutWindow) runAsync(kind flyoutAction, work func() error) {
 
 // ---------- 窗口过程 ----------
 
+// canDragFrom 判定头部区域内、且不落在任何交互命中区上的位置可开始拖拽。
+func (f *flyoutWindow) canDragFrom(x, y int32) bool {
+	if x < 0 || y < 0 || x >= f.layout.width || y >= scaleDIP(flyoutDragHeaderDIP, f.dpi) {
+		return false
+	}
+	return f.hitTest(x, y) == actNone
+}
+
+func (f *flyoutWindow) beginDrag() {
+	var pt point
+	if ret, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ret == 0 {
+		return
+	}
+	var wr rect
+	if ret, _, _ := procGetWindowRect.Call(f.hwnd, uintptr(unsafe.Pointer(&wr))); ret == 0 {
+		return
+	}
+	f.dragging = true
+	f.dragCursor = pt
+	f.dragWinX = wr.Left
+	f.dragWinY = wr.Top
+	f.pressedAction = actNone
+	f.hoverAction = actNone
+	procSetCapture.Call(f.hwnd)
+}
+
+func (f *flyoutWindow) endDrag() {
+	if !f.dragging {
+		return
+	}
+	f.dragging = false
+	procReleaseCapture.Call()
+}
+
+func (f *flyoutWindow) dragTarget(cursor point) (x, y int32) {
+	return f.dragWinX + (cursor.X - f.dragCursor.X), f.dragWinY + (cursor.Y - f.dragCursor.Y)
+}
+
 func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	// 无边框 DWM 帧处理必须在创建阶段即生效（早于 globalFlyout 赋值）
 	switch message {
@@ -1743,6 +1793,14 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 			}
 
 		case wmMouseMove:
+			if f.dragging {
+				var pt point
+				if ret, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ret != 0 {
+					nx, ny := f.dragTarget(pt)
+					procSetWindowPos.Call(f.hwnd, 0, uintptr(nx), uintptr(ny), 0, 0, uintptr(swpNoSize|swpNoZOrder|swpNoActivate))
+				}
+				return 0
+			}
 			if !f.trackingMouse {
 				tme := trackMouseEventStruct{
 					CbSize:    uint32(unsafe.Sizeof(trackMouseEventStruct{})),
@@ -1763,10 +1821,19 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 
 		case wmMouseLeave:
 			f.trackingMouse = false
+			if f.dragging {
+				return 0
+			}
 			if f.hoverAction != actNone || f.pressedAction != actNone {
 				f.hoverAction = actNone
 				f.pressedAction = actNone
 				f.repaint()
+			}
+			return 0
+
+		case wmCaptureChanged:
+			if f.dragging {
+				f.dragging = false
 			}
 			return 0
 
@@ -1779,6 +1846,10 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 		case wmLButtonDown:
 			x := int32(int16(lParam & 0xFFFF))
 			y := int32(int16((lParam >> 16) & 0xFFFF))
+			if f.canDragFrom(x, y) {
+				f.beginDrag()
+				return 0
+			}
 			f.pressedAction = f.hitTest(x, y)
 			if f.pressedAction != actNone {
 				f.repaint()
@@ -1786,6 +1857,10 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 			return 0
 
 		case wmLButtonUp:
+			if f.dragging {
+				f.endDrag()
+				return 0
+			}
 			x := int32(int16(lParam & 0xFFFF))
 			y := int32(int16((lParam >> 16) & 0xFFFF))
 			released := f.hitTest(x, y)
