@@ -309,13 +309,13 @@ func TestMetricPercentTextColor(t *testing.T) {
 		normal  rgba
 		want    rgba
 	}{
-		{"深色低负载绿色", 0, white, rgba{74, 222, 128, 255}},
-		{"深色59绿色", 59, white, rgba{74, 222, 128, 255}},
+		{"深色0默认色", 0, white, white},
+		{"深色59默认色", 59, white, white},
 		{"深色60琥珀色", 60, white, rgba{251, 191, 36, 255}},
 		{"深色84琥珀色", 84, white, rgba{251, 191, 36, 255}},
 		{"深色85红色", 85, white, rgba{248, 113, 113, 255}},
 		{"深色100红色", 100, white, rgba{248, 113, 113, 255}},
-		{"浅色59深绿", 59, black, rgba{21, 128, 61, 255}},
+		{"浅色59默认色", 59, black, black},
 		{"浅色60深琥珀", 60, black, rgba{180, 83, 9, 255}},
 		{"浅色85深红", 85, black, rgba{185, 28, 28, 255}},
 	}

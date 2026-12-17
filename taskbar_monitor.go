@@ -274,7 +274,7 @@ func batteryPowerTextColor(rateMW int32, hasRate bool, normal rgba) rgba {
 	return pickTaskbarColor(normal, rgba{251, 146, 60, 255}, rgba{194, 65, 12, 255}) // #FB923C / #C2410C
 }
 
-// metricPercentTextColor 按占用率返回 CPU / 内存文字颜色：<60% 绿色、60%-84% 琥珀色、>=85% 红色。
+// metricPercentTextColor 按占用率返回 CPU / 内存文字颜色：<60% 默认色、60%-84% 琥珀色、>=85% 红色。
 func metricPercentTextColor(percent int, normal rgba) rgba {
 	switch {
 	case percent >= 85:
@@ -282,7 +282,7 @@ func metricPercentTextColor(percent int, normal rgba) rgba {
 	case percent >= 60:
 		return pickTaskbarColor(normal, rgba{251, 191, 36, 255}, rgba{180, 83, 9, 255}) // #FBBF24 / #B45309
 	default:
-		return pickTaskbarColor(normal, rgba{74, 222, 128, 255}, rgba{21, 128, 61, 255}) // #4ADE80 / #15803D
+		return normal
 	}
 }
 
