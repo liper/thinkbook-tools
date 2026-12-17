@@ -254,6 +254,38 @@ func taskbarTextColor() rgba {
 	return rgba{255, 255, 255, 255}
 }
 
+// pickTaskbarColor 根据当前任务栏文字颜色判断底色深浅：白色文字对应深色任务栏，黑色文字对应浅色任务栏。
+func pickTaskbarColor(normal, onDark, onLight rgba) rgba {
+	if relativeLuminance(normal) > 0.5 {
+		return onDark
+	}
+	return onLight
+}
+
+// batteryPowerTextColor 按充放电方向返回电池功率文字颜色：
+// 充电绿色、放电橙色，零功率或无效读数沿用任务栏默认文字色；深浅色任务栏分别使用高对比度色值。
+func batteryPowerTextColor(rateMW int32, hasRate bool, normal rgba) rgba {
+	if !hasRate || rateMW == 0 {
+		return normal
+	}
+	if rateMW > 0 {
+		return pickTaskbarColor(normal, rgba{74, 222, 128, 255}, rgba{21, 128, 61, 255}) // #4ADE80 / #15803D
+	}
+	return pickTaskbarColor(normal, rgba{251, 146, 60, 255}, rgba{194, 65, 12, 255}) // #FB923C / #C2410C
+}
+
+// metricPercentTextColor 按占用率返回 CPU / 内存文字颜色：<60% 绿色、60%-84% 琥珀色、>=85% 红色。
+func metricPercentTextColor(percent int, normal rgba) rgba {
+	switch {
+	case percent >= 85:
+		return pickTaskbarColor(normal, rgba{248, 113, 113, 255}, rgba{185, 28, 28, 255}) // #F87171 / #B91C1C
+	case percent >= 60:
+		return pickTaskbarColor(normal, rgba{251, 191, 36, 255}, rgba{180, 83, 9, 255}) // #FBBF24 / #B45309
+	default:
+		return pickTaskbarColor(normal, rgba{74, 222, 128, 255}, rgba{21, 128, 61, 255}) // #4ADE80 / #15803D
+	}
+}
+
 // taskbarMonitorManager 管理后台 500ms 采集循环与所有已挂载的任务栏监控窗口。
 // 所有窗口操作均在主 UI 线程执行。
 type taskbarMonitorManager struct {
@@ -784,7 +816,7 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 		p.perfNameW = maxInt32(measureTextWidth(refDC, p.font, "CPU"), measureTextWidth(refDC, p.font, "内存"))
 		p.perfValW = measureTextWidth(refDC, p.font, "100%")
 		p.batteryNameW = maxInt32(measureTextWidth(refDC, p.font, "功率"), maxInt32(measureTextWidth(refDC, p.font, "剩余"), maxInt32(measureTextWidth(refDC, p.font, "充满"), measureTextWidth(refDC, p.font, "状态"))))
-		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "+99.9 W"), maxInt32(measureTextWidth(refDC, p.font, "-99.9 W"), maxInt32(measureTextWidth(refDC, p.font, "99h59m"), maxInt32(measureTextWidth(refDC, p.font, "已充满"), measureTextWidth(refDC, p.font, "已停充")))))
+		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "99.9 W"), maxInt32(measureTextWidth(refDC, p.font, "99h59m"), maxInt32(measureTextWidth(refDC, p.font, "已充满"), measureTextWidth(refDC, p.font, "已停充"))))
 		p.spaceW = measureTextWidth(refDC, p.font, " ")
 		p.colonW = measureTextWidth(refDC, p.font, ":")
 	} else {
@@ -793,7 +825,7 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 		p.perfNameW = scaleDIP(28, dpi)
 		p.perfValW = scaleDIP(30, dpi)
 		p.batteryNameW = scaleDIP(28, dpi)
-		p.batteryValW = scaleDIP(50, dpi)
+		p.batteryValW = scaleDIP(48, dpi)
 		p.spaceW = scaleDIP(4, dpi)
 		p.colonW = scaleDIP(4, dpi)
 	}
@@ -1059,15 +1091,19 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 		}
 		var nameW, valW int32
 		var topName, bottomName, topVal, bottomVal string
+		topValCol, bottomValCol := textCol, textCol
 		switch kind {
 		case sysmon.ItemPerf:
 			nameW, valW = p.perfNameW, p.perfValW
 			topName, topVal = "CPU", cpuStr
 			bottomName, bottomVal = "内存", memStr
+			topValCol = metricPercentTextColor(snap.CPUPercent, textCol)
+			bottomValCol = metricPercentTextColor(snap.MemPercent, textCol)
 		case sysmon.ItemBattery:
 			nameW, valW = p.batteryNameW, p.batteryValW
 			topName, topVal = "功率", powerStr
 			bottomName, bottomVal = remainLabel, remainStr
+			topValCol = batteryPowerTextColor(snap.BatteryRateMW, snap.HasBatteryRate && !snap.BatteryRateRelative, textCol)
 
 		default:
 			nameW, valW = p.netNameW, p.netValW
@@ -1079,10 +1115,10 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 		valX := colonX + p.colonW + p.spaceW
 		drawTaskbarText(p.ts, p.canvas, p.font, rect{nameX, row0Top, nameX + nameW, row0Bot}, topName, textCol, dtLeft)
 		drawTaskbarText(p.ts, p.canvas, p.font, rect{colonX, row0Top, colonX + p.colonW, row0Bot}, ":", textCol, dtCenter)
-		drawTaskbarText(p.ts, p.canvas, p.font, rect{valX, row0Top, valX + valW, row0Bot}, topVal, textCol, dtRight)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{valX, row0Top, valX + valW, row0Bot}, topVal, topValCol, dtRight)
 		drawTaskbarText(p.ts, p.canvas, p.font, rect{nameX, row1Top, nameX + nameW, row1Bot}, bottomName, textCol, dtLeft)
 		drawTaskbarText(p.ts, p.canvas, p.font, rect{colonX, row1Top, colonX + p.colonW, row1Bot}, ":", textCol, dtCenter)
-		drawTaskbarText(p.ts, p.canvas, p.font, rect{valX, row1Top, valX + valW, row1Bot}, bottomVal, textCol, dtRight)
+		drawTaskbarText(p.ts, p.canvas, p.font, rect{valX, row1Top, valX + valW, row1Bot}, bottomVal, bottomValCol, dtRight)
 		x = valX + valW
 	}
 

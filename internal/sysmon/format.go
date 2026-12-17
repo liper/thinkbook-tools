@@ -86,25 +86,16 @@ func FormatPercent(pct int) string {
 }
 
 // FormatBatteryPower 格式化电池充放电功率（rateMW 来自电池驱动，充电为正、放电为负）。
+// 输出不带正负号，充放电方向由调用方按符号用颜色区分。
 func FormatBatteryPower(rateMW int32, hasRate bool) string {
 	if !hasRate {
 		return "--"
 	}
-	w := float64(rateMW) / 1000.0
-	switch {
-	case rateMW > 0:
-		if w >= 99.95 {
-			return fmt.Sprintf("+%.0f W", w)
-		}
-		return fmt.Sprintf("+%.1f W", w)
-	case rateMW < 0:
-		if w <= -99.95 {
-			return fmt.Sprintf("%.0f W", w)
-		}
-		return fmt.Sprintf("%.1f W", w)
-	default:
-		return "0.0 W"
+	w := math.Abs(float64(rateMW)) / 1000.0
+	if w >= 99.95 {
+		return fmt.Sprintf("%.0f W", w)
 	}
+	return fmt.Sprintf("%.1f W", w)
 }
 
 // FormatBatteryRemainingTime 格式化预计剩余使用时长（分钟），未知返回 "--"。

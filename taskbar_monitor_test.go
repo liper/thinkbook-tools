@@ -276,6 +276,56 @@ func TestBatteryDisplayHysteresisAndThrottle(t *testing.T) {
 	}
 }
 
+func TestBatteryPowerTextColor(t *testing.T) {
+	white := rgba{255, 255, 255, 255}
+	black := rgba{0, 0, 0, 255}
+	cases := []struct {
+		name   string
+		rateMW int32
+		has    bool
+		normal rgba
+		want   rgba
+	}{
+		{"深色任务栏充电显示绿色", 12000, true, white, rgba{74, 222, 128, 255}},
+		{"深色任务栏放电显示橙色", -8000, true, white, rgba{251, 146, 60, 255}},
+		{"浅色任务栏充电显示深绿", 12000, true, black, rgba{21, 128, 61, 255}},
+		{"浅色任务栏放电显示深橙", -8000, true, black, rgba{194, 65, 12, 255}},
+		{"零功率保持默认字色", 0, true, white, white},
+		{"无有效读数保持默认字色", 12000, false, white, white},
+	}
+	for _, tc := range cases {
+		if got := batteryPowerTextColor(tc.rateMW, tc.has, tc.normal); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMetricPercentTextColor(t *testing.T) {
+	white := rgba{255, 255, 255, 255}
+	black := rgba{0, 0, 0, 255}
+	cases := []struct {
+		name    string
+		percent int
+		normal  rgba
+		want    rgba
+	}{
+		{"深色低负载绿色", 0, white, rgba{74, 222, 128, 255}},
+		{"深色59绿色", 59, white, rgba{74, 222, 128, 255}},
+		{"深色60琥珀色", 60, white, rgba{251, 191, 36, 255}},
+		{"深色84琥珀色", 84, white, rgba{251, 191, 36, 255}},
+		{"深色85红色", 85, white, rgba{248, 113, 113, 255}},
+		{"深色100红色", 100, white, rgba{248, 113, 113, 255}},
+		{"浅色59深绿", 59, black, rgba{21, 128, 61, 255}},
+		{"浅色60深琥珀", 60, black, rgba{180, 83, 9, 255}},
+		{"浅色85深红", 85, black, rgba{185, 28, 28, 255}},
+	}
+	for _, tc := range cases {
+		if got := metricPercentTextColor(tc.percent, tc.normal); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestBatteryTimeDisplayText(t *testing.T) {
 	cases := []struct {
 		name      string
