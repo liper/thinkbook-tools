@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package app
 
 import (
 	"bytes"
@@ -8,6 +8,8 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"unsafe"
 
@@ -317,9 +319,14 @@ func TestAppIconSyso(t *testing.T) {
 		t.Fatalf("unexpectedly small syso: %d bytes", len(data))
 	}
 	if os.Getenv("GENERATE_SYSO") == "1" {
-		if err := os.WriteFile("resource_windows_amd64.syso", data, 0644); err != nil {
+		_, thisFile, _, ok := runtime.Caller(0)
+		if !ok {
+			t.Fatalf("locate icon_test.go failed")
+		}
+		sysoPath := filepath.Join(filepath.Dir(thisFile), "..", "..", "resource_windows_amd64.syso")
+		if err := os.WriteFile(sysoPath, data, 0644); err != nil {
 			t.Fatalf("write resource_windows_amd64.syso failed: %v", err)
 		}
-		t.Logf("wrote resource_windows_amd64.syso (%d bytes)", len(data))
+		t.Logf("wrote %s (%d bytes)", sysoPath, len(data))
 	}
 }

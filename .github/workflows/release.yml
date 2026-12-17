@@ -48,7 +48,7 @@ jobs:
           $ver = $env:GITHUB_REF_NAME
           $exe = "thinkbook-tools-$ver.exe"
           "exe=$exe" >> $env:GITHUB_OUTPUT
-          $ldflags = "-H=windowsgui -s -w -X main.appVersion=$ver"
+          $ldflags = "-H=windowsgui -s -w -X thinkbook-tools/internal/app.appVersion=$ver"
           go build -trimpath -ldflags $ldflags -o $exe .
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
           "$hash  $exe" | Out-File -Encoding ascii -NoNewline SHA256SUMS.txt

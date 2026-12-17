@@ -103,25 +103,27 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 如修改了 [icon.go](icon.go) 中的应用图标或 [icon_test.go](icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
 
 ```powershell
-$env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENERATE_SYSO
+$env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-Item Env:GENERATE_SYSO
 ```
 
 ## 项目结构
 
 ```text
 .
-├── doc.go                      # 程序说明（package main 文档）
-├── main.go                     # 程序入口与 CLI 子命令
-├── tray.go                     # 系统托盘生命周期与事件分发
-├── taskbar_monitor.go / taskbar_monitor_test.go # 任务栏监控：嵌入主/副屏任务栏、分层窗口绘制、采样调度与展示防抖
-├── flyout.go / flyout_test.go  # Windows 11 风格自定义圆角浮层面板（深浅色主题、双缓冲高 DPI 绘制、头部拖拽）
-├── flyout_taskbar.go           # 任务栏监控配置页（显示位置、副屏列表、显示项目开关与拖拽排序）
-├── flyout_reminder.go / flyout_reminder_test.go # 定时提醒页（内嵌时间选择控件与文本框、星期勾选、提醒列表）
-├── remindertray.go            # 提醒调度、到点气泡通知与列表增删改
-├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
-├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
-├── version.go                  # 版本号兜底值（构建时由 tag 通过 -ldflags 注入）
+├── main.go                     # 唯一根目录 Go 入口（转调 internal/app.Run）
 ├── internal/
+│   ├── app/                    # 托盘、浮层面板、任务栏监控、CLI 与资源绘制
+│   │   ├── doc.go              # 包说明
+│   │   ├── main.go             # Run 入口与 CLI 子命令
+│   │   ├── tray.go             # 系统托盘生命周期与事件分发
+│   │   ├── taskbar_monitor.go / taskbar_monitor_test.go # 任务栏监控：嵌入主/副屏任务栏、分层窗口绘制、采样调度与展示防抖
+│   │   ├── flyout.go / flyout_test.go  # Windows 11 风格自定义圆角浮层面板（深浅色主题、双缓冲高 DPI 绘制、头部拖拽）
+│   │   ├── flyout_taskbar.go   # 任务栏监控配置页（显示位置、副屏列表、显示项目开关与拖拽排序）
+│   │   ├── flyout_reminder.go / flyout_reminder_test.go # 定时提醒页（内嵌时间选择控件与文本框、星期勾选、提醒列表）
+│   │   ├── remindertray.go     # 提醒调度、到点气泡通知与列表增删改
+│   │   ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
+│   │   ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
+│   │   └── version.go          # 版本号兜底值（构建时由 tag 通过 -ldflags 注入）
 │   ├── hw/                     # 硬件与固件控制层（不依赖任何 UI）
 │   │   ├── doc.go              # 包说明
 │   │   ├── winapi.go           # 本包统一声明的 Win32 模块句柄

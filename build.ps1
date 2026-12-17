@@ -33,7 +33,7 @@ if ($gitCmd) {
     $ErrorActionPreference = $prevErrorAction
     if ($tagExit -eq 0 -and $exactTag) {
         $ver = $exactTag.Trim()
-        $ldflags = "$ldflags -X main.appVersion=$ver"
+        $ldflags = "$ldflags -X thinkbook-tools/internal/app.appVersion=$ver"
     }
 }
 if (-not $ver) {

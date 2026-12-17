@@ -1,0 +1,495 @@
+//go:build windows
+
+package app
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"thinkbook-tools/internal/hw"
+	"thinkbook-tools/internal/reminder"
+)
+
+const (
+	attachParentProcess = ^uintptr(0) // (DWORD)-1
+	fileTypeUnknown     = 0
+)
+
+var (
+	procAttachConsole = modKernel32.NewProc("AttachConsole")
+	procGetFileType   = modKernel32.NewProc("GetFileType")
+)
+
+func hasValidStdHandle(which int) bool {
+	h, err := syscall.GetStdHandle(which)
+	if err != nil || h == 0 || h == syscall.InvalidHandle {
+		return false
+	}
+	ft, _, _ := procGetFileType.Call(uintptr(h))
+	return ft != fileTypeUnknown
+}
+
+func attachParentConsole() {
+	stdoutOK := hasValidStdHandle(syscall.STD_OUTPUT_HANDLE)
+	stderrOK := hasValidStdHandle(syscall.STD_ERROR_HANDLE)
+	if stdoutOK && stderrOK {
+		return
+	}
+	ret, _, _ := procAttachConsole.Call(attachParentProcess)
+	if ret == 0 {
+		return
+	}
+	if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {
+		if !stdoutOK {
+			os.Stdout = f
+		}
+		if !stderrOK {
+			os.Stderr = f
+		}
+	}
+}
+
+func runFlipGUIDialog() int {
+	enableDPIAwareness()
+	info, err := hw.GetFlipToBoot()
+	if err != nil {
+		showMessageBox("ThinkBook Tools - 开盖开机", "无法读取开盖开机状态：\n"+err.Error(), mbOK|mbIconError)
+		return 1
+	}
+
+	curLabel := "已关闭"
+	nextLabel := "开启"
+	if info.Enabled {
+		curLabel = "已开启"
+		nextLabel = "关闭"
+	}
+
+	prompt := fmt.Sprintf("当前「开盖开机（Flip to Boot）」状态：%s\n\n是否立即切换为「%s」？", curLabel, nextLabel)
+	ans := showMessageBox("ThinkBook Tools - 开盖开机", prompt, mbYesNo|mbIconQuestion)
+	if ans != idYes {
+		return 0
+	}
+
+	next, err := hw.SetFlipToBoot(!info.Enabled)
+	if err != nil {
+		showMessageBox("ThinkBook Tools - 开盖开机", "切换失败：\n"+err.Error(), mbOK|mbIconError)
+		return 1
+	}
+	if next.Enabled {
+		showMessageBox("ThinkBook Tools - 开盖开机", "已成功开启「开盖开机」。", mbOK|mbIconInformation)
+	} else {
+		showMessageBox("ThinkBook Tools - 开盖开机", "已成功关闭「开盖开机」。", mbOK|mbIconInformation)
+	}
+	return 0
+}
+
+func runCLI(args []string) int {
+	cmd := strings.ToLower(strings.TrimSpace(args[0]))
+	if cmd == "flip" && len(args) > 1 && strings.ToLower(strings.TrimSpace(args[1])) == "gui" {
+		return runFlipGUIDialog()
+	}
+
+	attachParentConsole()
+
+	switch cmd {
+	case "status", "get":
+		exitCode := 0
+		info, err := hw.GetBatteryMode()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "充电模式读取失败: %v\n", err)
+			exitCode = 1
+		} else {
+			fmt.Printf("当前充电模式: %s (raw=0x%08X, conservation=%v, rapid=%v, rapidSupported=%v)\n",
+				info.Mode.Label(), info.Raw, info.Conservation, info.RapidCharge, info.RapidSupported)
+		}
+		perf, perfErr := hw.GetPerformanceMode()
+		if perfErr != nil {
+			fmt.Fprintf(os.Stderr, "性能模式读取失败: %v\n", perfErr)
+			exitCode = 1
+		} else {
+			fmt.Printf("当前性能模式: %s (dytc=0x%08X, dytcAvail=%v, overlay=%s)\n",
+				perf.Mode.Label(), perf.DYTCRaw, perf.DYTCAvail, perf.OverlayGUID.String())
+		}
+		pwr := hw.GetSystemPowerInfo()
+		if pwr.Percent >= 0 {
+			fmt.Printf("电池电量: %d%% (已插电=%v)\n", pwr.Percent, pwr.PluggedIn)
+		}
+		if usb, err := hw.GetUSBCharging(); err == nil {
+			fmt.Printf("关机 USB 供电: supported=%v, enabled=%v (HALS=0x%08X)\n", usb.Supported, usb.Enabled, usb.Raw)
+		} else {
+			fmt.Printf("关机 USB 供电: 读取失败 (%v)\n", err)
+		}
+		if flip, err := hw.GetFlipToBoot(); err == nil {
+			fmt.Printf("开盖开机 (Flip to Boot): enabled=%v (attrs=0x%X, bytes=%X)\n", flip.Enabled, flip.Attributes, flip.RawBytes)
+		} else if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+			fmt.Println("开盖开机 (Flip to Boot): 需管理员权限读取（以管理员运行 status 或执行 flip gui）")
+		} else {
+			fmt.Printf("开盖开机 (Flip to Boot): 读取失败 (%v)\n", err)
+		}
+		disp, dispErr := hw.GetInternalDisplayRefresh()
+		if dispErr == nil {
+			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (物理=%dHz, 动态=%v, 可选=%v)\n",
+				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.PhysicalHz, disp.DynamicRefreshEnabled, disp.AvailableHz)
+		}
+		autoCfg := hw.LoadAutoSceneConfig(disp)
+		fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n", autoCfg.Enabled, autoCfg.SummaryText(true), autoCfg.SummaryText(false))
+		if health, err := hw.GetBatteryHealth(); err == nil {
+			fmt.Println("--- 电池健康详情 ---")
+			fmt.Println(health.DetailReport())
+		} else {
+			fmt.Printf("电池健康度: 读取失败 (%v)\n", err)
+		}
+		return exitCode
+
+	case "health":
+		health, err := hw.GetBatteryHealth()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取电池健康度失败: %v\n", err)
+			return 1
+		}
+		fmt.Println(health.DetailReport())
+		return 0
+
+	case "conservation", "conserve", "smart", "on":
+		return cliSwitch(hw.ModeConservation)
+
+	case "normal", "off":
+		return cliSwitch(hw.ModeNormal)
+
+	case "rapid", "fast":
+		return cliSwitch(hw.ModeRapid)
+
+	case "quiet", "eco", "low":
+		return cliSwitchPerf(hw.PerfQuiet)
+
+	case "balanced", "auto":
+		return cliSwitchPerf(hw.PerfBalanced)
+
+	case "performance", "beast":
+		return cliSwitchPerf(hw.PerfPerformance)
+
+	case "perf":
+		if len(args) < 2 {
+			return cliPerfStatus()
+		}
+		switch strings.ToLower(strings.TrimSpace(args[1])) {
+		case "status", "get":
+			return cliPerfStatus()
+		case "quiet", "eco", "low":
+			return cliSwitchPerf(hw.PerfQuiet)
+		case "balanced", "smart", "auto":
+			return cliSwitchPerf(hw.PerfBalanced)
+		case "performance", "high", "beast":
+			return cliSwitchPerf(hw.PerfPerformance)
+		default:
+			fmt.Fprintf(os.Stderr, "未知性能模式参数: %s（可选: status|quiet|balanced|performance）\n", args[1])
+			return 2
+		}
+
+	case "usb":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			usb, err := hw.GetUSBCharging()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取关机 USB 供电失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("关机 USB 供电: supported=%v, enabled=%v (HALS=0x%08X)\n", usb.Supported, usb.Enabled, usb.Raw)
+			return 0
+		case "on", "enable", "1":
+			usb, err := hw.SetUSBCharging(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启关机 USB 供电失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("关机 USB 供电已切换: enabled=%v (HALS=0x%08X)\n", usb.Enabled, usb.Raw)
+			if !usb.Enabled {
+				return 1
+			}
+			return 0
+		case "off", "disable", "0":
+			usb, err := hw.SetUSBCharging(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭关机 USB 供电失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("关机 USB 供电已切换: enabled=%v (HALS=0x%08X)\n", usb.Enabled, usb.Raw)
+			if usb.Enabled {
+				return 1
+			}
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 usb 参数: %s（可选: status|on|off）\n", args[1])
+			return 2
+		}
+
+	case "flip":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			flip, err := hw.GetFlipToBoot()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取开盖开机状态失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("开盖开机 (Flip to Boot): enabled=%v (attrs=0x%X, bytes=%X)\n", flip.Enabled, flip.Attributes, flip.RawBytes)
+			return 0
+		case "on", "enable", "1":
+			flip, err := hw.SetFlipToBoot(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启开盖开机失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("开盖开机已切换: enabled=%v\n", flip.Enabled)
+			return 0
+		case "off", "disable", "0":
+			flip, err := hw.SetFlipToBoot(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭开盖开机失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("开盖开机已切换: enabled=%v\n", flip.Enabled)
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 flip 参数: %s（可选: status|on|off|gui）\n", args[1])
+			return 2
+		}
+
+	case "hz":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		if sub == "status" || sub == "get" {
+			disp, err := hw.GetInternalDisplayRefresh()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取内置屏刷新率失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (物理=%dHz, 动态=%v, internal=%v, 可选=%v)\n",
+				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.PhysicalHz, disp.DynamicRefreshEnabled, disp.IsInternal, disp.AvailableHz)
+			return 0
+		}
+		if sub == "dynamic" || sub == "drr" {
+			if len(args) < 3 {
+				disp, err := hw.GetInternalDisplayRefresh()
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "读取动态刷新率失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("动态刷新率 (DRR): enabled=%v (%s)\n", disp.DynamicRefreshEnabled, disp.StatusHint())
+				return 0
+			}
+			switch strings.ToLower(strings.TrimSpace(args[2])) {
+			case "on", "enable", "1":
+				disp, err := hw.SetInternalDisplayDynamicRefresh(true)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "开启动态刷新率失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("已开启动态刷新率 (%s)\n", disp.StatusHint())
+				return 0
+			case "off", "disable", "0":
+				disp, err := hw.SetInternalDisplayDynamicRefresh(false)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "关闭动态刷新率失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("已关闭动态刷新率 (%s)\n", disp.StatusHint())
+				return 0
+			default:
+				fmt.Fprintf(os.Stderr, "无效参数: %s（可选: hz dynamic [on|off]）\n", args[2])
+				return 2
+			}
+		}
+		hzNum, err := strconv.Atoi(strings.TrimSuffix(sub, "hz"))
+		if err != nil || hzNum <= 0 {
+			fmt.Fprintf(os.Stderr, "无效刷新率参数: %s（例如: hz status / hz 60 / hz 120）\n", args[1])
+			return 2
+		}
+		disp, err := hw.SetInternalDisplayRefresh(uint32(hzNum))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "切换刷新率失败: %v\n", err)
+			return 1
+		}
+		fmt.Printf("已切换内置屏刷新率至: %dHz (%s)\n", disp.CurrentHz, disp.DeviceName)
+		return 0
+
+	case "scene":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		disp, _ := hw.GetInternalDisplayRefresh()
+		cfg := hw.LoadAutoSceneConfig(disp)
+		switch sub {
+		case "status", "get":
+			fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n",
+				cfg.Enabled, cfg.SummaryText(true), cfg.SummaryText(false))
+			return 0
+		case "on", "enable", "1":
+			cfg.Enabled = true
+			if err := hw.SaveAutoSceneConfig(cfg); err != nil {
+				fmt.Fprintf(os.Stderr, "保存配置失败: %v\n", err)
+				return 1
+			}
+			pwr := hw.GetSystemPowerInfo()
+			res := hw.ApplyAutoScene(cfg, pwr.PluggedIn)
+			fmt.Printf("已开启插拔电自动联动 (插电=%s, 离电=%s)\n", cfg.SummaryText(true), cfg.SummaryText(false))
+			if res.Summary != "" {
+				fmt.Println(res.Summary)
+			}
+			return 0
+		case "off", "disable", "0":
+			cfg.Enabled = false
+			if err := hw.SaveAutoSceneConfig(cfg); err != nil {
+				fmt.Fprintf(os.Stderr, "保存配置失败: %v\n", err)
+				return 1
+			}
+			fmt.Println("已关闭插拔电自动联动")
+			return 0
+		case "apply":
+			pwr := hw.GetSystemPowerInfo()
+			res := hw.ApplyAutoScene(cfg, pwr.PluggedIn)
+			if res.PerfErr != nil {
+				fmt.Fprintf(os.Stderr, "性能模式应用失败: %v\n", res.PerfErr)
+				return 1
+			}
+			if res.HzErr != nil {
+				fmt.Fprintf(os.Stderr, "刷新率应用失败: %v\n", res.HzErr)
+				return 1
+			}
+			if res.Summary != "" {
+				fmt.Println(res.Summary)
+			} else {
+				fmt.Println("当前已符合目标联动策略，无需变更")
+			}
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 scene 参数: %s（可选: status|on|off|apply）\n", args[1])
+			return 2
+		}
+
+	case "reminders", "reminder":
+		return cliListReminders()
+
+	case "-v", "--version", "version":
+		fmt.Printf("thinkbook-tools %s\n", appVersion)
+		return 0
+
+	case "-h", "--help", "help":
+		fmt.Printf("ThinkBook Tools %s\n", appVersion)
+		fmt.Println("用法:")
+		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
+		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机、刷新率与电池健康")
+		fmt.Println("  thinkbook-tools.exe health          仅查看电池健康报告")
+		fmt.Println("  thinkbook-tools.exe conservation    切换至养护模式")
+		fmt.Println("  thinkbook-tools.exe normal          切换至常规模式")
+		fmt.Println("  thinkbook-tools.exe rapid           切换至智能快充")
+		fmt.Println("  thinkbook-tools.exe quiet           切换至节能模式")
+		fmt.Println("  thinkbook-tools.exe balanced        切换至智能模式")
+		fmt.Println("  thinkbook-tools.exe performance     切换至性能模式")
+		fmt.Println("  thinkbook-tools.exe perf [status|quiet|balanced|performance]")
+		fmt.Println("  thinkbook-tools.exe usb [status|on|off]       查询或开关关机 USB 供电")
+		fmt.Println("  thinkbook-tools.exe flip [status|on|off|gui]  查询或开关开盖开机（需管理员权限）")
+		fmt.Println("  thinkbook-tools.exe hz [status|60|120|dynamic on|off] 查询或切换内置屏刷新率/动态刷新率")
+		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
+		fmt.Println("  thinkbook-tools.exe reminders       查看已保存的定时提醒与下次触发时间")
+		return 0
+
+	default:
+		fmt.Fprintf(os.Stderr, "未知参数: %s（使用 --help 查看用法）\n", args[0])
+		return 2
+	}
+}
+
+func cliPerfStatus() int {
+	perf, err := hw.GetPerformanceMode()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "性能模式读取失败: %v\n", err)
+		return 1
+	}
+	fmt.Printf("当前性能模式: %s (dytc=0x%08X, dytcAvail=%v, overlay=%s)\n",
+		perf.Mode.Label(), perf.DYTCRaw, perf.DYTCAvail, perf.OverlayGUID.String())
+	return 0
+}
+
+func cliSwitchPerf(target hw.PerfMode) int {
+	perf, err := hw.SetPerformanceMode(target)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "性能模式切换失败: %v\n", err)
+		return 1
+	}
+	fmt.Printf("已切换性能模式至: %s (dytc=0x%08X, overlay=%s)\n",
+		perf.Mode.Label(), perf.DYTCRaw, perf.OverlayGUID.String())
+	if perf.Mode != target {
+		fmt.Fprintf(os.Stderr, "警告: 回读性能模式为 %s，与目标 %s 不一致\n", perf.Mode.Label(), target.Label())
+		return 1
+	}
+	return 0
+}
+
+func cliSwitch(target hw.ChargeMode) int {
+	info, err := hw.SetBatteryMode(target)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "切换失败: %v\n", err)
+		return 1
+	}
+	fmt.Printf("已切换至: %s (raw=0x%08X)\n", info.Mode.Label(), info.Raw)
+	if info.Mode != target {
+		fmt.Fprintf(os.Stderr, "警告: 硬件回读模式为 %s，与目标 %s 不一致\n", info.Mode.Label(), target.Label())
+		return 1
+	}
+	return 0
+}
+
+func cliListReminders() int {
+	store, err := reminder.DefaultStore()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取提醒列表失败: %v\n", err)
+		return 1
+	}
+	list, err := store.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取提醒列表失败: %v\n", err)
+		return 1
+	}
+	if len(list) == 0 {
+		fmt.Println("暂无定时提醒")
+		return 0
+	}
+	now := time.Now()
+	for _, r := range list {
+		next := "无（已错过）"
+		if due, ok := r.NextAfter(now); ok {
+			next = due.Format("2006-01-02 15:04")
+		}
+		fmt.Printf("%s  %s  [%s]  下次: %s\n", r.Time, r.Text, r.Summary(), next)
+	}
+	fmt.Printf("共 %d 条，存储位置: %s\n", len(list), store.Path)
+	return 0
+}
+
+// Run 是应用入口：不带子命令时启动系统托盘，带子命令时执行 CLI 并返回退出码。
+func Run(args []string) int {
+	if len(args) > 0 {
+		return runCLI(args)
+	}
+	if err := runTray(); err != nil {
+		showMessageBox("ThinkBook Tools - 启动失败", err.Error(), mbOK|mbIconError)
+		return 1
+	}
+	return 0
+}
