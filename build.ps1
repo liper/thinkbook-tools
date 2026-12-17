@@ -26,8 +26,12 @@ $ldflags = '-H=windowsgui -s -w'
 $ver = $null
 $gitCmd = Get-Command git -ErrorAction SilentlyContinue
 if ($gitCmd) {
+    $prevErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $exactTag = & $gitCmd.Source describe --tags --exact-match 2>$null
-    if ($LASTEXITCODE -eq 0 -and $exactTag) {
+    $tagExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevErrorAction
+    if ($tagExit -eq 0 -and $exactTag) {
         $ver = $exactTag.Trim()
         $ldflags = "$ldflags -X main.appVersion=$ver"
     }
