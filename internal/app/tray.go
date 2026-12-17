@@ -287,6 +287,9 @@ func runTray() error {
 
 	enableDPIAwareness()
 
+	// 放在单实例检查之前：即使旧版本仍在运行，启动新版本也能顺带修正自启路径。
+	_, _ = autostart.SyncPath()
+
 	mutexHandle, ok := acquireSingleInstance()
 	if !ok {
 		showMessageBox("ThinkBook Tools", "程序已在系统托盘中运行，请点击右下角托盘图标进行操作。", mbOK|mbIconInformation)

@@ -287,14 +287,61 @@ func TestBatteryPowerTextColor(t *testing.T) {
 		want   rgba
 	}{
 		{"深色任务栏充电显示绿色", 12000, true, white, rgba{74, 222, 128, 255}},
-		{"深色任务栏放电显示橙色", -8000, true, white, rgba{251, 146, 60, 255}},
 		{"浅色任务栏充电显示深绿", 12000, true, black, rgba{21, 128, 61, 255}},
-		{"浅色任务栏放电显示深橙", -8000, true, black, rgba{194, 65, 12, 255}},
+		{"深色放电不足10W保持默认色", -9999, true, white, white},
+		{"深色放电10W黄色", -10000, true, white, rgba{253, 224, 71, 255}},
+		{"深色放电19.9W黄色", -19900, true, white, rgba{253, 224, 71, 255}},
+		{"深色放电20W橙黄", -20000, true, white, rgba{245, 158, 11, 255}},
+		{"深色放电30W橙红", -30000, true, white, rgba{247, 107, 71, 255}},
+		{"深色放电39.9W橙红", -39900, true, white, rgba{247, 107, 71, 255}},
+		{"深色放电40W软红", -40000, true, white, rgba{248, 113, 113, 255}},
+		{"浅色放电10W深黄", -10000, true, black, rgba{161, 98, 7, 255}},
+		{"浅色放电20W深橙黄", -20000, true, black, rgba{180, 83, 9, 255}},
+		{"浅色放电30W深橙红", -30000, true, black, rgba{194, 65, 12, 255}},
+		{"浅色放电40W深红", -40000, true, black, rgba{185, 28, 28, 255}},
 		{"零功率保持默认字色", 0, true, white, white},
 		{"无有效读数保持默认字色", 12000, false, white, white},
 	}
 	for _, tc := range cases {
 		if got := batteryPowerTextColor(tc.rateMW, tc.has, tc.normal); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestBatteryRemainingTextColor(t *testing.T) {
+	white := rgba{255, 255, 255, 255}
+	black := rgba{0, 0, 0, 255}
+	yellowDark := rgba{253, 224, 71, 255}
+	orangeYellowDark := rgba{245, 158, 11, 255}
+	orangeRedDark := rgba{247, 107, 71, 255}
+	redDark := rgba{248, 113, 113, 255}
+	cases := []struct {
+		name    string
+		mode    sysmon.BatteryTimeMode
+		minutes int
+		normal  rgba
+		want    rgba
+	}{
+		{"剩余超过2h默认色", sysmon.BatteryTimeRemaining, 121, white, white},
+		{"剩余2h黄色", sysmon.BatteryTimeRemaining, 120, white, yellowDark},
+		{"剩余91m黄色", sysmon.BatteryTimeRemaining, 91, white, yellowDark},
+		{"剩余90m橙黄", sysmon.BatteryTimeRemaining, 90, white, orangeYellowDark},
+		{"剩余61m橙黄", sysmon.BatteryTimeRemaining, 61, white, orangeYellowDark},
+		{"剩余60m橙红", sysmon.BatteryTimeRemaining, 60, white, orangeRedDark},
+		{"剩余31m橙红", sysmon.BatteryTimeRemaining, 31, white, orangeRedDark},
+		{"剩余30m软红", sysmon.BatteryTimeRemaining, 30, white, redDark},
+		{"剩余0m软红", sysmon.BatteryTimeRemaining, 0, white, redDark},
+		{"无有效估算保持默认色", sysmon.BatteryTimeRemaining, -1, white, white},
+		{"充满模式不套用剩余时间配色", sysmon.BatteryTimeToFull, 20, white, white},
+		{"无模式保持默认色", sysmon.BatteryTimeNone, 20, white, white},
+		{"浅色剩余120m深黄", sysmon.BatteryTimeRemaining, 120, black, rgba{161, 98, 7, 255}},
+		{"浅色剩余90m深橙黄", sysmon.BatteryTimeRemaining, 90, black, rgba{180, 83, 9, 255}},
+		{"浅色剩余60m深橙红", sysmon.BatteryTimeRemaining, 60, black, rgba{194, 65, 12, 255}},
+		{"浅色剩余30m深红", sysmon.BatteryTimeRemaining, 30, black, rgba{185, 28, 28, 255}},
+	}
+	for _, tc := range cases {
+		if got := batteryRemainingTextColor(tc.mode, tc.minutes, tc.normal); got != tc.want {
 			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
 		}
 	}

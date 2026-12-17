@@ -262,8 +262,24 @@ func pickTaskbarColor(normal, onDark, onLight rgba) rgba {
 	return onLight
 }
 
-// batteryPowerTextColor 按充放电方向返回电池功率文字颜色：
-// 充电绿色、放电橙色，零功率或无效读数沿用任务栏默认文字色；深浅色任务栏分别使用高对比度色值。
+// batteryDischargeLevelColor 返回放电严重度对应颜色：1 黄、2 橙黄、3 橙红、4 软红，0 保持默认色。
+func batteryDischargeLevelColor(level int, normal rgba) rgba {
+	switch level {
+	case 4:
+		return pickTaskbarColor(normal, rgba{248, 113, 113, 255}, rgba{185, 28, 28, 255}) // #F87171 / #B91C1C
+	case 3:
+		return pickTaskbarColor(normal, rgba{247, 107, 71, 255}, rgba{194, 65, 12, 255}) // #F76B47 / #C2410C
+	case 2:
+		return pickTaskbarColor(normal, rgba{245, 158, 11, 255}, rgba{180, 83, 9, 255}) // #F59E0B / #B45309
+	case 1:
+		return pickTaskbarColor(normal, rgba{253, 224, 71, 255}, rgba{161, 98, 7, 255}) // #FDE047 / #A16207
+	default:
+		return normal
+	}
+}
+
+// batteryPowerTextColor 按充放电方向与放电功率返回电池功率文字颜色：
+// 充电绿色；放电 <10W 默认色，其后按 10/20/30/40W 分档递增；零功率或无效读数沿用默认色。
 func batteryPowerTextColor(rateMW int32, hasRate bool, normal rgba) rgba {
 	if !hasRate || rateMW == 0 {
 		return normal
@@ -271,7 +287,38 @@ func batteryPowerTextColor(rateMW int32, hasRate bool, normal rgba) rgba {
 	if rateMW > 0 {
 		return pickTaskbarColor(normal, rgba{74, 222, 128, 255}, rgba{21, 128, 61, 255}) // #4ADE80 / #15803D
 	}
-	return pickTaskbarColor(normal, rgba{251, 146, 60, 255}, rgba{194, 65, 12, 255}) // #FB923C / #C2410C
+	watts := math.Abs(float64(rateMW)) / 1000.0
+	switch {
+	case watts >= 40:
+		return batteryDischargeLevelColor(4, normal)
+	case watts >= 30:
+		return batteryDischargeLevelColor(3, normal)
+	case watts >= 20:
+		return batteryDischargeLevelColor(2, normal)
+	case watts >= 10:
+		return batteryDischargeLevelColor(1, normal)
+	default:
+		return normal
+	}
+}
+
+// batteryRemainingTextColor 按剩余放电时间着色：>2h 默认色，其后按 120/90/60/30 分钟分档递增。
+func batteryRemainingTextColor(mode sysmon.BatteryTimeMode, minutes int, normal rgba) rgba {
+	if mode != sysmon.BatteryTimeRemaining || minutes < 0 {
+		return normal
+	}
+	switch {
+	case minutes <= 30:
+		return batteryDischargeLevelColor(4, normal)
+	case minutes <= 60:
+		return batteryDischargeLevelColor(3, normal)
+	case minutes <= 90:
+		return batteryDischargeLevelColor(2, normal)
+	case minutes <= 120:
+		return batteryDischargeLevelColor(1, normal)
+	default:
+		return normal
+	}
 }
 
 // metricPercentTextColor 按占用率返回 CPU / 内存文字颜色：<60% 默认色、60%-84% 琥珀色、>=85% 红色。
@@ -1104,6 +1151,7 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 			topName, topVal = "功率", powerStr
 			bottomName, bottomVal = remainLabel, remainStr
 			topValCol = batteryPowerTextColor(snap.BatteryRateMW, snap.HasBatteryRate && !snap.BatteryRateRelative, textCol)
+			bottomValCol = batteryRemainingTextColor(snap.BatteryTimeMode, snap.BatteryTimeMinutes, textCol)
 
 		default:
 			nameW, valW = p.netNameW, p.netValW

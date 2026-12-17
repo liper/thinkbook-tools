@@ -156,6 +156,46 @@ func (k Key) HasStringValue(name string) bool {
 	return ret == 0 && typ == typeSZ && size > 0
 }
 
+// GetStringValue 读取非空 REG_SZ 值，缺失、类型不符或为空时返回 false。
+func (k Key) GetStringValue(name string) (string, bool) {
+	p, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return "", false
+	}
+	var typ, size uint32
+	ret, _, _ := procRegQueryValueExW.Call(
+		k.handle,
+		uintptr(unsafe.Pointer(p)),
+		0,
+		uintptr(unsafe.Pointer(&typ)),
+		0,
+		uintptr(unsafe.Pointer(&size)),
+	)
+	if ret != 0 || typ != typeSZ || size < 2 {
+		return "", false
+	}
+	buf := make([]uint16, (size+1)/2)
+	ret, _, _ = procRegQueryValueExW.Call(
+		k.handle,
+		uintptr(unsafe.Pointer(p)),
+		0,
+		uintptr(unsafe.Pointer(&typ)),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(unsafe.Pointer(&size)),
+	)
+	if ret != 0 || typ != typeSZ {
+		return "", false
+	}
+	n := int(size / 2)
+	for n > 0 && buf[n-1] == 0 {
+		n--
+	}
+	if n == 0 {
+		return "", false
+	}
+	return syscall.UTF16ToString(buf[:n]), true
+}
+
 // SetStringValue 写入以 NUL 结尾的 REG_SZ 值。
 func (k Key) SetStringValue(name, value string) error {
 	p, err := syscall.UTF16PtrFromString(name)
