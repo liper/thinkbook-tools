@@ -149,7 +149,12 @@ func TestFlyoutTaskbarItemsCardAndReorderHits(t *testing.T) {
 			}
 		}
 
-		app := &trayApp{taskbarCfg: sysmon.DefaultConfig(), taskbarMon: newTaskbarMonitorManager(0)}
+		mgr := newTaskbarMonitorManager(0)
+		// 显式注入仅含主屏的显示器列表，避免受本机是否连接外接副屏影响
+		mgr.displays = []taskbarDisplay{
+			{Hwnd: 100, IsPrimary: true, SecondaryIdx: -1, MonRect: rect{0, 0, 3072, 1920}, DPI: dpi},
+		}
+		app := &trayApp{taskbarCfg: sysmon.DefaultConfig(), taskbarMon: mgr}
 		fw := &flyoutWindow{app: app, dpi: dpi, layout: L, view: flyoutViewTaskbarMonitor}
 		fw.rebuildHitRegions()
 
@@ -256,6 +261,18 @@ func TestBatteryDisplayHysteresisAndThrottle(t *testing.T) {
 	d.reset()
 	if s := at(0, sysmon.BatteryTimeRemaining, 90); s.BatteryTimeMinutes != 90 {
 		t.Fatalf("reset 后首个估算应立即显示 90, got %d", s.BatteryTimeMinutes)
+	}
+
+	// 短时长区间（< 30 分钟）：1 分钟滞回 + 5 秒节流，临近耗尽/充满更新更灵敏
+	d.reset()
+	if s := at(0, sysmon.BatteryTimeRemaining, 20); s.BatteryTimeMinutes != 20 {
+		t.Fatalf("短时长首帧应显示 20, got %d", s.BatteryTimeMinutes)
+	}
+	if s := at(3, sysmon.BatteryTimeRemaining, 19); s.BatteryTimeMinutes != 20 {
+		t.Fatalf("短时长 5 秒内不应刷新: got %d, want 20", s.BatteryTimeMinutes)
+	}
+	if s := at(5, sysmon.BatteryTimeRemaining, 19); s.BatteryTimeMinutes != 19 {
+		t.Fatalf("短时长满 5 秒且相差 1 分钟应刷新到 19, got %d", s.BatteryTimeMinutes)
 	}
 }
 

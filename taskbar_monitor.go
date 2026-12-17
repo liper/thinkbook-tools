@@ -443,12 +443,15 @@ func (m *taskbarMonitorManager) Stop() {
 }
 
 const (
-	batteryDisplayMinDeltaMinutes = 2
-	batteryDisplayRefreshInterval = 10 * time.Second
+	batteryDisplayMinDeltaMinutes      = 2
+	batteryDisplayRefreshInterval      = 10 * time.Second
+	batteryDisplayShortHorizonMinutes  = 30
+	batteryDisplayShortMinDeltaMinutes = 1
+	batteryDisplayShortRefreshInterval = 5 * time.Second
 )
 
 // batteryDisplayState 抑制剩余/充满时间文本的频繁跳动：
-// 同方向下仅当新估算与当前显示值相差至少 2 分钟、且距上次刷新至少 10 秒时才更新；
+// 常规时段（>=30m）相差 ≥2 分钟且间隔 ≥10 秒才刷新；临近耗尽/充满（<30m）收紧为 ≥1 分钟且间隔 ≥5 秒；
 // 方向切换或估算失效时立即同步，避免在「充满」标签下继续显示旧的剩余时间。
 type batteryDisplayState struct {
 	mode      sysmon.BatteryTimeMode
@@ -497,7 +500,13 @@ func (d *batteryDisplayState) apply(snap sysmon.Snapshot, now time.Time) sysmon.
 		if diff < 0 {
 			diff = -diff
 		}
-		if diff >= batteryDisplayMinDeltaMinutes && now.Sub(d.lastShown) >= batteryDisplayRefreshInterval {
+		minDelta := batteryDisplayMinDeltaMinutes
+		minInterval := batteryDisplayRefreshInterval
+		if d.minutes < batteryDisplayShortHorizonMinutes || rawMinutes < batteryDisplayShortHorizonMinutes {
+			minDelta = batteryDisplayShortMinDeltaMinutes
+			minInterval = batteryDisplayShortRefreshInterval
+		}
+		if diff >= minDelta && now.Sub(d.lastShown) >= minInterval {
 			d.minutes = rawMinutes
 			d.lastShown = now
 		}
@@ -509,6 +518,14 @@ func (d *batteryDisplayState) apply(snap sysmon.Snapshot, now time.Time) sysmon.
 		snap.BatteryTimeMinutes = d.minutes
 	}
 	return snap
+}
+
+// SetChargeTargetPercent 同步电池目标充电上限（养护模式 80%，常规/快充 100%）。
+func (m *taskbarMonitorManager) SetChargeTargetPercent(pct int) {
+	if m == nil || m.sampler == nil {
+		return
+	}
+	m.sampler.SetChargeTargetPercent(pct)
 }
 
 func (m *taskbarMonitorManager) snapshot() sysmon.Snapshot {
@@ -1012,7 +1029,7 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 	downStr := sysmon.FormatSpeed(snap.DownBytesPerSec)
 	cpuStr := sysmon.FormatPercent(snap.CPUPercent)
 	memStr := sysmon.FormatPercent(snap.MemPercent)
-	powerStr := sysmon.FormatBatteryPower(snap.BatteryRateMW, snap.HasBatteryRate)
+	powerStr := sysmon.FormatBatteryPower(snap.BatteryRateMW, snap.HasBatteryRate && !snap.BatteryRateRelative)
 	remainStr := sysmon.FormatBatteryRemainingTime(snap.BatteryTimeMinutes)
 	remainLabel := "剩余"
 	if snap.BatteryTimeMode == sysmon.BatteryTimeToFull {

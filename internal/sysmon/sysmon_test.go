@@ -270,104 +270,162 @@ func TestFormatBatteryPowerAndRemainingTime(t *testing.T) {
 }
 
 func TestBatteryRateEMA(t *testing.T) {
-	// 首样本直接作为初值，后续按平滑系数逼近新值
+	base := time.Unix(2000, 0)
 	e := rateEMA{}
-	e.add(-10000)
-	e.add(-20000)
-	want := -10000.0 + batteryRateEMAAlpha*(-10000.0)
-	if !e.active || math.Abs(e.valueMW-want) > 0.01 {
-		t.Fatalf("EMA after 2 samples = %v active=%v, want %v", e.valueMW, e.active, want)
-	}
-	for i := 0; i < 600; i++ {
-		e.add(-20000)
-	}
-	if math.Abs(e.valueMW-(-20000)) > 1 {
-		t.Fatalf("EMA 长期应收敛到稳定值 -20000, got %v", e.valueMW)
+
+	// 第 1 帧仅记录冷启动，尚未就绪（跳过插拔电握手首帧毛刺）
+	e.add(-10000, base)
+	if _, ok := e.readyAverage(); ok {
+		t.Fatalf("第 1 帧毛刺期不应立即就绪")
 	}
 
-	// 连续非本方向样本达到过期阈值后丢弃旧均值
+	// 第 2 帧冷启动使用自适应步长 1/2 快速收敛
+	e.add(-20000, base.Add(1*time.Second))
+	avg, ok := e.readyAverage()
+	if !ok || math.Abs(avg-(-15000)) > 0.01 {
+		t.Fatalf("EMA 第 2 帧应快速收敛到 -15000, got %v ok=%v", avg, ok)
+	}
+
+	// 长期稳定后收敛到目标功率
+	cur := base.Add(2 * time.Second)
+	for i := 0; i < 300; i++ {
+		e.add(-20000, cur)
+		cur = cur.Add(1 * time.Second)
+	}
+	avg, ok = e.readyAverage()
+	if !ok || math.Abs(avg-(-20000)) > 1 {
+		t.Fatalf("EMA 长期应收敛到 -20000, got %v ok=%v", avg, ok)
+	}
+
+	// 休眠唤醒（间隔 > 10 秒）后应放弃历史均值并重新冷启动
+	e.add(-6000, cur.Add(30*time.Second))
+	if e.samples != 1 || math.Abs(e.valueMW-(-6000)) > 0.01 {
+		t.Fatalf("休眠唤醒后应重置 EMA 到新样本 -6000, got samples=%d val=%v", e.samples, e.valueMW)
+	}
+	if _, ok := e.readyAverage(); ok {
+		t.Fatalf("休眠重置后第 1 帧不应立即就绪")
+	}
+
+	// 连续无同方向样本超过 60 秒后应过期丢弃
 	stale := rateEMA{}
-	stale.add(5000)
-	for i := 0; i < batteryEMAExpireSamples-1; i++ {
-		stale.tickOther()
-	}
+	stale.add(5000, base)
+	stale.add(5000, base.Add(1*time.Second))
+	stale.expireIfStale(base.Add(60 * time.Second))
 	if !stale.active {
-		t.Fatalf("未达到过期阈值不应丢弃 EMA")
+		t.Fatalf("未满 60 秒不应过期")
 	}
-	stale.tickOther()
+	stale.expireIfStale(base.Add(61 * time.Second))
 	if stale.active {
-		t.Fatalf("超过过期阈值应丢弃 EMA")
+		t.Fatalf("超过 60 秒未收到同方向样本应丢弃 EMA")
+	}
+}
+
+func TestBatteryTimeModeClassification(t *testing.T) {
+	// 插电满电/养护停充（rateMW == 0）绝不能误判为放电剩余模式
+	if got := classifyBatteryTimeMode(batteryPowerOnLine, 0, true, true); got != BatteryTimeNone {
+		t.Fatalf("插电 0W 停充应为 BatteryTimeNone, got %v", got)
+	}
+	if got := classifyBatteryTimeMode(0, 0, true, true); got != BatteryTimeNone {
+		t.Fatalf("插电且 PowerState=0 的 0W 应为 BatteryTimeNone, got %v", got)
+	}
+	if got := classifyBatteryTimeMode(batteryPowerOnLine|batteryCharging, 15000, true, true); got != BatteryTimeToFull {
+		t.Fatalf("正功率充电应为 BatteryTimeToFull, got %v", got)
+	}
+	if got := classifyBatteryTimeMode(batteryDischarging, -12000, true, false); got != BatteryTimeRemaining {
+		t.Fatalf("负功率放电应为 BatteryTimeRemaining, got %v", got)
+	}
+	if got := classifyBatteryTimeMode(batteryDischarging, 0, true, false); got != BatteryTimeRemaining {
+		t.Fatalf("离电标记放电且瞬时 0W 应维持 BatteryTimeRemaining, got %v", got)
+	}
+	if got := classifyBatteryTimeMode(0, -10000, false, false); got != BatteryTimeNone {
+		t.Fatalf("无有效功率读数应为 BatteryTimeNone, got %v", got)
 	}
 }
 
 func TestBatteryTimeModesWithEMA(t *testing.T) {
-	// 放电：只有负功率样本影响剩余时间
+	base := time.Unix(3000, 0)
+
+	// 1. 放电：只受负功率影响，且扣除临界保留电量（优先 DefaultAlert2，否则默认 5%）
 	s := NewSampler()
-	for i := 0; i < 50; i++ {
-		s.observeBatteryRate(-10000)
+	cur := base
+	for i := 0; i < 30; i++ {
+		s.observeBatterySample(cur, -10000, true)
+		cur = cur.Add(1 * time.Second)
 	}
-	for i := 0; i < 50; i++ {
-		s.observeBatteryRate(20000) // 正功率不应改变放电 EMA
+	for i := 0; i < 30; i++ {
+		s.observeBatterySample(cur, 20000, true) // 30 秒正功率不应污染也不应使放电 EMA 过期
+		cur = cur.Add(1 * time.Second)
 	}
-	// 50Wh / 10W = 5h = 300min
-	mins, ok := s.batteryRemainMinutes(50000, true)
+	// 容量 55Wh，满充 100Wh，固件临界告警 5Wh -> 可用 50Wh / 10W = 300m
+	mins, ok := s.batteryRemainMinutes(55000, 100000, 5000, true)
 	if !ok || mins != 300 {
-		t.Fatalf("batteryRemainMinutes = %d ok=%v, want 300 true (放电 EMA 不应被正功率污染)", mins, ok)
+		t.Fatalf("batteryRemainMinutes(alert2) = %d ok=%v, want 300 true", mins, ok)
 	}
-	if _, ok := s.batteryRemainMinutes(0, false); ok {
-		t.Fatalf("容量未知时不应估算剩余时长")
+	// 固件未提供 DefaultAlert2 时默认扣 5%（5Wh）-> 可用 50Wh / 10W = 300m
+	mins, ok = s.batteryRemainMinutes(55000, 100000, 0, true)
+	if !ok || mins != 300 {
+		t.Fatalf("batteryRemainMinutes(default 5%%) = %d ok=%v, want 300 true", mins, ok)
 	}
-	// 正功率样本持续超过过期阈值后，旧的放电均值应失效
-	for i := 0; i < batteryEMAExpireSamples; i++ {
-		s.observeBatteryRate(20000)
+	// 电量已低于临界保留容量时返回 0 (<1m)
+	mins, ok = s.batteryRemainMinutes(4000, 100000, 5000, true)
+	if !ok || mins != 0 {
+		t.Fatalf("低于临界电量应返回 0 分钟, got %d ok=%v", mins, ok)
 	}
-	if _, ok := s.batteryRemainMinutes(50000, true); ok {
-		t.Fatalf("放电 EMA 过期后不应继续估算剩余时长")
+	// 休眠 20 秒唤醒后，旧放电 EMA 应被清空
+	s.observeBatterySample(cur.Add(20*time.Second), 0, true)
+	if _, ok := s.batteryRemainMinutes(55000, 100000, 5000, true); ok {
+		t.Fatalf("休眠唤醒后旧放电 EMA 应清空")
 	}
 
-	// 充满：只有正功率样本影响充满时间
+	// 2. 充电（常规 100% CC-CV 模型 vs 养护模式 80% 上限）
 	charge := NewSampler()
-	for i := 0; i < 100; i++ {
-		charge.observeBatteryRate(-30000) // 负功率不应影响充电 EMA
+	cur = base
+	for i := 0; i < 30; i++ {
+		charge.observeBatterySample(cur, 20000, true) // +20W
+		cur = cur.Add(1 * time.Second)
 	}
-	for i := 0; i < 20; i++ {
-		charge.observeBatteryRate(5000) // +5 W
+	// 常规 100%：满充 100Wh，当前 60Wh
+	// CC 段 60->80Wh = 20Wh/20W = 60m；CV 段 80->100Wh = 20Wh/20W * 1.85 = 111m -> 总 171m
+	mins100, ok := charge.batteryChargeToFullMinutes(60000, 100000, true, true)
+	if !ok || mins100 != 171 {
+		t.Fatalf("常规模式 CC-CV 充满估算 = %d ok=%v, want 171 true", mins100, ok)
 	}
-	// 待充 25Wh / 5W = 5h = 300min
-	mins, ok = charge.batteryChargeToFullMinutes(25000, true)
-	if !ok || mins != 300 {
-		t.Fatalf("batteryChargeToFullMinutes = %d ok=%v, want 300 true (充电 EMA 不应被负功率污染)", mins, ok)
+	// 检验 80% 拐点连续性（79.99% 与 80.00% 差值应 <= 1 分钟，无跳变）
+	mLeft, okL := estimateChargeMinutesWithCCCV(79990, 100000, 100000, 20000)
+	mRight, okR := estimateChargeMinutesWithCCCV(80000, 100000, 100000, 20000)
+	if !okL || !okR || math.Abs(float64(mLeft-mRight)) > 1 {
+		t.Fatalf("80%% CV 拐点应连续无跳变: left=%d right=%d", mLeft, mRight)
 	}
-	if _, ok := charge.batteryChargeToFullMinutes(25000, false); ok {
-		t.Fatalf("待充容量未知时不应估算充满时间")
+	// 养护模式 80% 上限：满充 100Wh，当前 60Wh -> 只需充 20Wh 恒流 = 60m
+	charge.SetChargeTargetPercent(80)
+	mins80, ok := charge.batteryChargeToFullMinutes(60000, 100000, true, true)
+	if !ok || mins80 != 60 {
+		t.Fatalf("养护模式 80%% 上限估算 = %d ok=%v, want 60 true", mins80, ok)
 	}
-	if _, ok := charge.batteryChargeToFullMinutes(0, true); !ok {
-		t.Fatalf("已充满时应返回 0 分钟")
+	// 养护模式下若已达 80% 仍继续充，自动回退 100% 避免误报 0m
+	minsOver80, ok := charge.batteryChargeToFullMinutes(85000, 100000, true, true)
+	if !ok || minsOver80 <= 0 {
+		t.Fatalf("超过 80%% 仍在充电时应回退 100%% 目标, got %d ok=%v", minsOver80, ok)
 	}
 
-	// 仅负功率时不应估算充满时间
-	discharge := NewSampler()
-	for i := 0; i < 20; i++ {
-		discharge.observeBatteryRate(-10000)
-	}
-	if _, ok := discharge.batteryChargeToFullMinutes(25000, true); ok {
-		t.Fatalf("仅负功率样本不应估算充满时间")
-	}
-
-	// 接近 0 的功率不估算
-	idle := NewSampler()
-	for i := 0; i < 10; i++ {
-		idle.observeBatteryRate(-20)
-	}
-	if _, ok := idle.batteryRemainMinutes(50000, true); ok {
-		t.Fatalf("接近 0 的平均功率不应估算剩余时长")
-	}
+	// 3. 低于 500 mW（0.5W）的浮充/微弱漂移不应计入有效估算
 	tiny := NewSampler()
-	for i := 0; i < 10; i++ {
-		tiny.observeBatteryRate(30)
+	cur = base
+	for i := 0; i < 15; i++ {
+		tiny.observeBatterySample(cur, 300, true) // +0.3W 浮充
+		cur = cur.Add(1 * time.Second)
 	}
-	if _, ok := tiny.batteryChargeToFullMinutes(25000, true); ok {
-		t.Fatalf("接近 0 的充电功率不应估算充满时间")
+	if _, ok := tiny.batteryChargeToFullMinutes(90000, 100000, true, true); ok {
+		t.Fatalf("低于 0.5W 浮充不应估算充满时间")
+	}
+	idle := NewSampler()
+	cur = base
+	for i := 0; i < 15; i++ {
+		idle.observeBatterySample(cur, -300, true) // -0.3W 微漂移
+		cur = cur.Add(1 * time.Second)
+	}
+	if _, ok := idle.batteryRemainMinutes(50000, 100000, 5000, true); ok {
+		t.Fatalf("低于 0.5W 微漂移不应估算剩余时长")
 	}
 }
 

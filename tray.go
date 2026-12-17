@@ -350,6 +350,7 @@ func runTray() error {
 	app.taskbarCfg = sysmon.LoadConfig()
 	app.taskbarMon = newTaskbarMonitorManager(hwnd)
 	defer app.taskbarMon.Stop()
+	app.syncTaskbarChargeTarget()
 	app.taskbarMon.ApplyConfig(app.taskbarCfg)
 	app.loadReminders()
 	if app.power.Percent >= 0 {
@@ -581,10 +582,22 @@ func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
 	}()
 }
 
+func (a *trayApp) syncTaskbarChargeTarget() {
+	if a.taskbarMon == nil {
+		return
+	}
+	target := 100
+	if a.lastErr == nil && a.state.Conservation {
+		target = 80
+	}
+	a.taskbarMon.SetChargeTargetPercent(target)
+}
+
 func (a *trayApp) refreshState() {
 	info, err := hw.GetBatteryMode()
 	a.state = info
 	a.lastErr = err
+	a.syncTaskbarChargeTarget()
 	a.perf, a.perfErr = hw.GetPerformanceMode()
 	a.usb, a.usbErr = hw.GetUSBCharging()
 	a.health, a.healthErr = hw.GetBatteryHealth()
@@ -979,6 +992,7 @@ func (a *trayApp) switchMode(target hw.ChargeMode) {
 	}
 	a.state = info
 	a.lastErr = nil
+	a.syncTaskbarChargeTarget()
 	if info.Mode != target {
 		a.updateTrayIcon(
 			"模式未变更",

@@ -1500,6 +1500,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 			f.postUI(func() {
 				f.app.state = info
 				f.app.lastErr = lastErr
+				f.app.syncTaskbarChargeTarget()
 				f.app.perf = perf
 				f.app.perfErr = perfErr
 				f.app.usb = usb
@@ -1637,6 +1638,7 @@ func (f *flyoutWindow) runChargeSwitch(target hw.ChargeMode, kind flyoutAction) 
 			} else {
 				f.app.state = info
 				f.app.lastErr = nil
+				f.app.syncTaskbarChargeTarget()
 			}
 		})
 		if err != nil {

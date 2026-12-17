@@ -5,6 +5,7 @@ package sysmon
 import (
 	"math"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -16,12 +17,37 @@ const (
 	digcfPresent         = 0x00000002
 	digcfDeviceInterface = 0x00000010
 
-	batteryUnknownRate = 0x80000000
+	batteryUnknownRate      = 0x80000000
+	batteryUnknownCapacity  = 0xFFFFFFFF
+	batteryCapacityRelative = 0x40000000
 
-	// batteryRateEMAAlpha 为功率指数移动平均的平滑系数（每 500ms 采样一次，时间常数约 30 秒）。
-	batteryRateEMAAlpha = 1.0 / 60.0
-	// batteryEMAExpireSamples 为某方向 EMA 连续未收到同符号样本的最大次数，超过后丢弃旧均值。
-	batteryEMAExpireSamples = 120
+	batteryPowerOnLine = 0x00000001
+	batteryDischarging = 0x00000002
+	batteryCharging    = 0x00000004
+
+	// 电池 EC 传感器采样周期与静态信息刷新周期，避免 500ms 高频开关设备句柄增加 EC 唤醒功耗。
+	batterySampleInterval      = 1 * time.Second
+	batteryInfoRefreshInterval = 5 * time.Minute
+
+	// 连续时间 EMA 参数：时间常数 30 秒，超过 60 秒无同方向有效样本即过期，超过 10 秒间隔视为休眠唤醒并重置。
+	batteryEMATau            = 30 * time.Second
+	batteryEMAExpireDuration = 60 * time.Second
+	batterySleepResetGap     = 10 * time.Second
+
+	// 有效充放电功率门槛（500 mW = 0.5 W），过滤满电浮充/静置微弱漂移导致的 99h+ 假读数。
+	batteryMinValidRateMW = 500.0
+	// 冷启动至少累积 2 个同方向有效样本再输出估算，跳过刚插拔电源第 1 帧握手/切刷新率毛刺。
+	batteryMinWarmupSamples = 2
+
+	// 锂电池充至 100% 时的恒压（CV）衰减分段参数：80% 起进入恒压区，
+	// 80%→100% 区间等效耗时系数从 1.85 平滑过渡到 1.10，确保 80% 拐点处连续无跳变。
+	batteryCVThresholdRatio = 0.80
+	batteryCVStartFactor    = 1.85
+	batteryCVEndFactor      = 1.10
+
+	// 默认临界休眠保留电量比例（5%），优先使用电池固件报告的 DefaultAlert2。
+	batteryDefaultReserveRatio = 0.05
+	batteryMaxReserveRatio     = 0.15
 )
 
 var (
@@ -184,21 +210,42 @@ func findBatteryDevicePath() []uint16 {
 
 // batteryReading 表示一次电池状态查询结果。
 type batteryReading struct {
+	powerState  uint32 // BATTERY_POWER_ON_LINE / BATTERY_DISCHARGING / BATTERY_CHARGING
 	rateMW      int32
 	hasRate     bool
+	relative    bool   // Capabilities 包含 BATTERY_CAPACITY_RELATIVE 时为 true（非绝对 mW/mWh）
 	capacityMWh uint32 // 当前剩余容量
 	hasCapacity bool
-	fullMWh     uint32 // 满充容量（仅在剩余容量缺失时查询）
+	fullMWh     uint32 // 满充容量
+	alert2MWh   uint32 // 临界告警保留容量（DefaultAlert2）
 }
 
-// queryBatteryStatus 读取电池充放电功率（毫瓦，充电为正、放电为负）与当前剩余容量。
-func queryBatteryStatus(path []uint16) (batteryReading, bool) {
-	var out batteryReading
-	if len(path) == 0 {
-		return out, false
+func (s *Sampler) closeBatteryHandle() {
+	if s.batteryHandle != 0 && s.batteryHandle != syscall.InvalidHandle {
+		syscall.CloseHandle(s.batteryHandle)
+	}
+	s.batteryHandle = 0
+	s.batteryTag = 0
+	s.batteryInfoTime = time.Time{}
+}
+
+func (s *Sampler) ensureBatteryHandle() (syscall.Handle, bool) {
+	if s.batteryHandle != 0 && s.batteryHandle != syscall.InvalidHandle {
+		return s.batteryHandle, true
+	}
+	if len(s.batteryPath) == 0 {
+		if s.batteryPathResolved {
+			return 0, false
+		}
+		s.batteryPathResolved = true
+		path := findBatteryDevicePath()
+		if len(path) == 0 {
+			return 0, false
+		}
+		s.batteryPath = path
 	}
 	hb, err := syscall.CreateFile(
-		&path[0],
+		&s.batteryPath[0],
 		syscall.GENERIC_READ|syscall.GENERIC_WRITE,
 		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE,
 		nil,
@@ -207,10 +254,15 @@ func queryBatteryStatus(path []uint16) (batteryReading, bool) {
 		0,
 	)
 	if err != nil {
-		return out, false
+		s.batteryPath = nil
+		s.batteryPathResolved = false
+		return 0, false
 	}
-	defer syscall.CloseHandle(hb)
+	s.batteryHandle = hb
+	return hb, true
+}
 
+func queryBatteryTag(hb syscall.Handle) (uint32, bool) {
 	var zero, tag, ret uint32
 	if err := syscall.DeviceIoControl(
 		hb,
@@ -221,12 +273,62 @@ func queryBatteryStatus(path []uint16) (batteryReading, bool) {
 		4,
 		&ret,
 		nil,
+	); err != nil || tag == 0 {
+		return 0, false
+	}
+	return tag, true
+}
+
+func queryBatteryInfo(hb syscall.Handle, tag uint32) (batteryInformation, bool) {
+	bqi := batteryQueryInformation{BatteryTag: tag}
+	var bi batteryInformation
+	var ret uint32
+	if err := syscall.DeviceIoControl(
+		hb,
+		batteryIOCTLQueryInformation,
+		(*byte)(unsafe.Pointer(&bqi)),
+		uint32(unsafe.Sizeof(bqi)),
+		(*byte)(unsafe.Pointer(&bi)),
+		uint32(unsafe.Sizeof(bi)),
+		&ret,
+		nil,
 	); err != nil {
-		return out, false
+		return bi, false
+	}
+	return bi, true
+}
+
+// sampleBatteryStatus 复用电池设备句柄并按 batterySampleInterval 降频采样，
+// 静态信息（FullChargedCapacity / DefaultAlert2 / Capabilities）缓存 5 分钟或随 BatteryTag 刷新。
+func (s *Sampler) sampleBatteryStatus(now time.Time) (reading batteryReading, fresh bool, ok bool) {
+	if s.hasLastBattery && !s.lastBatteryPoll.IsZero() {
+		elapsed := now.Sub(s.lastBatteryPoll)
+		if elapsed >= 0 && elapsed < batterySampleInterval {
+			return s.lastBatteryReading, false, true
+		}
+	}
+
+	hb, ok := s.ensureBatteryHandle()
+	if !ok {
+		return reading, false, false
+	}
+
+	tag := s.batteryTag
+	if tag == 0 {
+		var okTag bool
+		tag, okTag = queryBatteryTag(hb)
+		if !okTag {
+			s.closeBatteryHandle()
+			s.batteryPath = nil
+			s.batteryPathResolved = false
+			return reading, false, false
+		}
+		s.batteryTag = tag
 	}
 
 	bws := batteryWaitStatus{BatteryTag: tag}
 	var bs batteryStatus
+	var ret uint32
 	if err := syscall.DeviceIoControl(
 		hb,
 		batteryIOCTLQueryStatus,
@@ -237,146 +339,293 @@ func queryBatteryStatus(path []uint16) (batteryReading, bool) {
 		&ret,
 		nil,
 	); err != nil {
-		return out, false
+		// Tag 可能随热插拔或固件事件失效，先尝试重新查一次 Tag，仍失败再重置句柄
+		if newTag, okTag := queryBatteryTag(hb); okTag && newTag != tag {
+			s.batteryTag = newTag
+			s.batteryInfoTime = time.Time{}
+			bws.BatteryTag = newTag
+			if err2 := syscall.DeviceIoControl(
+				hb,
+				batteryIOCTLQueryStatus,
+				(*byte)(unsafe.Pointer(&bws)),
+				uint32(unsafe.Sizeof(bws)),
+				(*byte)(unsafe.Pointer(&bs)),
+				uint32(unsafe.Sizeof(bs)),
+				&ret,
+				nil,
+			); err2 != nil {
+				s.closeBatteryHandle()
+				s.batteryPath = nil
+				s.batteryPathResolved = false
+				return reading, false, false
+			}
+			tag = newTag
+		} else {
+			s.closeBatteryHandle()
+			s.batteryPath = nil
+			s.batteryPathResolved = false
+			return reading, false, false
+		}
+	}
+
+	// 静态电池信息仅在首次、Tag 变化或超过 batteryInfoRefreshInterval 时查询
+	if s.batteryInfoTime.IsZero() || now.Sub(s.batteryInfoTime) >= batteryInfoRefreshInterval || s.batteryFullMWh == 0 {
+		if bi, okInfo := queryBatteryInfo(hb, tag); okInfo {
+			if bi.FullChargedCapacity > 0 && bi.FullChargedCapacity != batteryUnknownCapacity {
+				s.batteryFullMWh = bi.FullChargedCapacity
+			}
+			s.batteryAlert2MWh = bi.DefaultAlert2
+			s.batteryRelative = (bi.Capabilities & batteryCapacityRelative) != 0
+			s.batteryInfoTime = now
+		}
+	}
+
+	reading = batteryReading{
+		powerState: bs.PowerState,
+		relative:   s.batteryRelative,
+		fullMWh:    s.batteryFullMWh,
+		alert2MWh:  s.batteryAlert2MWh,
 	}
 	if uint32(bs.Rate) != batteryUnknownRate {
-		out.rateMW = bs.Rate
-		out.hasRate = true
+		reading.rateMW = bs.Rate
+		reading.hasRate = true
 	}
-	if bs.Capacity != 0xFFFFFFFF && bs.Capacity > 0 {
-		out.capacityMWh = bs.Capacity
-		out.hasCapacity = true
+	if bs.Capacity != batteryUnknownCapacity {
+		reading.capacityMWh = bs.Capacity
+		reading.hasCapacity = true
 	}
-	// 电池信息中的满充容量始终查询，用于计算充满时间
-	bqi := batteryQueryInformation{BatteryTag: tag}
-	var bi batteryInformation
-	if err := syscall.DeviceIoControl(
-		hb,
-		batteryIOCTLQueryInformation,
-		(*byte)(unsafe.Pointer(&bqi)),
-		uint32(unsafe.Sizeof(bqi)),
-		(*byte)(unsafe.Pointer(&bi)),
-		uint32(unsafe.Sizeof(bi)),
-		&ret,
-		nil,
-	); err == nil {
-		out.fullMWh = bi.FullChargedCapacity
-	}
-	return out, true
+
+	s.lastBatteryReading = reading
+	s.hasLastBattery = true
+	s.lastBatteryPoll = now
+	return reading, true, true
 }
 
-// sampleBatteryStatus 缓存电池设备路径并在句柄失效时自动重新枚举。
-func (s *Sampler) sampleBatteryStatus() (batteryReading, bool) {
-	var out batteryReading
-	if len(s.batteryPath) == 0 {
-		if s.batteryPathResolved {
-			return out, false
-		}
-		s.batteryPathResolved = true
-		path := findBatteryDevicePath()
-		if len(path) == 0 {
-			return out, false
-		}
-		s.batteryPath = path
-	}
-	if reading, ok := queryBatteryStatus(s.batteryPath); ok {
-		if reading.fullMWh > 0 {
-			s.batteryFullMWh = reading.fullMWh
-		}
-		return reading, true
-	}
-	// 设备被移除或句柄失效：清空缓存，下次重新枚举
-	s.batteryPath = nil
-	s.batteryPathResolved = false
-	return out, false
-}
-
-// rateEMA 维护单一符号方向（充电或放电）功率的指数移动平均。
+// rateEMA 维护单一符号方向（充电或放电）功率的连续时间指数移动平均，
+// 支持休眠唤醒重置与冷启动快速收敛。
 type rateEMA struct {
-	valueMW float64
-	active  bool
-	stale   int
+	valueMW  float64
+	active   bool
+	samples  int
+	lastSeen time.Time
 }
 
-func (e *rateEMA) add(rateMW int32) {
+func (e *rateEMA) reset() {
+	*e = rateEMA{}
+}
+
+func (e *rateEMA) add(rateMW int32, now time.Time) {
 	if !e.active {
 		e.valueMW = float64(rateMW)
 		e.active = true
-		e.stale = 0
+		e.samples = 1
+		e.lastSeen = now
 		return
 	}
-	e.valueMW += batteryRateEMAAlpha * (float64(rateMW) - e.valueMW)
-	e.stale = 0
+	dt := now.Sub(e.lastSeen)
+	if dt > batterySleepResetGap {
+		// 休眠或长时间挂起唤醒：放弃过期历史均值，重新冷启动
+		e.valueMW = float64(rateMW)
+		e.samples = 1
+		e.lastSeen = now
+		return
+	}
+	dtSec := dt.Seconds()
+	if dtSec <= 0 {
+		dtSec = batterySampleInterval.Seconds()
+	}
+	e.samples++
+	baseAlpha := 1.0 - math.Exp(-dtSec/batteryEMATau.Seconds())
+	// 冷启动阶段使用自适应步长（1/n 与连续时间 alpha 取大者），快速消化插拔电初帧瞬态误差
+	alpha := 1.0 / float64(e.samples)
+	if baseAlpha > alpha {
+		alpha = baseAlpha
+	}
+	e.valueMW += alpha * (float64(rateMW) - e.valueMW)
+	e.lastSeen = now
 }
 
-// tickOther 在遇到非本方向样本或读数缺失时调用，连续过久无同符号样本后丢弃旧均值。
-func (e *rateEMA) tickOther() {
+// expireIfStale 若距离最近一次本方向有效样本已超过过期时长，则丢弃旧均值。
+func (e *rateEMA) expireIfStale(now time.Time) {
 	if !e.active {
 		return
 	}
-	e.stale++
-	if e.stale >= batteryEMAExpireSamples {
-		e.active = false
-		e.stale = 0
-		e.valueMW = 0
+	if now.Sub(e.lastSeen) >= batteryEMAExpireDuration {
+		e.reset()
 	}
 }
 
-func (e *rateEMA) average() (float64, bool) {
-	if !e.active {
+func (e *rateEMA) readyAverage() (float64, bool) {
+	if !e.active || e.samples < batteryMinWarmupSamples {
 		return 0, false
 	}
 	return e.valueMW, true
 }
 
-// observeBatteryRate 将一次功率采样按其正负分别并入充电或放电方向的 EMA，另一方向仅累计过期计数。
-func (s *Sampler) observeBatteryRate(rateMW int32) {
+// observeBatterySample 按时间差、PowerState 与充放电功率更新双方向 EMA。
+func (s *Sampler) observeBatterySample(now time.Time, rateMW int32, hasRate bool) {
+	if !s.lastBatteryEMAAt.IsZero() && now.Sub(s.lastBatteryEMAAt) > batterySleepResetGap {
+		// 系统休眠/挂起唤醒：同时清空充放电两方向旧均值，防止历史高负载污染唤醒后估算
+		s.dischargeEMA.reset()
+		s.chargeEMA.reset()
+	}
+	s.lastBatteryEMAAt = now
+
+	if !hasRate {
+		s.dischargeEMA.expireIfStale(now)
+		s.chargeEMA.expireIfStale(now)
+		return
+	}
+
 	switch {
-	case rateMW < 0:
-		s.dischargeEMA.add(rateMW)
-		s.chargeEMA.tickOther()
-	case rateMW > 0:
-		s.chargeEMA.add(rateMW)
-		s.dischargeEMA.tickOther()
+	case float64(rateMW) <= -batteryMinValidRateMW:
+		s.dischargeEMA.add(rateMW, now)
+		s.chargeEMA.expireIfStale(now)
+	case float64(rateMW) >= batteryMinValidRateMW:
+		s.chargeEMA.add(rateMW, now)
+		s.dischargeEMA.expireIfStale(now)
 	default:
-		s.dischargeEMA.tickOther()
-		s.chargeEMA.tickOther()
+		// 低于有效门槛（0.5W）的微弱漂移/浮充不并入 EMA，仅检查过期
+		s.dischargeEMA.expireIfStale(now)
+		s.chargeEMA.expireIfStale(now)
 	}
 }
 
-// batteryRemainMinutes 按放电方向 EMA 平均功率与当前剩余容量估算使用时长。
-func (s *Sampler) batteryRemainMinutes(capacityMWh uint32, hasCapacity bool) (int, bool) {
-	if !hasCapacity || capacityMWh == 0 {
-		return 0, false
+// usableDischargeCapacityMWh 计算扣除临界休眠保留电量后的实际可用容量。
+func usableDischargeCapacityMWh(capacityMWh, fullMWh, alert2MWh uint32) uint32 {
+	if capacityMWh == 0 {
+		return 0
 	}
-	avgMW, ok := s.dischargeEMA.average()
-	if !ok || avgMW >= -50 {
-		// 无有效放电样本或平均放电功率接近 0 时不做剩余时长估算
-		return 0, false
+	var reserve uint32
+	if fullMWh > 0 {
+		maxReserve := uint32(math.Round(float64(fullMWh) * batteryMaxReserveRatio))
+		if alert2MWh > 0 && alert2MWh <= maxReserve {
+			reserve = alert2MWh
+		} else {
+			reserve = uint32(math.Round(float64(fullMWh) * batteryDefaultReserveRatio))
+		}
 	}
-	mins := int(math.Round(float64(capacityMWh) / (-avgMW) * 60.0))
-	if mins < 0 {
-		return 0, false
+	if capacityMWh <= reserve {
+		return 0
 	}
-	return mins, true
+	return capacityMWh - reserve
 }
 
-// batteryChargeToFullMinutes 按充电方向 EMA 平均功率与待充容量估算充满时长。
-func (s *Sampler) batteryChargeToFullMinutes(gapMWh uint32, hasGap bool) (int, bool) {
-	if !hasGap {
+// batteryRemainMinutes 按放电方向 EMA 平均功率与扣除临界保留后的可用容量估算使用时长。
+func (s *Sampler) batteryRemainMinutes(capacityMWh, fullMWh, alert2MWh uint32, hasCapacity bool) (int, bool) {
+	if !hasCapacity {
 		return 0, false
 	}
-	avgMW, ok := s.chargeEMA.average()
-	if !ok || avgMW < 50 {
-		// 无有效充电样本或平均充电功率过小（接近静置）时不估算
+	avgMW, ok := s.dischargeEMA.readyAverage()
+	if !ok || avgMW > -batteryMinValidRateMW {
 		return 0, false
 	}
-	if gapMWh == 0 {
+	usable := usableDischargeCapacityMWh(capacityMWh, fullMWh, alert2MWh)
+	if usable == 0 {
 		return 0, true
 	}
-	mins := int(math.Round(float64(gapMWh) / avgMW * 60.0))
+	mins := int(math.Round(float64(usable) / (-avgMW) * 60.0))
 	if mins < 0 {
 		return 0, false
 	}
 	return mins, true
+}
+
+// computeChargeTargetMWh 结合养护模式充电上限（如 80%）计算本次充电的目标容量。
+func computeChargeTargetMWh(capacityMWh, fullMWh uint32, targetPct int) uint32 {
+	if fullMWh == 0 {
+		return 0
+	}
+	if targetPct >= 50 && targetPct < 100 {
+		limited := uint32(math.Round(float64(fullMWh) * float64(targetPct) / 100.0))
+		if capacityMWh < limited {
+			return limited
+		}
+	}
+	return fullMWh
+}
+
+// estimateChargeMinutesWithCCCV 计算从当前容量充到目标容量所需分钟数：
+//   - 若目标上限 ≤ 82%（例如联想养护模式 80%），全程处于恒流（CC）区，按线性计算；
+//   - 若充至 100%，对 80%～100% 恒压（CV）涓流段叠加平滑衰减因子（80% 处 1.85→满电处 1.10），
+//     在 80% 拐点处严格连续无跳变，避免纯线性外推严重低估充满时间。
+func estimateChargeMinutesWithCCCV(capacityMWh, fullMWh, targetMWh uint32, avgMW float64) (int, bool) {
+	if fullMWh == 0 || targetMWh == 0 || avgMW < batteryMinValidRateMW {
+		return 0, false
+	}
+	if capacityMWh >= targetMWh {
+		return 0, true
+	}
+
+	cvStart := uint32(math.Round(float64(fullMWh) * batteryCVThresholdRatio))
+	if targetMWh <= cvStart || cvStart == 0 {
+		// 全程恒流段（如养护模式 80% 上限）
+		mins := int(math.Round(float64(targetMWh-capacityMWh) / avgMW * 60.0))
+		return mins, true
+	}
+
+	var totalHours float64
+	if capacityMWh < cvStart {
+		ccGap := float64(cvStart - capacityMWh)
+		cvGap := float64(targetMWh - cvStart)
+		totalHours = ccGap/avgMW + (cvGap/avgMW)*batteryCVStartFactor
+	} else {
+		cvSpan := float64(targetMWh - cvStart)
+		progress := 1.0
+		if cvSpan > 0 {
+			progress = float64(capacityMWh-cvStart) / cvSpan
+		}
+		if progress < 0 {
+			progress = 0
+		}
+		if progress > 1 {
+			progress = 1
+		}
+		factor := batteryCVStartFactor - (batteryCVStartFactor-batteryCVEndFactor)*progress
+		totalHours = (float64(targetMWh-capacityMWh) / avgMW) * factor
+	}
+
+	mins := int(math.Round(totalHours * 60.0))
+	if mins < 0 {
+		return 0, false
+	}
+	return mins, true
+}
+
+// batteryChargeToFullMinutes 按充电方向 EMA、养护上限及 CC-CV 衰减模型估算充满时长。
+func (s *Sampler) batteryChargeToFullMinutes(capacityMWh, fullMWh uint32, hasCapacity, hasFull bool) (int, bool) {
+	if !hasFull || !hasCapacity || fullMWh == 0 {
+		return 0, false
+	}
+	avgMW, ok := s.chargeEMA.readyAverage()
+	if !ok || avgMW < batteryMinValidRateMW {
+		return 0, false
+	}
+	targetPct := int(s.chargeTargetPct.Load())
+	if targetPct <= 0 {
+		targetPct = 100
+	}
+	targetMWh := computeChargeTargetMWh(capacityMWh, fullMWh, targetPct)
+	return estimateChargeMinutesWithCCCV(capacityMWh, fullMWh, targetMWh, avgMW)
+}
+
+// classifyBatteryTimeMode 结合 PowerState、插电状态和实时功率判定当前应显示的时长模式，
+// 防止插电满电/养护停充（rateMW == 0）时误落入放电剩余模式。
+func classifyBatteryTimeMode(powerState uint32, rateMW int32, hasRate bool, pluggedIn bool) BatteryTimeMode {
+	if !hasRate {
+		return BatteryTimeNone
+	}
+	isCharging := (powerState&batteryCharging) != 0 || rateMW > 0
+	isDischarging := (powerState&batteryDischarging) != 0 || rateMW < 0
+	if isCharging && rateMW >= 0 {
+		return BatteryTimeToFull
+	}
+	if isDischarging && rateMW <= 0 {
+		return BatteryTimeRemaining
+	}
+	// rateMW == 0 且未标记充放电：插电时说明已满/养护停充，离电静置亦暂不估算
+	if pluggedIn || (powerState&batteryPowerOnLine) != 0 {
+		return BatteryTimeNone
+	}
+	return BatteryTimeNone
 }

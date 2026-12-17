@@ -4,6 +4,7 @@ package sysmon
 
 import (
 	"math"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -155,17 +156,18 @@ const (
 
 // Snapshot 表示一次采样得到的实时系统监控指标。
 type Snapshot struct {
-	UpBytesPerSec      float64
-	DownBytesPerSec    float64
-	CPUPercent         int
-	MemPercent         int
-	BatteryPercent     int   // 电池剩余电量百分比，-1 表示无电池或未知
-	BatteryRateMW      int32 // 电池充放电功率（毫瓦），充电为正、放电为负
-	HasBatteryRate     bool
-	BatteryPluggedIn   bool
-	BatteryTimeMode    BatteryTimeMode // 当前时长模式：剩余 / 充满
-	BatteryTimeMinutes int             // 估算时长（分钟），-1 表示无法估算
-	Valid              bool
+	UpBytesPerSec       float64
+	DownBytesPerSec     float64
+	CPUPercent          int
+	MemPercent          int
+	BatteryPercent      int   // 电池剩余电量百分比，-1 表示无电池或未知
+	BatteryRateMW       int32 // 电池充放电功率（毫瓦），充电为正、放电为负
+	HasBatteryRate      bool
+	BatteryRateRelative bool // 固件以相对单位报告功率（非绝对 mW）
+	BatteryPluggedIn    bool
+	BatteryTimeMode     BatteryTimeMode // 当前时长模式：剩余 / 充满
+	BatteryTimeMinutes  int             // 估算时长（分钟），-1 表示无法估算
+	Valid               bool
 }
 
 // Sampler 负责按固定周期采集 CPU、内存、自动选中网卡的上下行速率与电池状态。
@@ -188,22 +190,45 @@ type Sampler struct {
 
 	batteryPath         []uint16
 	batteryPathResolved bool
+	batteryHandle       syscall.Handle
+	batteryTag          uint32
+	batteryInfoTime     time.Time
 	batteryFullMWh      uint32
-	dischargeEMA        rateEMA // 放电（负功率）方向指数移动平均
-	chargeEMA           rateEMA // 充电（正功率）方向指数移动平均
+	batteryAlert2MWh    uint32
+	batteryRelative     bool
+	lastBatteryPoll     time.Time
+	lastBatteryReading  batteryReading
+	hasLastBattery      bool
+	lastBatteryEMAAt    time.Time
+	dischargeEMA        rateEMA      // 放电（负功率）方向连续时间 EMA
+	chargeEMA           rateEMA      // 充电（正功率）方向连续时间 EMA
+	chargeTargetPct     atomic.Int32 // 目标充电上限百分比（养护模式 80，常规/快充 100）
 
 	last Snapshot
 }
 
 // NewSampler 创建一个新的系统监控采样器。
 func NewSampler() *Sampler {
-	return &Sampler{
+	s := &Sampler{
 		prevNet: make(map[uint64]NetCounter, 8),
 		last:    Snapshot{BatteryPercent: -1, BatteryTimeMinutes: -1},
 	}
+	s.chargeTargetPct.Store(100)
+	return s
 }
 
-// Close 释放底层 PDH 性能计数器查询句柄。
+// SetChargeTargetPercent 设置电池充电目标上限百分比（如联想养护模式为 80，常规/快充为 100）。
+func (s *Sampler) SetChargeTargetPercent(pct int) {
+	if s == nil {
+		return
+	}
+	if pct < 50 || pct > 100 {
+		pct = 100
+	}
+	s.chargeTargetPct.Store(int32(pct))
+}
+
+// Close 释放底层 PDH 性能计数器查询句柄与缓存的电池设备句柄。
 func (s *Sampler) Close() {
 	if s == nil {
 		return
@@ -215,6 +240,7 @@ func (s *Sampler) Close() {
 	s.pdhCounter = 0
 	s.pdhPrimed = false
 	s.pdhInit = false
+	s.closeBatteryHandle()
 }
 
 // Sample 执行一次完整采样并返回最新快照。
@@ -251,16 +277,19 @@ func (s *Sampler) Sample() Snapshot {
 	}
 	snap.BatteryRateMW = 0
 	snap.HasBatteryRate = false
-	var capacityMWh, fullMWh uint32
+	snap.BatteryRateRelative = false
+	var capacityMWh, fullMWh, alert2MWh uint32
+	var powerState uint32
 	hasCapacity, hasFull := false, false
-	if reading, ok := s.sampleBatteryStatus(); ok {
+	if reading, fresh, ok := s.sampleBatteryStatus(now); ok {
+		powerState = reading.powerState
+		snap.BatteryRateRelative = reading.relative
 		if reading.hasRate {
 			snap.BatteryRateMW = reading.rateMW
 			snap.HasBatteryRate = true
-			s.observeBatteryRate(reading.rateMW)
-		} else {
-			s.dischargeEMA.tickOther()
-			s.chargeEMA.tickOther()
+		}
+		if fresh {
+			s.observeBatterySample(now, reading.rateMW, reading.hasRate)
 		}
 		if reading.hasCapacity {
 			capacityMWh = reading.capacityMWh
@@ -270,46 +299,30 @@ func (s *Sampler) Sample() Snapshot {
 			fullMWh = reading.fullMWh
 			hasFull = true
 		}
+		alert2MWh = reading.alert2MWh
 	} else {
-		s.dischargeEMA.tickOther()
-		s.chargeEMA.tickOther()
+		s.observeBatterySample(now, 0, false)
 	}
 	if !hasFull && s.batteryFullMWh > 0 {
 		fullMWh = s.batteryFullMWh
 		hasFull = true
+		alert2MWh = s.batteryAlert2MWh
 	}
 	if !hasCapacity && snap.BatteryPercent >= 0 && fullMWh > 0 {
 		capacityMWh = uint32(math.Round(float64(fullMWh) * float64(snap.BatteryPercent) / 100.0))
-		hasCapacity = capacityMWh > 0
+		hasCapacity = true
 	}
 
-	// 当前功率为正（充电）时切换为「充满」模式，否则为「剩余」模式
-	snap.BatteryTimeMode = BatteryTimeNone
+	snap.BatteryTimeMode = classifyBatteryTimeMode(powerState, snap.BatteryRateMW, snap.HasBatteryRate, snap.BatteryPluggedIn)
 	snap.BatteryTimeMinutes = -1
-	if snap.HasBatteryRate {
-		if snap.BatteryRateMW > 0 {
-			snap.BatteryTimeMode = BatteryTimeToFull
-			var gapMWh uint32
-			hasGap := false
-			if hasFull {
-				if hasCapacity {
-					if fullMWh > capacityMWh {
-						gapMWh = fullMWh - capacityMWh
-					}
-					hasGap = true
-				} else if snap.BatteryPercent >= 0 && snap.BatteryPercent < 100 {
-					gapMWh = uint32(math.Round(float64(fullMWh) * float64(100-snap.BatteryPercent) / 100.0))
-					hasGap = true
-				}
-			}
-			if mins, ok := s.batteryChargeToFullMinutes(gapMWh, hasGap); ok {
-				snap.BatteryTimeMinutes = mins
-			}
-		} else {
-			snap.BatteryTimeMode = BatteryTimeRemaining
-			if mins, ok := s.batteryRemainMinutes(capacityMWh, hasCapacity); ok {
-				snap.BatteryTimeMinutes = mins
-			}
+	switch snap.BatteryTimeMode {
+	case BatteryTimeToFull:
+		if mins, ok := s.batteryChargeToFullMinutes(capacityMWh, fullMWh, hasCapacity, hasFull); ok {
+			snap.BatteryTimeMinutes = mins
+		}
+	case BatteryTimeRemaining:
+		if mins, ok := s.batteryRemainMinutes(capacityMWh, fullMWh, alert2MWh, hasCapacity); ok {
+			snap.BatteryTimeMinutes = mins
 		}
 	}
 
