@@ -33,6 +33,20 @@ func TestFlyoutWin32StructSizes(t *testing.T) {
 	}
 }
 
+func TestRescaleDragPositionOnDpiChange(t *testing.T) {
+	cur192 := rect{Left: 100, Top: 100, Right: 724, Bottom: 1136}
+	cursor := point{X: 500, Y: 140}
+	x, y := rescaleDragPosition(cur192, cursor, 192, 120)
+	if x != 250 || y != 115 {
+		t.Fatalf("192->120 rescale = (%d,%d), want (250,115)", x, y)
+	}
+	cur120 := rect{Left: x, Top: y, Right: x + 390, Bottom: y + 648}
+	x, y = rescaleDragPosition(cur120, cursor, 120, 192)
+	if x != 100 || y != 100 {
+		t.Fatalf("120->192 rescale = (%d,%d), want (100,100)", x, y)
+	}
+}
+
 func TestFlyoutLayoutAndHitTest(t *testing.T) {
 	for _, dpi := range []int{96, 120, 144, 192} {
 		L := computeFlyoutLayout(dpi)

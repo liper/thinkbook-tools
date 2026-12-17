@@ -276,6 +276,31 @@ func TestBatteryDisplayHysteresisAndThrottle(t *testing.T) {
 	}
 }
 
+func TestBatteryTimeDisplayText(t *testing.T) {
+	cases := []struct {
+		name      string
+		snap      sysmon.Snapshot
+		wantLabel string
+		wantValue string
+	}{
+		{"放电显示剩余", sysmon.Snapshot{BatteryTimeMode: sysmon.BatteryTimeRemaining, BatteryTimeMinutes: 120}, "剩余", "2h00m"},
+		{"充电显示充满", sysmon.Snapshot{BatteryTimeMode: sysmon.BatteryTimeToFull, BatteryTimeMinutes: 45}, "充满", "45m"},
+		{"插电满电显示已充满", sysmon.Snapshot{BatteryPluggedIn: true, BatteryPercent: 100}, "状态", "已充满"},
+		{"插电近满电显示已充满", sysmon.Snapshot{BatteryPluggedIn: true, BatteryPercent: 99}, "状态", "已充满"},
+		{"插电养护停充显示已停充", sysmon.Snapshot{BatteryPluggedIn: true, BatteryPercent: 80}, "状态", "已停充"},
+		{"插电但电量未知保持占位", sysmon.Snapshot{BatteryPluggedIn: true, BatteryPercent: -1}, "剩余", "--"},
+		{"离电且无估算保持占位", sysmon.Snapshot{BatteryPluggedIn: false, BatteryPercent: 50}, "剩余", "--"},
+		{"离电满电也不误报已充满", sysmon.Snapshot{BatteryPluggedIn: false, BatteryPercent: 100}, "剩余", "--"},
+		{"充电估算未就绪", sysmon.Snapshot{BatteryTimeMode: sysmon.BatteryTimeToFull, BatteryTimeMinutes: -1}, "充满", "--"},
+	}
+	for _, tc := range cases {
+		label, value := batteryTimeDisplay(tc.snap)
+		if label != tc.wantLabel || value != tc.wantValue {
+			t.Errorf("%s: got %q/%q, want %q/%q", tc.name, label, value, tc.wantLabel, tc.wantValue)
+		}
+	}
+}
+
 func TestTaskbarPaneColumnsFollowConfig(t *testing.T) {
 	cleanup := func(p *taskbarPane) {
 		if p.font != 0 {

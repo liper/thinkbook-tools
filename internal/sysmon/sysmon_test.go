@@ -245,6 +245,9 @@ func TestFormatBatteryPowerAndRemainingTime(t *testing.T) {
 		{0, true, "0.0 W"},
 		{12300, true, "+12.3 W"},
 		{-8450, true, "-8.4 W"},
+		{99900, true, "+99.9 W"},
+		{100000, true, "+100 W"},
+		{-120000, true, "-120 W"},
 	}
 	for _, tc := range cases {
 		if got := FormatBatteryPower(tc.rate, tc.has); got != tc.want {

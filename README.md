@@ -24,9 +24,9 @@
   - **关机 USB 供电（Always-On USB）**：免管理员权限直接切换开关
   - **开盖开机（Flip to Boot）**：读写 UEFI 变量 `FBSWIF`；普通权限下点击「切换」按需 UAC 提权弹窗查看/切换，以管理员启动托盘时直接开关切换
 - **任务栏系统监控（多显示器）**：
-  - 将监控窗格嵌入主屏 / 副屏任务栏，每 500ms 刷新，可独立开关并拖拽排序三类显示项目：**网速**（↑ / ↓ 实时速率）、**性能**（CPU / 内存占用率）、**电量**（电池充放电功率 + 预计剩余 / 充满时间）；配置页列表从上到下的顺序对应任务栏从左到右的列顺序，开关或排序变更会立即同步到任务栏
+  - 将监控窗格嵌入主屏 / 副屏任务栏，每 500ms 刷新，可独立开关并拖拽排序三类显示项目：**网速**（↑ / ↓ 实时速率）、**性能**（CPU / 内存占用率）、**电量**（电池充放电功率 + 预计剩余 / 充满时间，插电已充满或养护停充时显示「状态：已充满 / 已停充」）；配置页列表从上到下的顺序对应任务栏从左到右的列顺序，开关或排序变更会立即同步到任务栏
   - 显示位置支持「仅主屏 / 指定副屏 / 全部屏幕」，指定副屏断开时自动临时回退主屏；自动跟随 Windows 11 任务栏深浅色与强调色；双击监控区打开任务管理器，右键监控区直接进入任务栏监控配置页；配置保存于 `HKCU\Software\ThinkBookTools\TaskbarMonitor`
-  - 电池时间估算：放电（负功率）与充电（正功率）各自维护独立的指数移动平均（EMA，α = 1/60，约 30 秒时间常数，互不污染，长时间无同号样本后自动失效）；放电显示「剩余」使用时长，充电显示「充满」所需时长；展示层带 2 分钟滞回与 10 秒刷新节流，文本不再频繁跳动
+  - 电池时间估算：放电（负功率）与充电（正功率）各自维护独立的连续时间指数移动平均（EMA，时间常数 30 秒，互不污染，休眠唤醒重置，长时间无同号样本后自动失效）；放电显示「剩余」使用时长，充电显示「充满」所需时长；展示层带 2 分钟滞回与 10 秒刷新节流，临近耗尽/充满（<30 分钟）收紧为 1 分钟滞回与 5 秒节流，文本不再频繁跳动
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限。
 - **定时提醒**：在面板「定时提醒」页用原生日期时间控件选择时间（上下微调或键盘直接输入），并填写不超过 20 个字的文字，到点通过 Windows 托盘气泡提醒；重复方式支持「不重复 / 每天 / 自定义（勾选周一至周日）」，选择前两者时星期不可编辑，并自动全部取消或全部选中（选中态仍显示，仅呈锁定色并带提示）；「不重复」提醒触发后自动从列表移除。数据存于 `%APPDATA%\ThinkBookTools\reminders.json`，错过补发窗口（2 分钟）不补发。
@@ -90,13 +90,15 @@
 需要 Go 1.21+（可通过 `winget install GoLang.Go` 安装）：
 
 ```powershell
-# 方式一：执行构建脚本
+# 方式一：执行构建脚本（按版本号输出 thinkbook-tools-<版本>.exe，优先取当前 tag，否则取 version.go）
 .\build.ps1
 
 # 方式二：直接编译（自动链接 resource_windows_amd64.syso 中的图标与清单）
 $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
+
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.2.exe`。
 
 如修改了 [icon.go](icon.go) 中的应用图标或 [icon_test.go](icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
 
@@ -154,7 +156,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso .; Remove-Item Env:GENER
 5. **开盖开机（Flip to Boot）**：启用进程令牌 `SeSystemEnvironmentPrivilege` 后调用 `Get/SetFirmwareEnvironmentVariableExW` 读写 UEFI NVRAM 变量 `FBSWIF`（GUID `{d743491e-f484-4952-a87d-8d5dd189b70c}`，第 0 字节 `0x01` 开 / `0x00` 关）。
 6. **任务栏系统监控**：
    - **数据采集**：`GetIfTable2` 统计活跃物理网卡收发字节差得到上下行速率；CPU 优先读取 PDH 英文计数器 `\Processor Information(_Total)\% Processor Utility`（失败回退 `% Processor Time` 或 `GetSystemTimes` 差值）；`GlobalMemoryStatusEx` 读取内存占用；电池功率与容量通过原生电池设备 IOCTL `IOCTL_BATTERY_QUERY_STATUS` / `INFORMATION` 读取，剩余电量来自 `GetSystemPowerStatus`。
-   - **时间估算**：功率按正负拆分为充电 / 放电两个方向的指数移动平均，剩余时间 = 当前剩余容量 ÷ 放电平均功率，充满时间 = 待充容量 ÷ 充电平均功率；展示层只在新估算与当前显示相差 ≥2 分钟且距上次刷新 ≥10 秒时更新文本。
+   - **时间估算**：功率按正负拆分为充电 / 放电两个方向的连续时间指数移动平均，剩余时间 = 可用容量 ÷ 放电平均功率，充满时间 = 待充容量 ÷ 充电平均功率（80% 以上叠加 CC-CV 衰减）；展示层常规时段按 ≥2 分钟且 ≥10 秒更新，短时长区间（<30 分钟）收紧为 ≥1 分钟且 ≥5 秒；插电停充时切换为状态文案。
    - **窗口嵌入与绘制**：`SetParent` 将子窗口挂载到 `Shell_TrayWnd` / `Shell_SecondaryTrayWnd` 并定位在通知区域 / 时钟左侧，`WS_EX_LAYERED` + `UpdateLayeredWindow` 透明绘制文字；深浅色跟随任务栏注册表项 `SystemUsesLightTheme`，支持 Explorer 重启、休眠唤醒、显示器热插拔与 DPI 变化后的自动重建。
 
 ## 注意事项与免责声明

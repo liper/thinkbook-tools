@@ -520,6 +520,26 @@ func (d *batteryDisplayState) apply(snap sysmon.Snapshot, now time.Time) sysmon.
 	return snap
 }
 
+const batteryFullDisplayPercent = 99
+
+// batteryTimeDisplay 选择任务栏电量第二行的标签与文本：
+// 放电显示「剩余」，充电显示「充满」；插电但未充电（已充满或养护停充）改为「状态」，避免显示无意义的 "--"。
+func batteryTimeDisplay(snap sysmon.Snapshot) (label, value string) {
+	switch snap.BatteryTimeMode {
+	case sysmon.BatteryTimeRemaining:
+		return "剩余", sysmon.FormatBatteryRemainingTime(snap.BatteryTimeMinutes)
+	case sysmon.BatteryTimeToFull:
+		return "充满", sysmon.FormatBatteryRemainingTime(snap.BatteryTimeMinutes)
+	}
+	if snap.BatteryPercent >= 0 && snap.BatteryPluggedIn {
+		if snap.BatteryPercent >= batteryFullDisplayPercent {
+			return "状态", "已充满"
+		}
+		return "状态", "已停充"
+	}
+	return "剩余", "--"
+}
+
 // SetChargeTargetPercent 同步电池目标充电上限（养护模式 80%，常规/快充 100%）。
 func (m *taskbarMonitorManager) SetChargeTargetPercent(pct int) {
 	if m == nil || m.sampler == nil {
@@ -763,8 +783,8 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 		p.netValW = maxInt32(measureTextWidth(refDC, p.font, "999.9 M"), measureTextWidth(refDC, p.font, "1023 B"))
 		p.perfNameW = maxInt32(measureTextWidth(refDC, p.font, "CPU"), measureTextWidth(refDC, p.font, "内存"))
 		p.perfValW = measureTextWidth(refDC, p.font, "100%")
-		p.batteryNameW = maxInt32(measureTextWidth(refDC, p.font, "功率"), maxInt32(measureTextWidth(refDC, p.font, "剩余"), measureTextWidth(refDC, p.font, "充满")))
-		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "-999.9 W"), maxInt32(measureTextWidth(refDC, p.font, "+999.9 W"), measureTextWidth(refDC, p.font, "99h59m")))
+		p.batteryNameW = maxInt32(measureTextWidth(refDC, p.font, "功率"), maxInt32(measureTextWidth(refDC, p.font, "剩余"), maxInt32(measureTextWidth(refDC, p.font, "充满"), measureTextWidth(refDC, p.font, "状态"))))
+		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "+99.9 W"), maxInt32(measureTextWidth(refDC, p.font, "-99.9 W"), maxInt32(measureTextWidth(refDC, p.font, "99h59m"), maxInt32(measureTextWidth(refDC, p.font, "已充满"), measureTextWidth(refDC, p.font, "已停充")))))
 		p.spaceW = measureTextWidth(refDC, p.font, " ")
 		p.colonW = measureTextWidth(refDC, p.font, ":")
 	} else {
@@ -773,7 +793,7 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 		p.perfNameW = scaleDIP(28, dpi)
 		p.perfValW = scaleDIP(30, dpi)
 		p.batteryNameW = scaleDIP(28, dpi)
-		p.batteryValW = scaleDIP(56, dpi)
+		p.batteryValW = scaleDIP(50, dpi)
 		p.spaceW = scaleDIP(4, dpi)
 		p.colonW = scaleDIP(4, dpi)
 	}
@@ -1030,11 +1050,7 @@ func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
 	cpuStr := sysmon.FormatPercent(snap.CPUPercent)
 	memStr := sysmon.FormatPercent(snap.MemPercent)
 	powerStr := sysmon.FormatBatteryPower(snap.BatteryRateMW, snap.HasBatteryRate && !snap.BatteryRateRelative)
-	remainStr := sysmon.FormatBatteryRemainingTime(snap.BatteryTimeMinutes)
-	remainLabel := "剩余"
-	if snap.BatteryTimeMode == sysmon.BatteryTimeToFull {
-		remainLabel = "充满"
-	}
+	remainLabel, remainStr := batteryTimeDisplay(snap)
 
 	x := p.padX
 	for i, kind := range items {

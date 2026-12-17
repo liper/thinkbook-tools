@@ -110,6 +110,7 @@ var (
 	procScreenToClient                = modUser32.NewProc("ScreenToClient")
 	procMonitorFromRect               = modUser32.NewProc("MonitorFromRect")
 	procGetMonitorInfoW               = modUser32.NewProc("GetMonitorInfoW")
+	procCopyRect                      = modUser32.NewProc("CopyRect")
 	procSetWindowCompositionAttribute = modUser32.NewProc("SetWindowCompositionAttribute")
 	procGetDpiForMonitor              = modShcore.NewProc("GetDpiForMonitor")
 	procDwmSetWindowAttribute         = modDwmapi.NewProc("DwmSetWindowAttribute")
@@ -1734,6 +1735,56 @@ func (f *flyoutWindow) dragTarget(cursor point) (x, y int32) {
 	return f.dragWinX + (cursor.X - f.dragCursor.X), f.dragWinY + (cursor.Y - f.dragCursor.Y)
 }
 
+// rescaleDragPosition 在拖拽跨屏导致 DPI 变化时，按比例缩放光标在窗口内的偏移并重新计算窗口位置，
+// 避免窗口缩小后光标落到新窗口之外造成拖拽跳变。
+func rescaleDragPosition(cur rect, cursor point, oldDPI, newDPI int) (x, y int32) {
+	if oldDPI <= 0 || newDPI <= 0 {
+		return cur.Left, cur.Top
+	}
+	ratio := float64(newDPI) / float64(oldDPI)
+	offX := int32(math.Round(float64(cursor.X-cur.Left) * ratio))
+	offY := int32(math.Round(float64(cursor.Y-cur.Top) * ratio))
+	return cursor.X - offX, cursor.Y - offY
+}
+
+// applyDpiChange 响应 WM_DPICHANGED：更新布局并按新 DPI 的像素尺寸重设窗口大小，
+// 否则跨屏后只重绘左上角，剩余区域会残留旧 DPI 的画面。
+func (f *flyoutWindow) applyDpiChange(newDPI int, suggested rect, hasSuggested bool) {
+	if f == nil || f.hwnd == 0 || newDPI < 96 || newDPI == f.dpi {
+		return
+	}
+	oldDPI := f.dpi
+	f.dpi = newDPI
+	f.layout = computeFlyoutLayout(newDPI)
+	f.applyReminderDPI()
+
+	x, y := suggested.Left, suggested.Top
+	var cur rect
+	if ret, _, _ := procGetWindowRect.Call(f.hwnd, uintptr(unsafe.Pointer(&cur))); ret != 0 {
+		if !hasSuggested {
+			x, y = cur.Left, cur.Top
+		}
+		if f.dragging {
+			var pt point
+			if ret, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ret != 0 {
+				x, y = rescaleDragPosition(cur, pt, oldDPI, newDPI)
+				f.dragWinX, f.dragWinY = x, y
+				f.dragCursor = pt
+			}
+		}
+	}
+	procSetWindowPos.Call(
+		f.hwnd,
+		0,
+		uintptr(x),
+		uintptr(y),
+		uintptr(f.layout.width),
+		uintptr(f.layout.height),
+		uintptr(swpNoZOrder|swpNoActivate),
+	)
+	f.repaint()
+}
+
 func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	// 无边框 DWM 帧处理必须在创建阶段即生效（早于 globalFlyout 赋值）
 	switch message {
@@ -1904,12 +1955,14 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 
 		case wmDpiChanged:
 			newDPI := int(wParam & 0xFFFF)
-			if newDPI >= 96 && newDPI != f.dpi {
-				f.dpi = newDPI
-				f.layout = computeFlyoutLayout(newDPI)
-				f.applyReminderDPI()
-				f.repaint()
+			var suggested rect
+			hasSuggested := false
+			if lParam != 0 && procCopyRect.Find() == nil {
+				if ret, _, _ := procCopyRect.Call(uintptr(unsafe.Pointer(&suggested)), lParam); ret != 0 {
+					hasSuggested = true
+				}
 			}
+			f.applyDpiChange(newDPI, suggested, hasSuggested)
 			return 0
 
 		case wmPaint:

@@ -93,8 +93,14 @@ func FormatBatteryPower(rateMW int32, hasRate bool) string {
 	w := float64(rateMW) / 1000.0
 	switch {
 	case rateMW > 0:
+		if w >= 99.95 {
+			return fmt.Sprintf("+%.0f W", w)
+		}
 		return fmt.Sprintf("+%.1f W", w)
 	case rateMW < 0:
+		if w <= -99.95 {
+			return fmt.Sprintf("%.0f W", w)
+		}
 		return fmt.Sprintf("%.1f W", w)
 	default:
 		return "0.0 W"

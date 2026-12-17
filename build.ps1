@@ -23,13 +23,29 @@ $env:GOARCH = 'amd64'
 $env:CGO_ENABLED = '0'
 
 $ldflags = '-H=windowsgui -s -w'
+$ver = $null
 $gitCmd = Get-Command git -ErrorAction SilentlyContinue
 if ($gitCmd) {
     $exactTag = & $gitCmd.Source describe --tags --exact-match 2>$null
     if ($LASTEXITCODE -eq 0 -and $exactTag) {
-        $ldflags = "$ldflags -X main.appVersion=$($exactTag.Trim())"
+        $ver = $exactTag.Trim()
+        $ldflags = "$ldflags -X main.appVersion=$ver"
     }
 }
+if (-not $ver) {
+    $versionFile = Join-Path $PSScriptRoot 'version.go'
+    if (Test-Path $versionFile) {
+        $match = Select-String -Path $versionFile -Pattern 'var\s+appVersion\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if ($match -and $match.Matches.Count -gt 0) {
+            $ver = $match.Matches[0].Groups[1].Value
+        }
+    }
+}
+if (-not $ver) {
+    $ver = 'dev'
+}
 
-& $goExe build -trimpath -ldflags $ldflags -o 'thinkbook-tools.exe' .
-Write-Host "构建成功: $(Join-Path $PSScriptRoot 'thinkbook-tools.exe')" -ForegroundColor Green
+$exeName = "thinkbook-tools-$ver.exe"
+$exePath = Join-Path $PSScriptRoot $exeName
+& $goExe build -trimpath -ldflags $ldflags -o $exePath .
+Write-Host "构建成功: $exePath" -ForegroundColor Green
