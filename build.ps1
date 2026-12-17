@@ -1,5 +1,8 @@
 ﻿$ErrorActionPreference = 'Stop'
 
+# 右键“使用 PowerShell 运行”时当前目录通常不是脚本目录，先切换到项目根目录。
+Set-Location -LiteralPath $PSScriptRoot
+
 $goCmd = Get-Command go -ErrorAction SilentlyContinue
 if (-not $goCmd) {
     $fallback = @(
