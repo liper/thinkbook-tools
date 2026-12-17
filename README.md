@@ -42,11 +42,11 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行 `thinkbook-tools.exe`，点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.5.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
 
 ### 2. 命令行模式
 
-因编译为无黑框 GUI 程序（`-H=windowsgui`），在 PowerShell 中如需回显输出可配合 `| Out-String`：
+因编译为无黑框 GUI 程序（`-H=windowsgui`），在 PowerShell 中如需回显输出可配合 `| Out-String`（以下示例以 `thinkbook-tools.exe` 代称，请替换为实际带版本号的 exe 文件名）：
 
 ```powershell
 # 查看当前全部状态（充电模式、性能模式、USB、开盖开机与电池健康）
@@ -90,7 +90,7 @@
 需要 Go 1.21+（可通过 `winget install GoLang.Go` 安装）：
 
 ```powershell
-# 方式一：执行构建脚本（按版本号输出 thinkbook-tools-<版本>.exe，优先取当前 tag，否则取 version.go）
+# 方式一：执行构建脚本（按版本号输出 thinkbook-tools-<版本>.exe，优先取当前 tag，否则取 internal/app/version.go）
 .\build.ps1
 
 # 方式二：直接编译（自动链接 resource_windows_amd64.syso 中的图标与清单）
@@ -100,7 +100,7 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 
 `build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.5.exe`。
 
-如修改了 [icon.go](icon.go) 中的应用图标或 [icon_test.go](icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
+如修改了 [internal/app/icon.go](internal/app/icon.go) 中的应用图标或 [internal/app/icon_test.go](internal/app/icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
 
 ```powershell
 $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-Item Env:GENERATE_SYSO
