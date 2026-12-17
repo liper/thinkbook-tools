@@ -37,7 +37,7 @@ if ($gitCmd) {
     }
 }
 if (-not $ver) {
-    $versionFile = Join-Path $PSScriptRoot 'version.go'
+    $versionFile = Join-Path $PSScriptRoot 'internal\app\version.go'
     if (Test-Path $versionFile) {
         $match = Select-String -Path $versionFile -Pattern 'var\s+appVersion\s*=\s*"([^"]+)"' | Select-Object -First 1
         if ($match -and $match.Matches.Count -gt 0) {

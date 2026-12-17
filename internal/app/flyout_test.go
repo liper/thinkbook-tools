@@ -53,6 +53,28 @@ func TestFlyoutLayoutAndHitTest(t *testing.T) {
 		if L.width <= 0 || L.height <= 0 {
 			t.Fatalf("invalid layout size at dpi=%d: %dx%d", dpi, L.width, L.height)
 		}
+		s := func(dip int) int32 { return scaleDIP(dip, dpi) }
+		for name, icon := range map[string]rect{"充电": L.chargeIcon, "性能": L.perfIcon} {
+			if icon.Left != L.batteryIcon.Left || icon.Right-icon.Left != s(24) || icon.Bottom-icon.Top != s(24) {
+				t.Fatalf("dpi=%d %s图标未与电量图标左侧对齐或尺寸不符: icon=%+v batteryIcon=%+v", dpi, name, icon, L.batteryIcon)
+			}
+		}
+		if L.chargeIcon.Top < L.chargeCard.Top || L.chargeIcon.Bottom > L.chargeCard.Bottom || L.perfIcon.Top < L.perfCard.Top || L.perfIcon.Bottom > L.perfCard.Bottom {
+			t.Fatalf("dpi=%d 充电/性能图标超出卡片范围", dpi)
+		}
+		for name, r := range map[string]rect{"充电标题": L.chargeTitle, "性能标题": L.perfTitle} {
+			if r.Left != L.batteryLine1.Left {
+				t.Fatalf("dpi=%d %s未与电量内容列对齐: %+v batteryLine1=%+v", dpi, name, r, L.batteryLine1)
+			}
+		}
+		for name, track := range map[string]rect{"充电": L.chargeTrack, "性能": L.perfTrack} {
+			if track.Left != L.batteryLine1.Left || track.Right != L.batteryCard.Right-s(12) {
+				t.Fatalf("dpi=%d %s分段条未落在图标右侧内容列: %+v batteryLine1=%+v card=%+v", dpi, name, track, L.batteryLine1, L.batteryCard)
+			}
+		}
+		if L.chargeCons.Left < L.chargeTrack.Left || L.chargeRapid.Right > L.chargeTrack.Right || L.perfQuiet.Left < L.perfTrack.Left || L.perfHigh.Right > L.perfTrack.Right {
+			t.Fatalf("dpi=%d 分段按钮超出轨道范围", dpi)
+		}
 		app := &trayApp{
 			state: hw.BatteryModeInfo{Mode: hw.ModeConservation, RapidSupported: true},
 			perf:  hw.PerfModeInfo{Mode: hw.PerfBalanced},

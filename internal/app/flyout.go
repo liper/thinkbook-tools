@@ -676,7 +676,7 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 	const pad = 12
 	const cw = flyoutWidthDIP - pad*2 // 288
 
-	// 3 等分分段按钮
+	// 3 等分分段按钮（插拔电自动联动配置页整行宽度）
 	const segPad = 4
 	const segGap = 4
 	const trackW = cw - 24                           // 264
@@ -684,6 +684,14 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 	const segX0 = pad + 12 + segPad
 	const segX1 = segX0 + pillW + segGap
 	const segX2 = segX1 + pillW + segGap
+
+	// 充电模式 / 性能模式卡片：图标独占左侧一列，标题与分段条与电量卡片内容列对齐
+	const modeContentX = pad + 44                            // 12 内边距 + 24 图标 + 8 间隔
+	const modeTrackW = cw - 44 - 12                          // 232
+	const modePillW = (modeTrackW - segPad*2 - segGap*2) / 3 // 72
+	const modeSegX0 = modeContentX + segPad
+	const modeSegX1 = modeSegX0 + modePillW + segGap
+	const modeSegX2 = modeSegX1 + modePillW + segGap
 
 	// 4 等分分段按钮（用于插拔电性能模式：不变 / 节能 / 智能 / 性能）
 	const pill4W = (trackW - segPad*2 - segGap*3) / 4 // 61
@@ -719,22 +727,22 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		batteryLine2:  mkRect(pad+44, 77, cw-56, 18),
 
 		chargeCard:  mkRect(pad, 112, cw, 74),
-		chargeIcon:  mkRect(pad+12, 122, 18, 18),
-		chargeTitle: mkRect(pad+36, 121, 100, 20),
+		chargeIcon:  mkRect(pad+12, 137, 24, 24),
+		chargeTitle: mkRect(pad+44, 121, 120, 20),
 		chargeState: mkRect(pad+cw-112, 121, 100, 20),
-		chargeTrack: mkRect(pad+12, 145, trackW, 32),
-		chargeCons:  mkRect(segX0, 149, pillW, 24),
-		chargeNorm:  mkRect(segX1, 149, pillW, 24),
-		chargeRapid: mkRect(segX2, 149, pillW, 24),
+		chargeTrack: mkRect(modeContentX, 145, modeTrackW, 32),
+		chargeCons:  mkRect(modeSegX0, 149, modePillW, 24),
+		chargeNorm:  mkRect(modeSegX1, 149, modePillW, 24),
+		chargeRapid: mkRect(modeSegX2, 149, modePillW, 24),
 
 		perfCard:  mkRect(pad, 194, cw, 74),
-		perfIcon:  mkRect(pad+12, 204, 18, 18),
-		perfTitle: mkRect(pad+36, 203, 100, 20),
+		perfIcon:  mkRect(pad+12, 219, 24, 24),
+		perfTitle: mkRect(pad+44, 203, 120, 20),
 		perfState: mkRect(pad+cw-112, 203, 100, 20),
-		perfTrack: mkRect(pad+12, 227, trackW, 32),
-		perfQuiet: mkRect(segX0, 231, pillW, 24),
-		perfBal:   mkRect(segX1, 231, pillW, 24),
-		perfHigh:  mkRect(segX2, 231, pillW, 24),
+		perfTrack: mkRect(modeContentX, 227, modeTrackW, 32),
+		perfQuiet: mkRect(modeSegX0, 231, modePillW, 24),
+		perfBal:   mkRect(modeSegX1, 231, modePillW, 24),
+		perfHigh:  mkRect(modeSegX2, 231, modePillW, 24),
 
 		switchCard:        mkRect(pad, 276, cw, 230),
 		autoSceneRow:      mkRect(pad, 277, cw-60, 38),
