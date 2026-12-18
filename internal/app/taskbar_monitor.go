@@ -72,9 +72,16 @@ type taskbarDisplay struct {
 	Hwnd         uintptr
 	Monitor      uintptr
 	IsPrimary    bool
-	SecondaryIdx int // 主屏为 -1，副屏按屏幕从左到右、从上到下排序为 0, 1, ...
+	SecondaryIdx int  // 主屏为 -1，副屏按屏幕从左到右、从上到下排序为 0, 1, ...
+	IsVertical   bool // 任务栏位于屏幕左侧/右侧时监控窗格不支持挂载
 	MonRect      rect
 	DPI          int
+}
+
+func taskbarWindowVertical(r rect) bool {
+	w := r.Right - r.Left
+	h := r.Bottom - r.Top
+	return w > 0 && h > 0 && h > w
 }
 
 func (d taskbarDisplay) ResolutionText() string {
@@ -163,6 +170,10 @@ func inspectTaskbarWindow(hwnd uintptr, isPrimary bool) taskbarDisplay {
 			d.DPI = int(dpi)
 		}
 	}
+	var tbRect rect
+	if ret, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&tbRect))); ret != 0 {
+		d.IsVertical = taskbarWindowVertical(tbRect)
+	}
 	if d.DPI <= 0 {
 		d.DPI = 96
 	}
@@ -188,13 +199,12 @@ func getWindowClassName(hwnd uintptr) string {
 	return syscall.UTF16ToString(buf[:n])
 }
 
-// resolveTaskbarTargets 按选项 B 解析需要挂载任务栏监控的目标显示器。
-// 当模式为指定副屏但副屏未连接/索引越界时，自动临时回退到主显示器。
-func resolveTaskbarTargets(cfg sysmon.Config, displays []taskbarDisplay) (targets []taskbarDisplay, fellBackToPrimary bool) {
-	cfg = cfg.Normalize()
-	if !cfg.Enabled || len(displays) == 0 {
+// selectTaskbarDisplays 按显示位置配置选出对应的任务栏显示器（不检查启用状态与任务栏方向）。
+func selectTaskbarDisplays(cfg sysmon.Config, displays []taskbarDisplay) (selected []taskbarDisplay, fellBackToPrimary bool) {
+	if len(displays) == 0 {
 		return nil, false
 	}
+	cfg = cfg.Normalize()
 
 	var primary *taskbarDisplay
 	var secondaries []taskbarDisplay
@@ -227,6 +237,38 @@ func resolveTaskbarTargets(cfg sysmon.Config, displays []taskbarDisplay) (target
 		}
 		return []taskbarDisplay{displays[0]}, false
 	}
+}
+
+// resolveTaskbarTargets 按选项 B 解析需要挂载任务栏监控的目标显示器。
+// 当模式为指定副屏但副屏未连接/索引越界时，自动临时回退到主显示器；
+// 位于屏幕左侧/右侧的垂直任务栏不支持挂载，会被直接跳过。
+func resolveTaskbarTargets(cfg sysmon.Config, displays []taskbarDisplay) (targets []taskbarDisplay, fellBackToPrimary bool) {
+	cfg = cfg.Normalize()
+	if !cfg.Enabled || len(displays) == 0 {
+		return nil, false
+	}
+	selected, fallback := selectTaskbarDisplays(cfg, displays)
+	for _, d := range selected {
+		if d.IsVertical {
+			continue
+		}
+		targets = append(targets, d)
+	}
+	if len(targets) == 0 {
+		return nil, false
+	}
+	return targets, fallback
+}
+
+// taskbarPlacementUnsupported 判断当前显示位置配置是否命中了左侧/右侧的垂直任务栏。
+func taskbarPlacementUnsupported(cfg sysmon.Config, displays []taskbarDisplay) bool {
+	selected, _ := selectTaskbarDisplays(cfg, displays)
+	for _, d := range selected {
+		if d.IsVertical {
+			return true
+		}
+	}
+	return false
 }
 
 // isTaskbarLightTheme 检测 Windows 任务栏当前是否为浅色底（默认始终启用自适应）。
@@ -364,6 +406,9 @@ func newTaskbarMonitorManager(ownerHWND uintptr) *taskbarMonitorManager {
 // ApplyConfig 应用新配置（启用/禁用、切换主副屏/全屏、显示项目开关与顺序），并在必要时启停采样协程。
 func (m *taskbarMonitorManager) ApplyConfig(cfg sysmon.Config) {
 	m.cfg = cfg.Normalize()
+	if len(m.displays) == 0 {
+		m.displays = listTaskbarDisplays()
+	}
 	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
 		m.stopSampler()
 		m.destroyAllPanes()
@@ -407,6 +452,29 @@ func (m *taskbarMonitorManager) refreshPanesInPlace() bool {
 func (m *taskbarMonitorManager) RefreshDisplays() []taskbarDisplay {
 	m.displays = listTaskbarDisplays()
 	return m.displays
+}
+
+// SyncPlacement 重新检测任务栏位置与方向，并在目标显示器变化时原地刷新或重建监控窗格。
+func (m *taskbarMonitorManager) SyncPlacement() {
+	m.displays = listTaskbarDisplays()
+	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
+		return
+	}
+	if m.refreshPanesInPlace() {
+		return
+	}
+	m.Rebuild()
+}
+
+// TaskbarPlacementUnsupported 供主面板判断是否显示“仅支持上下”提示。
+func (m *taskbarMonitorManager) TaskbarPlacementUnsupported() bool {
+	if m == nil {
+		return false
+	}
+	if len(m.displays) == 0 {
+		m.displays = listTaskbarDisplays()
+	}
+	return taskbarPlacementUnsupported(m.cfg, m.displays)
 }
 
 // SecondaryDisplays 返回最近一次枚举到的所有副显示器。
@@ -459,6 +527,23 @@ func (m *taskbarMonitorManager) OnSampleReady() {
 	}
 	m.tickCount++
 
+	// 每 5 秒（10 ticks）核对任务栏方向/显示器列表与副屏回退恢复，处理不触发 WM_DISPLAYCHANGE 的情况。
+	if m.tickCount%10 == 0 {
+		cur := listTaskbarDisplays()
+		m.displays = cur
+		targets, fallback := resolveTaskbarTargets(m.cfg, cur)
+		if len(targets) != len(m.panes) || (m.fellBackToPrimary && !fallback) {
+			m.Rebuild()
+			return
+		}
+		m.fellBackToPrimary = fallback
+	}
+
+	// 任务栏位于左侧/右侧时跳过挂载，避免空窗格触发每 500ms 无限重建。
+	if len(m.panes) == 0 && taskbarPlacementUnsupported(m.cfg, m.displays) {
+		return
+	}
+
 	// 检测任务栏句柄是否因 explorer 重启或显示器热插拔失效；若失效或当前无面板则自动重建。
 	needRebuild := len(m.panes) == 0
 	if !needRebuild {
@@ -467,14 +552,6 @@ func (m *taskbarMonitorManager) OnSampleReady() {
 				needRebuild = true
 				break
 			}
-		}
-	}
-	// 每 5 秒（10 ticks）额外核对一次副屏回退恢复（例如某些显卡驱动不发 WM_DISPLAYCHANGE）
-	if !needRebuild && m.fellBackToPrimary && m.tickCount%10 == 0 {
-		cur := listTaskbarDisplays()
-		_, stillFallback := resolveTaskbarTargets(m.cfg, cur)
-		if !stillFallback {
-			needRebuild = true
 		}
 	}
 	if needRebuild {
@@ -493,20 +570,24 @@ func (m *taskbarMonitorManager) OnSampleReady() {
 
 // OnThemeChanged 在系统深浅色或强调色变更时立即重绘所有任务栏监控窗。
 func (m *taskbarMonitorManager) OnThemeChanged() {
-	if !m.cfg.Enabled || len(m.panes) == 0 {
+	if m == nil {
 		return
 	}
-	snap := m.snapshot()
-	textCol := taskbarTextColor()
-	for _, p := range m.panes {
-		p.render(snap, textCol)
+	m.displays = listTaskbarDisplays()
+	if m.cfg.Enabled && len(m.cfg.VisibleItems()) > 0 {
+		// refreshPanesInPlace 会按新主题重建绘制；若方向/目标变化则走 Rebuild 挂载或移除窗格。
+		if m.refreshPanesInPlace() {
+			return
+		}
+		m.Rebuild()
 	}
 }
 
 // OnDisplayOrTaskbarChanged 在显示器插拔、分辨率变更或 explorer 重启时重新挂载。
 func (m *taskbarMonitorManager) OnDisplayOrTaskbarChanged() {
 	m.displays = listTaskbarDisplays()
-	if !m.cfg.Enabled {
+	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
+		m.fellBackToPrimary = false
 		return
 	}
 	m.Rebuild()
@@ -859,16 +940,16 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 	if refDC != 0 {
 		defer procDeleteDC.Call(refDC)
 		p.netNameW = maxInt32(measureTextWidth(refDC, p.font, "↑"), measureTextWidth(refDC, p.font, "↓"))
-		p.netValW = maxInt32(measureTextWidth(refDC, p.font, "999.9 M"), measureTextWidth(refDC, p.font, "1023 B"))
+		p.netValW = maxInt32(measureTextWidth(refDC, p.font, "999M"), measureTextWidth(refDC, p.font, "1023B"))
 		p.perfNameW = maxInt32(measureTextWidth(refDC, p.font, "CPU"), measureTextWidth(refDC, p.font, "内存"))
 		p.perfValW = measureTextWidth(refDC, p.font, "100%")
 		p.batteryNameW = maxInt32(measureTextWidth(refDC, p.font, "功率"), maxInt32(measureTextWidth(refDC, p.font, "剩余"), maxInt32(measureTextWidth(refDC, p.font, "充满"), measureTextWidth(refDC, p.font, "状态"))))
-		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "99.9 W"), maxInt32(measureTextWidth(refDC, p.font, "99h59m"), maxInt32(measureTextWidth(refDC, p.font, "已充满"), measureTextWidth(refDC, p.font, "已停充"))))
+		p.batteryValW = maxInt32(measureTextWidth(refDC, p.font, "+99.9W"), maxInt32(measureTextWidth(refDC, p.font, "99h59m"), maxInt32(measureTextWidth(refDC, p.font, "已充满"), measureTextWidth(refDC, p.font, "已停充"))))
 		p.spaceW = measureTextWidth(refDC, p.font, " ")
 		p.colonW = measureTextWidth(refDC, p.font, ":")
 	} else {
 		p.netNameW = scaleDIP(10, dpi)
-		p.netValW = scaleDIP(48, dpi)
+		p.netValW = scaleDIP(38, dpi)
 		p.perfNameW = scaleDIP(28, dpi)
 		p.perfValW = scaleDIP(30, dpi)
 		p.batteryNameW = scaleDIP(28, dpi)

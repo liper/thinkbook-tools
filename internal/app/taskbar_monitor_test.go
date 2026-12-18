@@ -443,3 +443,92 @@ func TestTaskbarPaneColumnsFollowConfig(t *testing.T) {
 		t.Fatalf("三项都关闭时不应有可见宽度, got %d", none.paneW)
 	}
 }
+
+func TestTaskbarWindowVerticalDetection(t *testing.T) {
+	if taskbarWindowVertical(rect{Left: 0, Top: 0, Right: 1920, Bottom: 48}) {
+		t.Fatalf("底部任务栏不应判为垂直方向")
+	}
+	if taskbarWindowVertical(rect{Left: 0, Top: 0, Right: 1920, Bottom: 0}) {
+		t.Fatalf("空矩形不应判为垂直方向")
+	}
+	if !taskbarWindowVertical(rect{Left: 0, Top: 0, Right: 60, Bottom: 1080}) {
+		t.Fatalf("左侧任务栏应判为垂直方向")
+	}
+	if !taskbarWindowVertical(rect{Left: 1860, Top: 0, Right: 1920, Bottom: 1080}) {
+		t.Fatalf("右侧任务栏应判为垂直方向")
+	}
+}
+
+func TestResolveTaskbarTargetsSkipsVerticalTaskbar(t *testing.T) {
+	primary := taskbarDisplay{Hwnd: 100, IsPrimary: true, SecondaryIdx: -1}
+	primaryVertical := primary
+	primaryVertical.IsVertical = true
+	sec0 := taskbarDisplay{Hwnd: 200, SecondaryIdx: 0}
+	secVertical := taskbarDisplay{Hwnd: 300, SecondaryIdx: 1, IsVertical: true}
+
+	// 主屏任务栏在左/右侧时不挂载
+	if targets, fb := resolveTaskbarTargets(sysmon.Config{Enabled: true, DisplayMode: sysmon.DisplayPrimary}, []taskbarDisplay{primaryVertical}); len(targets) != 0 || fb {
+		t.Fatalf("主屏垂直任务栏应返回空目标, got %+v fb=%v", targets, fb)
+	}
+	// 指定副屏本身是垂直任务栏时不挂载，也不回退主屏
+	if targets, fb := resolveTaskbarTargets(sysmon.Config{Enabled: true, DisplayMode: sysmon.DisplaySecondary, SecondaryIndex: 1}, []taskbarDisplay{primary, sec0, secVertical}); len(targets) != 0 || fb {
+		t.Fatalf("垂直副屏任务栏应返回空目标, got %+v fb=%v", targets, fb)
+	}
+	// 指定副屏断开回退主屏，但主屏也是垂直任务栏时不挂载
+	if targets, fb := resolveTaskbarTargets(sysmon.Config{Enabled: true, DisplayMode: sysmon.DisplaySecondary, SecondaryIndex: 2}, []taskbarDisplay{primaryVertical, sec0}); len(targets) != 0 || fb {
+		t.Fatalf("回退目标为垂直任务栏时应返回空目标, got %+v fb=%v", targets, fb)
+	}
+	// 全部屏幕模式只保留顶部/底部任务栏
+	targets, fb := resolveTaskbarTargets(sysmon.Config{Enabled: true, DisplayMode: sysmon.DisplayAll}, []taskbarDisplay{primary, secVertical})
+	if len(targets) != 1 || targets[0].Hwnd != primary.Hwnd || fb {
+		t.Fatalf("全部屏幕应跳过垂直任务栏, got %+v fb=%v", targets, fb)
+	}
+}
+
+func TestTaskbarPlacementUnsupported(t *testing.T) {
+	primary := taskbarDisplay{Hwnd: 100, IsPrimary: true, SecondaryIdx: -1}
+	secHorizontal := taskbarDisplay{Hwnd: 200, SecondaryIdx: 0}
+	secVertical := taskbarDisplay{Hwnd: 300, SecondaryIdx: 1, IsVertical: true}
+	displays := []taskbarDisplay{primary, secHorizontal, secVertical}
+
+	if taskbarPlacementUnsupported(sysmon.Config{DisplayMode: sysmon.DisplayPrimary}, displays) {
+		t.Fatalf("横向主任务栏不应提示不支持")
+	}
+	if !taskbarPlacementUnsupported(sysmon.Config{DisplayMode: sysmon.DisplaySecondary, SecondaryIndex: 1}, displays) {
+		t.Fatalf("选中的垂直副任务栏应提示不支持")
+	}
+	if taskbarPlacementUnsupported(sysmon.Config{DisplayMode: sysmon.DisplaySecondary, SecondaryIndex: 0}, displays) {
+		t.Fatalf("选中的横向副任务栏不应提示不支持")
+	}
+	if !taskbarPlacementUnsupported(sysmon.Config{DisplayMode: sysmon.DisplayAll}, displays) {
+		t.Fatalf("全部屏幕包含垂直任务栏时应提示不支持")
+	}
+
+	mgr := newTaskbarMonitorManager(0)
+	mgr.cfg = sysmon.Config{Enabled: true, DisplayMode: sysmon.DisplaySecondary, SecondaryIndex: 1}
+	mgr.displays = displays
+	if !mgr.TaskbarPlacementUnsupported() {
+		t.Fatalf("管理器应识别当前选中的副屏任务栏为垂直方向")
+	}
+	mgr.cfg.DisplayMode = sysmon.DisplayPrimary
+	if mgr.TaskbarPlacementUnsupported() {
+		t.Fatalf("管理器不应把横向主任务栏误判为不支持")
+	}
+}
+
+func TestFlyoutTaskbarMonHintLayout(t *testing.T) {
+	for _, dpi := range []int{96, 120, 144, 192} {
+		L := computeFlyoutLayout(dpi)
+		s := func(dip int) int32 { return scaleDIP(dip, dpi) }
+		h := L.taskbarMonHint
+		if h.Top < L.taskbarMonRow.Top || h.Bottom > L.taskbarMonRow.Bottom {
+			t.Fatalf("dpi=%d 提示区域纵向超出任务栏监控行: hint=%+v row=%+v", dpi, h, L.taskbarMonRow)
+		}
+		if h.Left < L.taskbarMonLabel.Left+s(80) {
+			t.Fatalf("dpi=%d 提示区域左侧会覆盖标签文字: hint=%+v label=%+v", dpi, h, L.taskbarMonLabel)
+		}
+		if h.Right > L.taskbarMonCfgLink.Right-s(36) {
+			t.Fatalf("dpi=%d 提示区域右侧会覆盖配置链接文字: hint=%+v cfgLink=%+v", dpi, h, L.taskbarMonCfgLink)
+		}
+	}
+}

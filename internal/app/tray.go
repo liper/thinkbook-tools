@@ -462,6 +462,9 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				app.checkPowerTransition()
 				app.updateTrayIcon("", "", 0)
 				app.checkReminders()
+				if app.taskbarMon != nil {
+					app.taskbarMon.SyncPlacement()
+				}
 				if app.flyout != nil && app.flyout.visible {
 					app.flyout.repaint()
 				}

@@ -602,6 +602,7 @@ type flyoutLayout struct {
 	autoSceneControl  rect
 	taskbarMonRow     rect
 	taskbarMonLabel   rect
+	taskbarMonHint    rect
 	taskbarMonCfgLink rect
 	taskbarMonControl rect
 	reminderRow       rect
@@ -751,6 +752,7 @@ func computeFlyoutLayout(dpi int) flyoutLayout {
 		autoSceneControl:  mkRect(pad+cw-52, 285, 40, 21),
 		taskbarMonRow:     mkRect(pad, 315, cw-60, 38),
 		taskbarMonLabel:   mkRect(pad+12, 315, 128, 38),
+		taskbarMonHint:    mkRect(pad+92, 315, 94, 38),
 		taskbarMonCfgLink: mkRect(pad+142, 315, cw-204, 38),
 		taskbarMonControl: mkRect(pad+cw-52, 323, 40, 21),
 		reminderRow:       mkRect(pad, 353, cw, 38),
@@ -1143,6 +1145,13 @@ func (f *flyoutWindow) toggle() {
 	f.show()
 }
 
+func (f *flyoutWindow) taskbarPlacementUnsupported() bool {
+	if f == nil || f.app == nil || f.app.taskbarMon == nil {
+		return false
+	}
+	return f.app.taskbarMon.TaskbarPlacementUnsupported()
+}
+
 func (f *flyoutWindow) show() {
 	f.showView(flyoutViewMain)
 }
@@ -1153,6 +1162,8 @@ func (f *flyoutWindow) showView(target flyoutView) {
 	}
 	if target == flyoutViewTaskbarMonitor && f.app != nil && f.app.taskbarMon != nil {
 		f.app.taskbarMon.RefreshDisplays()
+	} else if target == flyoutViewMain && f.app != nil && f.app.taskbarMon != nil {
+		f.app.taskbarMon.SyncPlacement()
 	}
 	if f.visible {
 		if f.view == flyoutViewReminder && target != flyoutViewReminder {
@@ -1815,6 +1826,9 @@ func flyoutWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr
 			return 0
 
 		case wmSettingChange, wmDwmColorizationColorChanged:
+			if f.app != nil && f.app.taskbarMon != nil {
+				f.app.taskbarMon.SyncPlacement()
+			}
 			f.refreshThemeAndBackdrop()
 			f.releaseReminderBrush()
 			if f.visible {
@@ -2818,6 +2832,12 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	ts.drawTextLine(cv, fSmall, L.autoSceneCfgLink, "配置 ›", cfgLinkCol, dtRight)
 
 	ts.drawTextLine(cv, fBody, L.taskbarMonLabel, "任务栏监控", th.textPrimary, dtLeft)
+	if f.taskbarPlacementUnsupported() {
+		hintText := "仅支持上下"
+		hintX := L.taskbarMonLabel.Left + ts.measureWidth(fBody, "任务栏监控") + ts.measureWidth(fSmall, " ")
+		hintRect := rect{Left: hintX, Top: L.taskbarMonHint.Top, Right: hintX + ts.measureWidth(fSmall, hintText) + 2, Bottom: L.taskbarMonHint.Bottom}
+		ts.drawTextLine(cv, fSmall, hintRect, hintText, th.statusWarn, dtLeft)
+	}
 	tbLinkCol := th.accentBlue
 	if f.hoverAction == actTaskbarConfig {
 		tbLinkCol = th.textPrimary
