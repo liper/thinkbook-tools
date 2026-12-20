@@ -5,12 +5,15 @@ package app
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
+	"thinkbook-tools/internal/applog"
 	"thinkbook-tools/internal/autostart"
 	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/reminder"
@@ -19,6 +22,7 @@ import (
 
 const (
 	wmDestroy               = 0x0002
+	wmEndSession            = 0x0016
 	wmNull                  = 0x0000
 	wmTimer                 = 0x0113
 	wmPowerBroadcast        = 0x0218
@@ -86,6 +90,7 @@ const (
 	menuIDUSBCharging     = 1015
 	menuIDFlipToBoot      = 1016
 	menuIDAutoScene       = 1017
+	menuIDOpenLogs        = 1018
 
 	timerRefreshID = 1
 	refreshMs      = 15000
@@ -281,17 +286,32 @@ func copyUTF16(dst []uint16, s string) {
 	}
 }
 
-func runTray() error {
+func runTray() (retErr error) {
+	lg := applog.Init()
+	defer applog.Close()
+	defer func() {
+		if r := recover(); r != nil {
+			writeCrashRecord("tray-main", r, debug.Stack())
+			retErr = fmt.Errorf("未捕获异常: %v", r)
+		}
+	}()
+
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
 	enableDPIAwareness()
+	applog.Infof("tray", "startup version=%s pid=%d level=%s log=%s", appVersion, os.Getpid(), lg.Level(), lg.Path())
 
 	// 放在单实例检查之前：即使旧版本仍在运行，启动新版本也能顺带修正自启路径。
-	_, _ = autostart.SyncPath()
+	if updated, err := autostart.SyncPath(); err != nil {
+		applog.Warnf("autostart", "sync path failed: %v", err)
+	} else if updated {
+		applog.Infof("autostart", "startup path updated to current executable")
+	}
 
 	mutexHandle, ok := acquireSingleInstance()
 	if !ok {
+		applog.Infof("tray", "another instance is already running, exiting")
 		showMessageBox("ThinkBook Tools", "程序已在系统托盘中运行，请点击右下角托盘图标进行操作。", mbOK|mbIconInformation)
 		return nil
 	}
@@ -391,13 +411,15 @@ func runTray() error {
 
 	var m msg
 	for {
-		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		ret, _, callErr := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(ret) <= 0 {
+			applog.Infof("tray", "message loop exited ret=%d err=%v", int32(ret), callErr)
 			break
 		}
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
+	applog.Infof("tray", "shutdown complete")
 	return nil
 }
 
@@ -405,6 +427,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	app := globalTray
 	if app != nil {
 		if app.taskbarCreatedID != 0 && message == app.taskbarCreatedID {
+			applog.Infof("tray", "TaskbarCreated received (explorer restarted), re-adding tray icon and taskbar monitor")
 			app.refreshState()
 			_ = app.addTrayIcon()
 			if app.taskbarMon != nil {
@@ -427,6 +450,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 
 		case wmDisplayChange:
+			applog.Infof("tray", "WM_DISPLAYCHANGE received")
 			if app.taskbarMon != nil {
 				app.taskbarMon.OnDisplayOrTaskbarChanged()
 			}
@@ -436,6 +460,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 
 		case wmSettingChange, wmDwmColorizationColorChanged:
+			applog.Debugf("tray", "theme/setting change message=0x%X", message)
 			if app.taskbarMon != nil {
 				app.taskbarMon.OnThemeChanged()
 			}
@@ -472,6 +497,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 
 		case wmPowerBroadcast:
+			applog.Debugf("tray", "WM_POWERBROADCAST event=0x%X", wParam)
 			app.refreshState()
 			app.checkPowerTransition()
 			app.updateTrayIcon("", "", 0)
@@ -480,7 +506,15 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 
+		case wmEndSession:
+			if wParam != 0 {
+				applog.Infof("tray", "WM_ENDSESSION received (system logoff/shutdown), shutting down")
+				procDestroyWindow.Call(hwnd)
+			}
+			return 0
+
 		case wmDestroy:
+			applog.Infof("tray", "WM_DESTROY received, stopping taskbar monitor and posting quit")
 			if app.taskbarMon != nil {
 				app.taskbarMon.Stop()
 			}
@@ -549,7 +583,14 @@ func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
 		settle = 450 * time.Millisecond
 	}
 	go func() {
+		defer recoverAndLogPanic("auto-scene")
+		applog.Infof("autoscene", "apply start plugged=%v notify=%v", pluggedIn, notify)
 		res := hw.ApplyAutoSceneWithSettle(cfg, pluggedIn, settle)
+		if res.HzErr != nil || res.PerfErr != nil {
+			applog.Warnf("autoscene", "apply finished with error plugged=%v hzErr=%v perfErr=%v summary=%q", pluggedIn, res.HzErr, res.PerfErr, res.Summary)
+		} else if res.Summary != "" {
+			applog.Infof("autoscene", "apply ok plugged=%v summary=%q", pluggedIn, res.Summary)
+		}
 		a.postMainUI(func() {
 			a.autoSceneRunning = false
 			if res.PerfErr == nil && res.PerfInfo.Mode != hw.PerfUnknown {
@@ -603,8 +644,14 @@ func (a *trayApp) refreshState() {
 	info, err := hw.GetBatteryMode()
 	a.state = info
 	a.lastErr = err
+	if err != nil {
+		applog.Throttledf("hw-battery-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetBatteryMode failed: %v", err)
+	}
 	a.syncTaskbarChargeTarget()
 	a.perf, a.perfErr = hw.GetPerformanceMode()
+	if a.perfErr != nil {
+		applog.Throttledf("hw-perf-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetPerformanceMode failed: %v", a.perfErr)
+	}
 	a.usb, a.usbErr = hw.GetUSBCharging()
 	a.health, a.healthErr = hw.GetBatteryHealth()
 	a.flip, a.flipErr = hw.GetFlipToBoot()
@@ -918,6 +965,7 @@ func (a *trayApp) showContextMenu() {
 		autoFlags |= mfChecked
 	}
 	appendMenuItem(hMenu, autoFlags, menuIDAutoStart, "开机自启")
+	appendMenuItem(hMenu, mfString, menuIDOpenLogs, "打开日志目录")
 
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDExit, "退出")
@@ -967,9 +1015,23 @@ func (a *trayApp) showContextMenu() {
 		} else {
 			a.updateTrayIcon("ThinkBook Tools", "已取消开机自动启动", niifInfo|niifNoSound)
 		}
+	case menuIDOpenLogs:
+		openLogDir()
 	case menuIDExit:
+		applog.Infof("tray", "exit requested from context menu")
 		procDestroyWindow.Call(a.hwnd)
 	}
+}
+
+func openLogDir() {
+	dir := applog.DefaultDir()
+	_ = os.MkdirAll(dir, 0o755)
+	if procShellExecuteW.Find() != nil {
+		return
+	}
+	verb, _ := syscall.UTF16PtrFromString("open")
+	path, _ := syscall.UTF16PtrFromString(dir)
+	procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(path)), 0, 0, swShowNormal)
 }
 
 func shortChargeLabel(m hw.ChargeMode, hasErr bool) string {

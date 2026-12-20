@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	"thinkbook-tools/internal/applog"
 	"thinkbook-tools/internal/autostart"
 	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/sysmon"
@@ -1366,6 +1367,7 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 
 	switch act {
 	case actExit:
+		applog.Infof("tray", "exit requested from flyout button")
 		f.hide()
 		procDestroyWindow.Call(f.app.hwnd)
 		return
@@ -1700,7 +1702,11 @@ func (f *flyoutWindow) runAsync(kind flyoutAction, work func() error) {
 	f.repaint()
 
 	go func() {
+		defer recoverAndLogPanic("flyout-async")
 		err := work()
+		if err != nil {
+			applog.Warnf("flyout", "async action=%d failed: %v", kind, err)
+		}
 		f.postUI(func() {
 			f.busy = false
 			f.busyKind = actNone

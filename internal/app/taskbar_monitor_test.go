@@ -532,3 +532,20 @@ func TestFlyoutTaskbarMonHintLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestListTaskbarDisplaysNoCallbackExhaustion(t *testing.T) {
+	// Go 在 Windows 上 syscall.NewCallback 硬上限为 2000 个且永不回收；
+	// 连续调用 2500 次若未泄漏回调应稳定返回而不触发 "too many callback functions"。
+	for i := 0; i < 2500; i++ {
+		_ = listTaskbarDisplays()
+	}
+}
+
+func TestTaskbarSamplerStartStopRace(t *testing.T) {
+	mgr := newTaskbarMonitorManager(0)
+	for i := 0; i < 5; i++ {
+		mgr.startSampler()
+		mgr.stopSampler()
+	}
+	mgr.Stop()
+}

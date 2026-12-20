@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"thinkbook-tools/internal/applog"
 	"thinkbook-tools/internal/reminder"
 )
 
@@ -28,6 +29,7 @@ func (a *trayApp) loadReminders() {
 	list, err := store.Load()
 	if err != nil {
 		a.reminderLoadErr = err
+		applog.Warnf("reminder", "load reminders failed: %v", err)
 	}
 
 	now := time.Now()
@@ -55,6 +57,7 @@ func (a *trayApp) persistRemindersLocked() error {
 // startReminderLoop 在后台按「下一次触发时间」休眠，到点后把检查派回 UI 线程。
 func (a *trayApp) startReminderLoop() {
 	go func() {
+		defer recoverAndLogPanic("reminder-loop")
 		for {
 			time.Sleep(a.nextReminderWait())
 			a.postMainUI(a.checkReminders)
@@ -132,6 +135,7 @@ func (a *trayApp) checkReminders() {
 }
 
 func (a *trayApp) notifyReminder(r reminder.Reminder) {
+	applog.Infof("reminder", "fire reminder id=%s time=%s repeat=%s", r.ID, r.Time, r.Summary())
 	a.updateTrayIcon("定时提醒", r.Text, niifInfo)
 }
 

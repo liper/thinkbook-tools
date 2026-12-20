@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"thinkbook-tools/internal/applog"
 	"thinkbook-tools/internal/sysmon"
 )
 
@@ -42,8 +43,6 @@ const (
 var (
 	procFindWindowW         = modUser32.NewProc("FindWindowW")
 	procFindWindowExW       = modUser32.NewProc("FindWindowExW")
-	procEnumWindows         = modUser32.NewProc("EnumWindows")
-	procGetClassNameW       = modUser32.NewProc("GetClassNameW")
 	procGetWindowRect       = modUser32.NewProc("GetWindowRect")
 	procIsWindow            = modUser32.NewProc("IsWindow")
 	procIsWindowVisible     = modUser32.NewProc("IsWindowVisible")
@@ -112,14 +111,19 @@ func listTaskbarDisplays() []taskbarDisplay {
 		primary = &info
 	}
 
+	// 使用 FindWindowExW 按类名迭代查找所有副屏任务栏，避免每次调用注册 syscall.NewCallback
+	// （Go 在 Windows 下全局回调表上限 2000 且永不回收，周期性注册会定时 panic 退出）。
+	secClass, _ := syscall.UTF16PtrFromString("Shell_SecondaryTrayWnd")
 	var rawSecondary []uintptr
-	cb := syscall.NewCallback(func(hwnd, lParam uintptr) uintptr {
-		if getWindowClassName(hwnd) == "Shell_SecondaryTrayWnd" {
-			rawSecondary = append(rawSecondary, hwnd)
+	var prev uintptr
+	for i := 0; i < 64; i++ {
+		h, _, _ := procFindWindowExW.Call(0, prev, uintptr(unsafe.Pointer(secClass)), 0)
+		if h == 0 {
+			break
 		}
-		return 1
-	})
-	procEnumWindows.Call(cb, 0)
+		rawSecondary = append(rawSecondary, h)
+		prev = h
+	}
 
 	for _, h := range rawSecondary {
 		secondaries = append(secondaries, inspectTaskbarWindow(h, false))
@@ -188,15 +192,6 @@ func getDPIForMonitor(hMon uintptr) int {
 		}
 	}
 	return 96
-}
-
-func getWindowClassName(hwnd uintptr) string {
-	var buf [64]uint16
-	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if n == 0 {
-		return ""
-	}
-	return syscall.UTF16ToString(buf[:n])
 }
 
 // selectTaskbarDisplays 按显示位置配置选出对应的任务栏显示器（不检查启用状态与任务栏方向）。
@@ -381,11 +376,13 @@ type taskbarMonitorManager struct {
 	ownerHWND uintptr
 	cfg       sysmon.Config
 
-	sampler *sysmon.Sampler
-	mu      sync.Mutex
-	latest  sysmon.Snapshot
-	stopCh  chan struct{}
-	running bool
+	sampler   *sysmon.Sampler
+	samplerMu sync.Mutex
+	mu        sync.Mutex
+	latest    sysmon.Snapshot
+	stopCh    chan struct{}
+	doneCh    chan struct{}
+	running   bool
 
 	panes             []*taskbarPane
 	displays          []taskbarDisplay
@@ -409,6 +406,7 @@ func (m *taskbarMonitorManager) ApplyConfig(cfg sysmon.Config) {
 	if len(m.displays) == 0 {
 		m.displays = listTaskbarDisplays()
 	}
+	applog.Infof("taskbar", "apply config enabled=%v mode=%s secIdx=%d items=%d", m.cfg.Enabled, m.cfg.DisplayMode.Label(), m.cfg.SecondaryIndex, len(m.cfg.VisibleItems()))
 	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
 		m.stopSampler()
 		m.destroyAllPanes()
@@ -506,12 +504,17 @@ func (m *taskbarMonitorManager) Rebuild() {
 
 	targets, fallback := resolveTaskbarTargets(m.cfg, m.displays)
 	m.fellBackToPrimary = fallback
+	if fallback {
+		applog.Warnf("taskbar", "selected secondary display unavailable (index=%d), fallback to primary", m.cfg.SecondaryIndex)
+	}
+	applog.Infof("taskbar", "rebuild panes displays=%d targets=%d fallback=%v", len(m.displays), len(targets), fallback)
 
 	snap := m.snapshot()
 	textCol := taskbarTextColor()
 	for _, target := range targets {
 		p, err := newTaskbarPane(m.ownerHWND, target, m.cfg)
 		if err != nil {
+			applog.Warnf("taskbar", "create pane failed primary=%v secIdx=%d: %v", target.IsPrimary, target.SecondaryIdx, err)
 			continue
 		}
 		p.updateLayoutAndPosition(true)
@@ -597,9 +600,11 @@ func (m *taskbarMonitorManager) OnDisplayOrTaskbarChanged() {
 func (m *taskbarMonitorManager) Stop() {
 	m.stopSampler()
 	m.destroyAllPanes()
+	m.samplerMu.Lock()
 	if m.sampler != nil {
 		m.sampler.Close()
 	}
+	m.samplerMu.Unlock()
 }
 
 const (
@@ -721,13 +726,24 @@ func (m *taskbarMonitorManager) startSampler() {
 		return
 	}
 	stopCh := make(chan struct{})
+	doneCh := make(chan struct{})
 	m.stopCh = stopCh
+	m.doneCh = doneCh
 	m.running = true
 	m.mu.Unlock()
 
 	go func() {
+		defer close(doneCh)
+		defer recoverAndLogPanic("taskbar-sampler")
+
+		sampleOnce := func() sysmon.Snapshot {
+			m.samplerMu.Lock()
+			defer m.samplerMu.Unlock()
+			return m.sampler.Sample()
+		}
+
 		// 立即采样一次拿到初始内存/基准，避免开启后空白等待
-		first := m.sampler.Sample()
+		first := sampleOnce()
 		m.mu.Lock()
 		m.latest = first
 		m.mu.Unlock()
@@ -742,7 +758,7 @@ func (m *taskbarMonitorManager) startSampler() {
 			case <-stopCh:
 				return
 			case <-ticker.C:
-				snap := m.sampler.Sample()
+				snap := sampleOnce()
 				m.mu.Lock()
 				m.latest = snap
 				m.mu.Unlock()
@@ -761,11 +777,16 @@ func (m *taskbarMonitorManager) stopSampler() {
 		return
 	}
 	ch := m.stopCh
+	done := m.doneCh
 	m.stopCh = nil
+	m.doneCh = nil
 	m.running = false
 	m.battDisplay.reset()
 	m.mu.Unlock()
 	close(ch)
+	if done != nil {
+		<-done
+	}
 }
 
 func (m *taskbarMonitorManager) destroyAllPanes() {

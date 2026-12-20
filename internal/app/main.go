@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"thinkbook-tools/internal/applog"
 	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/reminder"
 )
@@ -385,6 +386,9 @@ func runCLI(args []string) int {
 	case "reminders", "reminder":
 		return cliListReminders()
 
+	case "log", "logs":
+		return cliLog(args[1:])
+
 	case "-v", "--version", "version":
 		fmt.Printf("thinkbook-tools %s\n", appVersion)
 		return 0
@@ -407,6 +411,7 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe hz [status|60|120|dynamic on|off] 查询或切换内置屏刷新率/动态刷新率")
 		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
 		fmt.Println("  thinkbook-tools.exe reminders       查看已保存的定时提醒与下次触发时间")
+		fmt.Println("  thinkbook-tools.exe log [path|open|tail [N]|level [debug|info|warn|error]|clear] 查看或管理运行日志")
 		return 0
 
 	default:
@@ -480,6 +485,81 @@ func cliListReminders() int {
 	}
 	fmt.Printf("共 %d 条，存储位置: %s\n", len(list), store.Path)
 	return 0
+}
+
+func cliLog(subArgs []string) int {
+	sub := "path"
+	if len(subArgs) > 0 {
+		sub = strings.ToLower(strings.TrimSpace(subArgs[0]))
+	}
+	switch sub {
+	case "path", "status":
+		fmt.Printf("日志文件: %s\n当前级别: %s\n", applog.DefaultPath(), applog.LoadConfiguredLevel())
+		return 0
+
+	case "open":
+		openLogDir()
+		fmt.Printf("已打开日志目录: %s\n", applog.DefaultDir())
+		return 0
+
+	case "tail":
+		n := 50
+		if len(subArgs) > 1 {
+			v, err := strconv.Atoi(strings.TrimSpace(subArgs[1]))
+			if err != nil || v <= 0 {
+				fmt.Fprintf(os.Stderr, "无效的行数参数: %s\n", subArgs[1])
+				return 2
+			}
+			n = v
+		}
+		lines, err := applog.ReadTail(applog.DefaultPath(), n)
+		if err != nil {
+			if os.IsNotExist(err) {
+				fmt.Printf("暂无日志文件（位置: %s）\n", applog.DefaultPath())
+				return 0
+			}
+			fmt.Fprintf(os.Stderr, "读取日志失败: %v\n", err)
+			return 1
+		}
+		if len(lines) == 0 {
+			fmt.Println("日志为空")
+			return 0
+		}
+		for _, line := range lines {
+			fmt.Println(line)
+		}
+		return 0
+
+	case "level":
+		if len(subArgs) < 2 {
+			fmt.Printf("当前日志级别: %s\n", applog.LoadConfiguredLevel())
+			return 0
+		}
+		lv, ok := applog.ParseLevel(subArgs[1])
+		if !ok {
+			fmt.Fprintf(os.Stderr, "无效日志级别: %s（可选: debug|info|warn|error）\n", subArgs[1])
+			return 2
+		}
+		if err := applog.SaveConfiguredLevel(lv); err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			return 1
+		}
+		fmt.Printf("已将日志级别设为: %s（重启托盘程序后生效）\n", lv)
+		return 0
+
+	case "clear":
+		lg := applog.New(applog.DefaultDir(), applog.LoadConfiguredLevel(), applog.DefaultMaxBytes, applog.DefaultMaxFiles)
+		if err := lg.Clear(); err != nil {
+			fmt.Fprintf(os.Stderr, "清空日志失败: %v\n", err)
+			return 1
+		}
+		fmt.Printf("已清空日志目录: %s\n", applog.DefaultDir())
+		return 0
+
+	default:
+		fmt.Fprintf(os.Stderr, "未知 log 参数: %s（可选: path|open|tail [N]|level [debug|info|warn|error]|clear）\n", subArgs[0])
+		return 2
+	}
 }
 
 // Run 是应用入口：不带子命令时启动系统托盘，带子命令时执行 CLI 并返回退出码。
