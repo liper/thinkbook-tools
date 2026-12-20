@@ -30,6 +30,7 @@
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限；托盘启动时会自动校验 Run 项路径，版本升级更换 exe 文件名后自动更新为当前路径。
 - **定时提醒**：在面板「定时提醒」页用原生日期时间控件选择时间（上下微调或键盘直接输入），并填写不超过 20 个字的文字，到点通过 Windows 托盘气泡提醒；重复方式支持「不重复 / 每天 / 自定义（勾选周一至周日）」，选择前两者时星期不可编辑，并自动全部取消或全部选中（选中态仍显示，仅呈锁定色并带提示）；「不重复」提醒触发后自动从列表移除。数据存于 `%APPDATA%\ThinkBookTools\reminders.json`，错过补发窗口（2 分钟）不补发。
+- **轻量运行日志与崩溃落盘**：默认以 `INFO` 级别写入 `%APPDATA%\ThinkBookTools\logs\app.log`，单文件上限 `1 MB`、最多保留 `3` 份自动轮转；记录启停退出原因、硬件模式切换、插拔电联动、任务栏重挂、提醒触发与未捕获 `panic` 堆栈（Go 1.23+ 额外接入 `debug.SetCrashOutput` 兜底），可通过 `log` 命令行子命令查看/调级/清理。
 - **命令行模式**：支持脚本或快捷键快速查询与切换。
 
 ## 适用环境
@@ -42,7 +43,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.6.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.7.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
 
 ### 2. 命令行模式
 
@@ -83,6 +84,13 @@
 
 # 查看已保存的定时提醒与下次触发时间
 .\thinkbook-tools.exe reminders | Out-String
+
+# 查看与管理运行日志
+.\thinkbook-tools.exe log path | Out-String       # 查看日志路径与当前级别
+.\thinkbook-tools.exe log open                    # 打开日志目录
+.\thinkbook-tools.exe log tail 50 | Out-String    # 查看最近 50 行日志
+.\thinkbook-tools.exe log level debug | Out-String # 切换日志级别（debug|info|warn|error）
+.\thinkbook-tools.exe log clear | Out-String      # 清空历史日志文件
 ```
 
 ## 从源码编译
@@ -98,7 +106,7 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
 
-`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.6.exe`。
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.7.exe`。
 
 如修改了 [internal/app/icon.go](internal/app/icon.go) 中的应用图标或 [internal/app/icon_test.go](internal/app/icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
 
@@ -121,9 +129,11 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 │   │   ├── flyout_taskbar.go   # 任务栏监控配置页（显示位置、副屏列表、显示项目开关与拖拽排序）
 │   │   ├── flyout_reminder.go / flyout_reminder_test.go # 定时提醒页（内嵌时间选择控件与文本框、星期勾选、提醒列表）
 │   │   ├── remindertray.go     # 提醒调度、到点气泡通知与列表增删改
+│   │   ├── crashlog.go         # 后台协程与主线程 panic 统一落盘入口
 │   │   ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
 │   │   ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
 │   │   └── version.go          # 版本号兜底值（构建时由 tag 通过 -ldflags 注入）
+│   ├── applog/                 # 轻量文件日志器（1 MB × 3 自动轮转、节流、Go 1.23+ 致命崩溃捕获）
 │   ├── hw/                     # 硬件与固件控制层（不依赖任何 UI）
 │   │   ├── doc.go              # 包说明
 │   │   ├── winapi.go           # 本包统一声明的 Win32 模块句柄
