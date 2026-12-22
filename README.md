@@ -43,7 +43,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.7.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.8.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
 
 ### 2. 命令行模式
 
@@ -106,7 +106,7 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
 
-`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.7.exe`。
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.8.exe`。
 
 如修改了 [internal/app/icon.go](internal/app/icon.go) 中的应用图标或 [internal/app/icon_test.go](internal/app/icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
 
@@ -167,7 +167,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 4. **电池健康度与温度**：融合 Windows 原生电池接口（`SetupDiGetClassDevs(GUID_DEVCLASS_BATTERY)` + `IOCTL_BATTERY_QUERY_INFORMATION` / `STATUS`）与 `\\.\EnergyDrv` 智能电池接口（`0x83102138` 83 字节结构体获取温度/电芯厂商/出厂及首用日期，`0x83102120` 循环次数兜底）。
 5. **开盖开机（Flip to Boot）**：启用进程令牌 `SeSystemEnvironmentPrivilege` 后调用 `Get/SetFirmwareEnvironmentVariableExW` 读写 UEFI NVRAM 变量 `FBSWIF`（GUID `{d743491e-f484-4952-a87d-8d5dd189b70c}`，第 0 字节 `0x01` 开 / `0x00` 关）。
 6. **任务栏系统监控**：
-   - **数据采集**：`GetIfTable2` 统计活跃物理网卡收发字节差得到上下行速率；CPU 优先读取 PDH 英文计数器 `\Processor Information(_Total)\% Processor Utility`（失败回退 `% Processor Time` 或 `GetSystemTimes` 差值）；`GlobalMemoryStatusEx` 读取内存占用；电池功率与容量通过原生电池设备 IOCTL `IOCTL_BATTERY_QUERY_STATUS` / `INFORMATION` 读取，剩余电量来自 `GetSystemPowerStatus`。
+   - **数据采集**：`GetIfTable2` 统计活跃物理网卡收发字节差得到上下行速率；CPU 优先读取 PDH 英文计数器 `\Processor(_Total)\% Processor Time`（失败回退 `GetSystemTimes` 差值）；`GlobalMemoryStatusEx` 读取内存占用；电池功率与容量通过原生电池设备 IOCTL `IOCTL_BATTERY_QUERY_STATUS` / `INFORMATION` 读取，剩余电量来自 `GetSystemPowerStatus`。
    - **时间估算**：功率按正负拆分为充电 / 放电两个方向的连续时间指数移动平均，剩余时间 = 可用容量 ÷ 放电平均功率，充满时间 = 待充容量 ÷ 充电平均功率（80% 以上叠加 CC-CV 衰减）；展示层常规时段按 ≥2 分钟且 ≥10 秒更新，短时长区间（<30 分钟）收紧为 ≥1 分钟且 ≥5 秒；插电停充时切换为状态文案。
    - **窗口嵌入与绘制**：`SetParent` 将子窗口挂载到 `Shell_TrayWnd` / `Shell_SecondaryTrayWnd` 并定位在通知区域 / 时钟左侧，`WS_EX_LAYERED` + `UpdateLayeredWindow` 透明绘制文字；深浅色跟随任务栏注册表项 `SystemUsesLightTheme`，支持 Explorer 重启、休眠唤醒、显示器热插拔与 DPI 变化后的自动重建。
 

@@ -81,6 +81,12 @@ func TestFormatPercent(t *testing.T) {
 	}
 }
 
+func TestPDHCPUCounterUsesProcessorTime(t *testing.T) {
+	if pdhCPUCounterEng != `\Processor(_Total)\% Processor Time` {
+		t.Fatalf("CPU 主计数器应使用与任务管理器一致的 %% Processor Time，got %q", pdhCPUCounterEng)
+	}
+}
+
 func TestComputeCPUPercent(t *testing.T) {
 	if got := computeCPUPercent(100, 200, 100, 150, 250, 150); got != 50 {
 		t.Fatalf("computeCPUPercent = %d, want 50", got)

@@ -37,12 +37,12 @@ const (
 	ifFlagConnectorPresent  = 1 << 2
 	ifFlagNotMediaConnected = 1 << 4
 
-	pdhFmtDouble         = 0x00000200
-	pdhFmtNoCap100       = 0x00008000
-	pdhCStatusValidData  = 0x00000000
-	pdhCStatusNewData    = 0x00000001
-	pdhUtilityCounterEng = `\Processor Information(_Total)\% Processor Utility`
-	pdhTimeCounterEng    = `\Processor(_Total)\% Processor Time`
+	pdhFmtDouble        = 0x00000200
+	pdhCStatusValidData = 0x00000000
+	pdhCStatusNewData   = 0x00000001
+	// 使用经典 % Processor Time 而不是 % Processor Utility：后者受睿频/频率缩放影响可超过 100%，
+	// 截断后会长期显示 100%，与任务管理器读数不一致。
+	pdhCPUCounterEng = `\Processor(_Total)\% Processor Time`
 )
 
 // pdhFmtCounterValue 精确对应 Windows x64 pdh.h 的 PDH_FMT_COUNTERVALUE（16 字节）。
@@ -349,18 +349,13 @@ func (s *Sampler) ensurePDH() bool {
 	}
 
 	var c uintptr
-	added := false
-	for _, path := range []string{pdhUtilityCounterEng, pdhTimeCounterEng} {
-		p, err := syscall.UTF16PtrFromString(path)
-		if err != nil {
-			continue
-		}
-		if ret, _, _ := procPdhAddEnglishCounterW.Call(q, uintptr(unsafe.Pointer(p)), 0, uintptr(unsafe.Pointer(&c))); ret == 0 && c != 0 {
-			added = true
-			break
+	p, err := syscall.UTF16PtrFromString(pdhCPUCounterEng)
+	if err == nil {
+		if ret, _, _ := procPdhAddEnglishCounterW.Call(q, uintptr(unsafe.Pointer(p)), 0, uintptr(unsafe.Pointer(&c))); ret != 0 {
+			c = 0
 		}
 	}
-	if !added {
+	if p == nil || c == 0 {
 		if procPdhCloseQuery.Find() == nil {
 			procPdhCloseQuery.Call(q)
 		}
@@ -369,10 +364,7 @@ func (s *Sampler) ensurePDH() bool {
 
 	s.pdhQuery = q
 	s.pdhCounter = c
-	// 立即收集第一帧建立基准，下一次采样即可输出有效的 % Processor Utility
-	if ret, _, _ := procPdhCollectQueryData.Call(q); ret == 0 {
-		s.pdhPrimed = true
-	}
+	s.pdhPrimed = false
 	return true
 }
 
@@ -391,7 +383,7 @@ func (s *Sampler) samplePDHCPU() (int, bool) {
 	var val pdhFmtCounterValue
 	ret, _, _ := procPdhGetFormattedCounterValue.Call(
 		s.pdhCounter,
-		uintptr(pdhFmtDouble|pdhFmtNoCap100),
+		uintptr(pdhFmtDouble),
 		0,
 		uintptr(unsafe.Pointer(&val)),
 	)
