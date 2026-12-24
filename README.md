@@ -28,6 +28,7 @@
   - 显示位置支持「仅主屏 / 指定副屏 / 全部屏幕」，指定副屏断开时自动临时回退主屏；仅支持顶部/底部任务栏，检测到任务栏位于屏幕左侧/右侧时自动不显示监控，并在主面板“任务栏监控”行以黄色文字提示「仅支持上下」；自动跟随 Windows 11 任务栏深浅色与强调色；双击监控区打开任务管理器，右键监控区直接进入任务栏监控配置页；配置保存于 `HKCU\Software\ThinkBookTools\TaskbarMonitor`
   - 电池时间估算：放电（负功率）与充电（正功率）各自维护独立的连续时间指数移动平均（EMA，时间常数 30 秒，互不污染，休眠唤醒重置，长时间无同号样本后自动失效）；放电显示「剩余」使用时长，充电显示「充满」所需时长；展示层带 2 分钟滞回与 10 秒刷新节流，临近耗尽/充满（<30 分钟）收紧为 1 分钟滞回与 5 秒节流，文本不再频繁跳动
 - **自动状态同步**：每 15 秒及插拔电源 / 睡眠唤醒时自动回读硬件状态；支持 Explorer 重启后自动恢复托盘图标。
+- **自动更新检测**：启动后延迟 5 秒并每 24 小时检查 GitHub Releases 最新正式版本；发现新版本时通过托盘气泡提醒，面板标题右侧显示「新版本」并可点击打开下载页，右键菜单提供「检查更新 / 打开下载页」；仅检测与跳转下载，不自动下载安装。已提醒版本记录于 `HKCU\Software\ThinkBookTools\Update`，避免重复气泡打扰。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限；托盘启动时会自动校验 Run 项路径，版本升级更换 exe 文件名后自动更新为当前路径。
 - **定时提醒**：在面板「定时提醒」页用原生日期时间控件选择时间（上下微调或键盘直接输入），并填写不超过 20 个字的文字，到点通过 Windows 托盘气泡提醒；重复方式支持「不重复 / 每天 / 自定义（勾选周一至周日）」，选择前两者时星期不可编辑，并自动全部取消或全部选中（选中态仍显示，仅呈锁定色并带提示）；「不重复」提醒触发后自动从列表移除。数据存于 `%APPDATA%\ThinkBookTools\reminders.json`，错过补发窗口（2 分钟）不补发。
 - **轻量运行日志与崩溃落盘**：默认以 `INFO` 级别写入 `%APPDATA%\ThinkBookTools\logs\app.log`，单文件上限 `1 MB`、最多保留 `3` 份自动轮转；记录启停退出原因、硬件模式切换、插拔电联动、任务栏重挂、提醒触发与未捕获 `panic` 堆栈（Go 1.23+ 额外接入 `debug.SetCrashOutput` 兜底），可通过 `log` 命令行子命令查看/调级/清理。
@@ -43,7 +44,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.8.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v1.8.9.exe`），点击任务栏右下角托盘图标即可切换充电模式、性能模式、关机 USB 供电、开盖开机或查看电池健康详情；在主面板点击「任务栏监控」行或右键任务栏监控区可进入任务栏监控配置页，设置显示位置、显示项目开关与拖拽排序。
 
 ### 2. 命令行模式
 
@@ -106,7 +107,7 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
 
-`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.8.exe`。
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v1.8.9.exe`。
 
 如修改了 [internal/app/icon.go](internal/app/icon.go) 中的应用图标或 [internal/app/icon_test.go](internal/app/icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
 
@@ -129,6 +130,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 │   │   ├── flyout_taskbar.go   # 任务栏监控配置页（显示位置、副屏列表、显示项目开关与拖拽排序）
 │   │   ├── flyout_reminder.go / flyout_reminder_test.go # 定时提醒页（内嵌时间选择控件与文本框、星期勾选、提醒列表）
 │   │   ├── remindertray.go     # 提醒调度、到点气泡通知与列表增删改
+│   │   ├── update.go / update_test.go # GitHub Releases 更新检测调度、托盘提醒与下载页跳转
 │   │   ├── crashlog.go         # 后台协程与主线程 panic 统一落盘入口
 │   │   ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
 │   │   ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
@@ -143,6 +145,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 │   │   ├── fliptoboot.go       # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
 │   │   └── autoscene.go / *_test.go   # 插拔电自动场景联动策略
 │   ├── reminder/               # 提醒模型、重复规则与 JSON 持久化（纯逻辑，可单测）
+│   ├── update/                 # GitHub Releases 查询与语义化版本比较（纯逻辑 + HTTP，可单测）
 │   ├── sysmon/                 # 系统监控采样（网速/CPU/内存/电池功率与剩余时间）与任务栏监控配置持久化
 │   ├── autostart/autostart.go  # 当前用户开机自启管理
 │   └── winreg/winreg.go        # 注册表读写原语（DWORD / REG_SZ / 子键生命周期）
@@ -170,6 +173,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
    - **数据采集**：`GetIfTable2` 统计活跃物理网卡收发字节差得到上下行速率；CPU 优先读取 PDH 英文计数器 `\Processor(_Total)\% Processor Time`（失败回退 `GetSystemTimes` 差值）；`GlobalMemoryStatusEx` 读取内存占用；电池功率与容量通过原生电池设备 IOCTL `IOCTL_BATTERY_QUERY_STATUS` / `INFORMATION` 读取，剩余电量来自 `GetSystemPowerStatus`。
    - **时间估算**：功率按正负拆分为充电 / 放电两个方向的连续时间指数移动平均，剩余时间 = 可用容量 ÷ 放电平均功率，充满时间 = 待充容量 ÷ 充电平均功率（80% 以上叠加 CC-CV 衰减）；展示层常规时段按 ≥2 分钟且 ≥10 秒更新，短时长区间（<30 分钟）收紧为 ≥1 分钟且 ≥5 秒；插电停充时切换为状态文案。
    - **窗口嵌入与绘制**：`SetParent` 将子窗口挂载到 `Shell_TrayWnd` / `Shell_SecondaryTrayWnd` 并定位在通知区域 / 时钟左侧，`WS_EX_LAYERED` + `UpdateLayeredWindow` 透明绘制文字；深浅色跟随任务栏注册表项 `SystemUsesLightTheme`，支持 Explorer 重启、休眠唤醒、显示器热插拔与 DPI 变化后的自动重建。
+7. **自动更新检测**：通过 GitHub REST API `GET /repos/liper/thinkbook-tools/releases/latest` 获取最新正式 Release（自动排除草稿与预发布），解析 `tag_name` / `html_url` 后与当前 `appVersion` 做语义化版本比较；仅当远端版本更高时提示，并校验下载链接必须为 `https://github.com/` 后才调用 `ShellExecuteW` 打开。
 
 ## 注意事项与免责声明
 

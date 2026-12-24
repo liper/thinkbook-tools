@@ -226,6 +226,7 @@ const (
 	actToggleUSB
 	actToggleFlip
 	actToggleAutoStart
+	actVersionUpdate
 )
 
 type hitRegion struct {
@@ -885,41 +886,42 @@ func computeFlyoutPosition(cursor point, work rect, w, h int32, dpi int) (x, y i
 }
 
 type flyoutWindow struct {
-	app             *trayApp
-	hwnd            uintptr
-	visible         bool
-	view            flyoutView
-	dpi             int
-	theme           flyoutTheme
-	acrylicActive   bool
-	nativeBackdrop  bool
-	wcaActive       bool
-	dwmReady        bool
-	dwmDark         bool
-	dwmTransparency bool
-	layout          flyoutLayout
-	hits            []hitRegion
-	hoverAction     flyoutAction
-	pressedAction   flyoutAction
-	trackingMouse   bool
-	dragging        bool
-	dragCursor      point
-	dragWinX        int32
-	dragWinY        int32
-	reordering      bool
-	reorderKind     sysmon.ItemKind
-	reorderY        int32
-	reorderGrabDY   int32
-	busy            bool
-	busyKind        flyoutAction
-	lastHiddenAt    time.Time
-	autoStartOn     bool
-	iconCache       map[string]*image.NRGBA
-	cursorArrow     uintptr
-	cursorHand      uintptr
-	cbMu            sync.Mutex
-	pendingUICalls  []func()
-	rem             reminderEditor
+	app               *trayApp
+	hwnd              uintptr
+	visible           bool
+	view              flyoutView
+	dpi               int
+	theme             flyoutTheme
+	acrylicActive     bool
+	nativeBackdrop    bool
+	wcaActive         bool
+	dwmReady          bool
+	dwmDark           bool
+	dwmTransparency   bool
+	layout            flyoutLayout
+	hits              []hitRegion
+	headerVersionRect rect
+	hoverAction       flyoutAction
+	pressedAction     flyoutAction
+	trackingMouse     bool
+	dragging          bool
+	dragCursor        point
+	dragWinX          int32
+	dragWinY          int32
+	reordering        bool
+	reorderKind       sysmon.ItemKind
+	reorderY          int32
+	reorderGrabDY     int32
+	busy              bool
+	busyKind          flyoutAction
+	lastHiddenAt      time.Time
+	autoStartOn       bool
+	iconCache         map[string]*image.NRGBA
+	cursorArrow       uintptr
+	cursorHand        uintptr
+	cbMu              sync.Mutex
+	pendingUICalls    []func()
+	rem               reminderEditor
 }
 
 var (
@@ -1243,6 +1245,8 @@ func (f *flyoutWindow) repaint() {
 	f.rebuildHitRegions()
 	procInvalidateRect.Call(f.hwnd, 0, 0)
 	procUpdateWindow.Call(f.hwnd)
+	// 头部版本号命中区在绘制时按实际文字宽度计算，绘制后再同步一次命中区域。
+	f.rebuildHitRegions()
 }
 
 func (f *flyoutWindow) postUI(fn func()) {
@@ -1343,6 +1347,9 @@ func (f *flyoutWindow) rebuildHitRegions() {
 		{action: actToggleUSB, bounds: L.usbRow, disabled: usbDisabled},
 		{action: actToggleFlip, bounds: L.flipRow, disabled: flipDisabled},
 		{action: actToggleAutoStart, bounds: L.autoRow},
+	}
+	if f.headerVersionRect.Right > f.headerVersionRect.Left && f.headerVersionRect.Bottom > f.headerVersionRect.Top {
+		f.hits = append(f.hits, hitRegion{action: actVersionUpdate, bounds: f.headerVersionRect})
 	}
 }
 
@@ -1538,6 +1545,14 @@ func (f *flyoutWindow) handleClick(act flyoutAction) {
 			})
 			return nil
 		})
+
+	case actVersionUpdate:
+		if f.app.updateRelease.URL != "" {
+			f.app.openUpdateRelease()
+			return
+		}
+		f.app.checkUpdateAsync(true)
+		return
 
 	case actChargeConservation:
 		f.runChargeSwitch(hw.ModeConservation, actChargeConservation)
@@ -2732,15 +2747,18 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 	fBody := createUIFont(scaleDIP(12, f.dpi), fwNormal)
 	fBodyBold := createUIFont(scaleDIP(12, f.dpi), fwSemiBold)
 	fSmall := createUIFont(scaleDIP(11, f.dpi), fwNormal)
+	fVer := createUIFont(scaleDIP(10, f.dpi), fwNormal)
 	defer procDeleteObject.Call(fTitle)
 	defer procDeleteObject.Call(fSection)
 	defer procDeleteObject.Call(fBody)
 	defer procDeleteObject.Call(fBodyBold)
 	defer procDeleteObject.Call(fSmall)
+	defer procDeleteObject.Call(fVer)
 
 	// Header texts
 	const appTitleText = "ThinkBook Tools"
 	ts.drawTextLine(cv, fTitle, L.headerTitle, appTitleText, th.textPrimary, dtLeft)
+	f.headerVersionRect = rect{}
 	if appVersion != "" {
 		titleW := ts.measureWidth(fTitle, appTitleText)
 		verLeft := L.headerTitle.Left + titleW + scaleDIP(5, f.dpi)
@@ -2752,7 +2770,21 @@ func (f *flyoutWindow) paint(hdc uintptr) {
 				Right:  verRight,
 				Bottom: L.headerTitle.Bottom,
 			}
-			ts.drawTextLine(cv, fSmall, verRect, appVersion, th.textMuted, dtLeft)
+			f.headerVersionRect = verRect
+			verText := appVersion
+			verCol := th.textMuted
+			switch {
+			case f.app.updateChecking:
+				verText = "检查中"
+				verCol = th.textSecondary
+			case f.app.updateRelease.Tag != "":
+				verText = "新版本"
+				verCol = th.accentBlue
+			}
+			if f.hoverAction == actVersionUpdate && f.app.updateRelease.Tag != "" {
+				verCol = th.textPrimary
+			}
+			ts.drawTextLine(cv, fVer, verRect, verText, verCol, dtLeft)
 		}
 	}
 	refText := "刷新"

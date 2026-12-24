@@ -18,6 +18,7 @@ import (
 	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/reminder"
 	"thinkbook-tools/internal/sysmon"
+	"thinkbook-tools/internal/update"
 )
 
 const (
@@ -91,6 +92,7 @@ const (
 	menuIDFlipToBoot      = 1016
 	menuIDAutoScene       = 1017
 	menuIDOpenLogs        = 1018
+	menuIDCheckUpdate     = 1019
 
 	timerRefreshID = 1
 	refreshMs      = 15000
@@ -245,6 +247,13 @@ type trayApp struct {
 
 	taskbarCfg sysmon.Config
 	taskbarMon *taskbarMonitorManager
+
+	updateRelease         update.Release
+	updateErr             error
+	updateChecking        bool
+	updateLastCheck       time.Time
+	updateNotifiedVersion string
+	updateStopCh          chan struct{}
 }
 
 var globalTray *trayApp
@@ -390,6 +399,8 @@ func runTray() (retErr error) {
 		app.updateTrayIcon("提醒列表读取失败", app.reminderLoadErr.Error(), niifError|niifNoSound)
 	}
 	app.startReminderLoop()
+	app.loadUpdateState()
+	app.startUpdateLoop()
 
 	if app.autoScene.Enabled && app.lastPowerKnown {
 		app.triggerAutoSceneAsync(app.power.PluggedIn, false)
@@ -515,6 +526,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmDestroy:
 			applog.Infof("tray", "WM_DESTROY received, stopping taskbar monitor and posting quit")
+			app.stopUpdateLoop()
 			if app.taskbarMon != nil {
 				app.taskbarMon.Stop()
 			}
@@ -959,6 +971,8 @@ func (a *trayApp) showContextMenu() {
 
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDRefresh, "刷新状态")
+	updateText, updateFlags := a.updateMenuText()
+	appendMenuItem(hMenu, updateFlags, menuIDCheckUpdate, updateText)
 
 	autoFlags := uint32(mfString)
 	if autostart.IsEnabled() {
@@ -1017,6 +1031,12 @@ func (a *trayApp) showContextMenu() {
 		}
 	case menuIDOpenLogs:
 		openLogDir()
+	case menuIDCheckUpdate:
+		if a.updateRelease.URL != "" {
+			a.openUpdateRelease()
+		} else {
+			a.checkUpdateAsync(true)
+		}
 	case menuIDExit:
 		applog.Infof("tray", "exit requested from context menu")
 		procDestroyWindow.Call(a.hwnd)
