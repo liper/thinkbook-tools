@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"syscall"
 	"time"
@@ -87,8 +86,7 @@ func (a *trayApp) checkUpdateAsync(manual bool) {
 		defer recoverAndLogPanic("update-check")
 		ctx, cancel := context.WithTimeout(context.Background(), updateRequestTimeout)
 		defer cancel()
-		client := &http.Client{Timeout: updateRequestTimeout}
-		rel, err := update.FetchLatest(ctx, update.DefaultRepo, client)
+		rel, err := update.FetchLatest(ctx, update.DefaultRepo)
 		a.postMainUI(func() { a.finishUpdateCheck(rel, err, manual) })
 	}()
 }

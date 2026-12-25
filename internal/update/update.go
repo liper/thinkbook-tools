@@ -8,11 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // DefaultRepo 是本项目的 GitHub 仓库（owner/repo）。
@@ -29,8 +26,10 @@ type Release struct {
 	PublishedAt string `json:"published_at"`
 }
 
+type httpGetFunc func(ctx context.Context, rawURL string, headers map[string]string, maxBytes int64) (statusCode int, body []byte, err error)
+
 // FetchLatest 查询指定仓库的最新正式 Release（GitHub latest 接口自动排除草稿与预发布）。
-func FetchLatest(ctx context.Context, repo string, client *http.Client) (Release, error) {
+func FetchLatest(ctx context.Context, repo string) (Release, error) {
 	if repo == "" {
 		repo = DefaultRepo
 	}
@@ -39,7 +38,7 @@ func FetchLatest(ctx context.Context, repo string, client *http.Client) (Release
 		return Release{}, fmt.Errorf("非法仓库名: %q", repo)
 	}
 	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, name)
-	return fetchLatest(ctx, client, endpoint, repo)
+	return fetchLatest(ctx, winHTTPGet, endpoint, repo)
 }
 
 func splitRepo(repo string) (owner, name string, ok bool) {
@@ -53,32 +52,26 @@ func splitRepo(repo string) (owner, name string, ok bool) {
 	return parts[0], parts[1], true
 }
 
-func fetchLatest(ctx context.Context, client *http.Client, endpoint, repo string) (Release, error) {
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+func fetchLatest(ctx context.Context, getter httpGetFunc, endpoint, repo string) (Release, error) {
+	if getter == nil {
+		getter = winHTTPGet
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	headers := map[string]string{
+		"Accept": "application/vnd.github+json",
+	}
+	statusCode, body, err := getter(ctx, endpoint, headers, 1<<20)
 	if err != nil {
 		return Release{}, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "ThinkBookTools")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return Release{}, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
+	if statusCode == 404 {
 		return Release{}, ErrNoRelease
 	}
-	if resp.StatusCode != http.StatusOK {
-		return Release{}, fmt.Errorf("GitHub API 返回 %s", resp.Status)
+	if statusCode != 200 {
+		return Release{}, fmt.Errorf("GitHub API 返回 HTTP %d", statusCode)
 	}
 
 	var rel Release
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rel); err != nil {
+	if err := json.Unmarshal(body, &rel); err != nil {
 		return Release{}, fmt.Errorf("解析 GitHub Release 失败: %w", err)
 	}
 	if strings.TrimSpace(rel.Tag) == "" {

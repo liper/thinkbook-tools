@@ -4,16 +4,14 @@
 package reminder
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -51,7 +49,7 @@ const (
 // AllWeekdays 是「每天」对应的完整星期集合。
 var AllWeekdays = []int{Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday}
 
-var timePattern = regexp.MustCompile(`^(\d{1,2}):(\d{2})$`)
+var idSeq atomic.Uint64
 
 var weekdayNames = [...]string{"一", "二", "三", "四", "五", "六", "日"}
 
@@ -65,27 +63,42 @@ type Reminder struct {
 	CreatedAt time.Time  `json:"createdAt"`
 }
 
-// NewID 生成一个足够随机的提醒 ID。
+// NewID 生成本地唯一的 16 位十六进制提醒 ID（纳秒时间戳混合原子序号，无需引入 crypto/rand）。
 func NewID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("t%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b[:])
+	v := uint64(time.Now().UnixNano()) ^ (idSeq.Add(1) * 0x9e3779b97f4a7c15)
+	return fmt.Sprintf("%016x", v)
 }
 
 // ParseTime 解析 "HH:MM"（小时允许 1~2 位，分钟必须 2 位）。
 func ParseTime(s string) (hour, minute int, err error) {
-	m := timePattern.FindStringSubmatch(strings.TrimSpace(s))
-	if m == nil {
+	trimmed := strings.TrimSpace(s)
+	colon := strings.IndexByte(trimmed, ':')
+	if colon < 1 || colon > 2 || len(trimmed)-colon-1 != 2 {
 		return 0, 0, fmt.Errorf("时间格式应为 HH:MM，收到 %q", s)
 	}
-	hour = atoi(m[1])
-	minute = atoi(m[2])
+	hStr := trimmed[:colon]
+	mStr := trimmed[colon+1:]
+	if !isAllASCIIDigits(hStr) || !isAllASCIIDigits(mStr) {
+		return 0, 0, fmt.Errorf("时间格式应为 HH:MM，收到 %q", s)
+	}
+	hour = atoi(hStr)
+	minute = atoi(mStr)
 	if hour > 23 || minute > 59 {
 		return 0, 0, fmt.Errorf("时间超出范围: %q", s)
 	}
 	return hour, minute, nil
+}
+
+func isAllASCIIDigits(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func atoi(s string) int {

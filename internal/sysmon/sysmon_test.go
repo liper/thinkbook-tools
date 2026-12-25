@@ -458,3 +458,46 @@ func TestLiveWindowsSampling(t *testing.T) {
 		t.Fatalf("expected PDH counter query to initialize on Windows")
 	}
 }
+
+func TestVisibleItemsForSnapshotBatteryAutoHide(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ShowBattery = true
+	cfg.Order = [3]ItemKind{ItemBattery, ItemNetSpeed, ItemPerf}
+
+	// 未开启自动展示：功率为 0 也照常显示电量
+	zeroSnap := Snapshot{HasBatteryRate: true, BatteryRateMW: 0}
+	if got := cfg.VisibleItemsForSnapshot(zeroSnap); len(got) != 3 || got[0] != ItemBattery {
+		t.Fatalf("关闭自动展示时 0W 应仍显示电量, got %v", got)
+	}
+
+	// 开启自动展示：功率未知、为 0 或低于 0.5W 浮充死区时隐藏电量，保持其余项顺序不变
+	cfg.BatteryAutoHide = true
+	if got := cfg.VisibleItemsForSnapshot(Snapshot{HasBatteryRate: false, BatteryRateMW: -8000}); len(got) != 2 || got[0] != ItemNetSpeed || got[1] != ItemPerf {
+		t.Fatalf("无有效功率读数时应隐藏电量, got %v", got)
+	}
+	if got := cfg.VisibleItemsForSnapshot(zeroSnap); len(got) != 2 || got[0] != ItemNetSpeed || got[1] != ItemPerf {
+		t.Fatalf("功率为 0 时应隐藏电量, got %v", got)
+	}
+	if got := cfg.VisibleItemsForSnapshot(Snapshot{HasBatteryRate: true, BatteryRateMW: 300}); len(got) != 2 {
+		t.Fatalf("低于 0.5W 的浮充微漂移应被死区过滤, got %v", got)
+	}
+	if got := cfg.VisibleItemsForSnapshot(Snapshot{HasBatteryRate: true, BatteryRateMW: -499}); len(got) != 2 {
+		t.Fatalf("高于 -0.5W 的微漂移应被死区过滤, got %v", got)
+	}
+	// 放电（<= -0.5W）或充电（>= +0.5W）时按配置顺序恢复显示电量
+	if got := cfg.VisibleItemsForSnapshot(Snapshot{HasBatteryRate: true, BatteryRateMW: -500}); len(got) != 3 || got[0] != ItemBattery || got[1] != ItemNetSpeed {
+		t.Fatalf("达到 -0.5W 放电门槛时应显示电量, got %v", got)
+	}
+	if got := cfg.VisibleItemsForSnapshot(Snapshot{HasBatteryRate: true, BatteryRateMW: 45000}); len(got) != 3 || got[0] != ItemBattery {
+		t.Fatalf("充电非 0W 时应显示电量, got %v", got)
+	}
+
+	// 仅开启电量且开启自动展示时：0W 返回空列表（隐藏监控窗格），非 0W 返回电量项
+	onlyBatt := Config{ShowBattery: true, BatteryAutoHide: true, Order: defaultItemOrder()}
+	if got := onlyBatt.VisibleItemsForSnapshot(zeroSnap); len(got) != 0 {
+		t.Fatalf("仅开启电量且 0W 时应返回空, got %v", got)
+	}
+	if got := onlyBatt.VisibleItemsForSnapshot(Snapshot{HasBatteryRate: true, BatteryRateMW: -5000}); len(got) != 1 || got[0] != ItemBattery {
+		t.Fatalf("仅开启电量且非 0W 时应显示电量, got %v", got)
+	}
+}

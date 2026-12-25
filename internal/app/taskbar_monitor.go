@@ -389,6 +389,7 @@ type taskbarMonitorManager struct {
 	fellBackToPrimary bool
 	tickCount         uint64
 	battDisplay       batteryDisplayState
+	battAutoVis       batteryAutoVisibilityState
 }
 
 func newTaskbarMonitorManager(ownerHWND uintptr) *taskbarMonitorManager {
@@ -402,11 +403,17 @@ func newTaskbarMonitorManager(ownerHWND uintptr) *taskbarMonitorManager {
 
 // ApplyConfig 应用新配置（启用/禁用、切换主副屏/全屏、显示项目开关与顺序），并在必要时启停采样协程。
 func (m *taskbarMonitorManager) ApplyConfig(cfg sysmon.Config) {
+	prevAuto := m.cfg.BatteryAutoHide
 	m.cfg = cfg.Normalize()
+	if m.cfg.BatteryAutoHide != prevAuto {
+		m.mu.Lock()
+		m.battAutoVis.reset()
+		m.mu.Unlock()
+	}
 	if len(m.displays) == 0 {
 		m.displays = listTaskbarDisplays()
 	}
-	applog.Infof("taskbar", "apply config enabled=%v mode=%s secIdx=%d items=%d", m.cfg.Enabled, m.cfg.DisplayMode.Label(), m.cfg.SecondaryIndex, len(m.cfg.VisibleItems()))
+	applog.Infof("taskbar", "apply config enabled=%v mode=%s secIdx=%d items=%d battAuto=%v", m.cfg.Enabled, m.cfg.DisplayMode.Label(), m.cfg.SecondaryIndex, len(m.cfg.VisibleItems()), m.cfg.BatteryAutoHide)
 	if !m.cfg.Enabled || len(m.cfg.VisibleItems()) == 0 {
 		m.stopSampler()
 		m.destroyAllPanes()
@@ -435,13 +442,12 @@ func (m *taskbarMonitorManager) refreshPanesInPlace() bool {
 		}
 	}
 	m.fellBackToPrimary = fallback
-	snap := m.snapshot()
+	snap, items := m.snapshotAndItems()
 	textCol := taskbarTextColor()
 	for i, p := range m.panes {
 		p.cfg = m.cfg
 		p.rebuildMetrics(targets[i].DPI)
-		p.updateLayoutAndPosition(true)
-		p.render(snap, textCol)
+		p.applySnapshot(snap, items, textCol, true)
 	}
 	return true
 }
@@ -509,7 +515,7 @@ func (m *taskbarMonitorManager) Rebuild() {
 	}
 	applog.Infof("taskbar", "rebuild panes displays=%d targets=%d fallback=%v", len(m.displays), len(targets), fallback)
 
-	snap := m.snapshot()
+	snap, items := m.snapshotAndItems()
 	textCol := taskbarTextColor()
 	for _, target := range targets {
 		p, err := newTaskbarPane(m.ownerHWND, target, m.cfg)
@@ -517,8 +523,7 @@ func (m *taskbarMonitorManager) Rebuild() {
 			applog.Warnf("taskbar", "create pane failed primary=%v secIdx=%d: %v", target.IsPrimary, target.SecondaryIdx, err)
 			continue
 		}
-		p.updateLayoutAndPosition(true)
-		p.render(snap, textCol)
+		p.applySnapshot(snap, items, textCol, true)
 		m.panes = append(m.panes, p)
 	}
 }
@@ -562,12 +567,11 @@ func (m *taskbarMonitorManager) OnSampleReady() {
 		return
 	}
 
-	snap := m.snapshot()
+	snap, items := m.snapshotAndItems()
 	textCol := taskbarTextColor()
 	ensureTop := m.tickCount%4 == 0 // 每 2 秒校准一次 Z-order，防止被 Win11 XAML 宿主覆盖
 	for _, p := range m.panes {
-		p.updateLayoutAndPosition(ensureTop)
-		p.render(snap, textCol)
+		p.applySnapshot(snap, items, textCol, ensureTop)
 	}
 }
 
@@ -613,7 +617,58 @@ const (
 	batteryDisplayShortHorizonMinutes  = 30
 	batteryDisplayShortMinDeltaMinutes = 1
 	batteryDisplayShortRefreshInterval = 5 * time.Second
+
+	batteryAutoShowDelay = 2 * time.Second
+	batteryAutoHideDelay = 5 * time.Second
 )
+
+// batteryAutoVisibilityState 为电量「自动展示」提供非对称时间防抖（快显慢隐）：
+//   - 功率有效门槛由 sysmon.BatteryRateActive（>= 0.5W）过滤浮充微漂移；
+//   - 隐藏 -> 显示：连续有效充放电满 2 秒展开；
+//   - 显示 -> 隐藏：连续归零（或低于 0.5W）满 5 秒再收起，避免停充临界点反复伸缩。
+type batteryAutoVisibilityState struct {
+	initialized bool
+	visible     bool
+	pending     bool
+	pendingVal  bool
+	pendingAt   time.Time
+}
+
+func (s *batteryAutoVisibilityState) reset() {
+	*s = batteryAutoVisibilityState{}
+}
+
+func (s *batteryAutoVisibilityState) evaluate(snap sysmon.Snapshot, now time.Time) bool {
+	if !snap.Valid {
+		return s.visible
+	}
+	active := sysmon.BatteryRateActive(snap)
+	if !s.initialized {
+		s.initialized = true
+		s.visible = active
+		s.pending = false
+		return s.visible
+	}
+	if active == s.visible {
+		s.pending = false
+		return s.visible
+	}
+	if !s.pending || s.pendingVal != active {
+		s.pending = true
+		s.pendingVal = active
+		s.pendingAt = now
+		return s.visible
+	}
+	delay := batteryAutoHideDelay
+	if active {
+		delay = batteryAutoShowDelay
+	}
+	if now.Sub(s.pendingAt) >= delay {
+		s.visible = active
+		s.pending = false
+	}
+	return s.visible
+}
 
 // batteryDisplayState 抑制剩余/充满时间文本的频繁跳动：
 // 常规时段（>=30m）相差 ≥2 分钟且间隔 ≥10 秒才刷新；临近耗尽/充满（<30m）收紧为 ≥1 分钟且间隔 ≥5 秒；
@@ -714,9 +769,20 @@ func (m *taskbarMonitorManager) SetChargeTargetPercent(pct int) {
 }
 
 func (m *taskbarMonitorManager) snapshot() sysmon.Snapshot {
+	snap, _ := m.snapshotAndItems()
+	return snap
+}
+
+func (m *taskbarMonitorManager) snapshotAndItems() (sysmon.Snapshot, []sysmon.ItemKind) {
+	now := time.Now()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.battDisplay.apply(m.latest, time.Now())
+	snap := m.battDisplay.apply(m.latest, now)
+	battActive := true
+	if m.cfg.BatteryAutoHide {
+		battActive = m.battAutoVis.evaluate(m.latest, now)
+	}
+	m.mu.Unlock()
+	return snap, m.cfg.VisibleItemsForBatteryActive(battActive)
 }
 
 func (m *taskbarMonitorManager) startSampler() {
@@ -782,6 +848,7 @@ func (m *taskbarMonitorManager) stopSampler() {
 	m.doneCh = nil
 	m.running = false
 	m.battDisplay.reset()
+	m.battAutoVis.reset()
 	m.mu.Unlock()
 	close(ch)
 	if done != nil {
@@ -819,10 +886,11 @@ type taskbarPane struct {
 	paneW        int32
 	paneH        int32
 
-	lastX int32
-	lastY int32
-	lastW int32
-	lastH int32
+	lastX        int32
+	lastY        int32
+	lastW        int32
+	lastH        int32
+	hiddenByAuto bool
 
 	// 复用每窗口内存 DC 与文本离屏画布，避免 500ms 周期频繁分配释放 GDI 对象
 	memDC  uintptr
@@ -988,6 +1056,13 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 	p.colGap = scaleDIP(10, dpi)
 	p.padX = scaleDIP(4, dpi)
 	p.lineH = pxHeight + scaleDIP(4, dpi)
+	p.paneW = p.computeWidthForItems(p.cfg.VisibleItems())
+}
+
+func (p *taskbarPane) computeWidthForItems(items []sysmon.ItemKind) int32 {
+	if len(items) == 0 {
+		return 0
+	}
 	colW := func(kind sysmon.ItemKind) int32 {
 		switch kind {
 		case sysmon.ItemPerf:
@@ -998,17 +1073,14 @@ func (p *taskbarPane) rebuildMetrics(dpi int) {
 			return p.netNameW + p.spaceW + p.colonW + p.spaceW + p.netValW
 		}
 	}
-	items := p.cfg.VisibleItems()
-	p.paneW = 0
-	if len(items) > 0 {
-		p.paneW = p.padX * 2
-		for i, kind := range items {
-			if i > 0 {
-				p.paneW += p.colGap
-			}
-			p.paneW += colW(kind)
+	w := p.padX * 2
+	for i, kind := range items {
+		if i > 0 {
+			w += p.colGap
 		}
+		w += colW(kind)
 	}
+	return w
 }
 
 func createNamedFont(face string, pxHeight int32, weight int32) uintptr {
@@ -1192,11 +1264,33 @@ func (p *taskbarPane) updateLayoutAndPosition(ensureTop bool) {
 	p.lastX, p.lastY, p.lastW, p.lastH = x, y, w, h
 }
 
-func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
+// applySnapshot 按当前防抖后的实际显示项目动态调整窗格宽度与可见性并重绘。
+func (p *taskbarPane) applySnapshot(snap sysmon.Snapshot, items []sysmon.ItemKind, textCol rgba, ensureTop bool) {
 	if p == nil || p.hwnd == 0 {
 		return
 	}
-	items := p.cfg.VisibleItems()
+	if len(items) == 0 {
+		if !p.hiddenByAuto {
+			procShowWindow.Call(p.hwnd, swHide)
+			p.hiddenByAuto = true
+		}
+		return
+	}
+	wasHidden := p.hiddenByAuto
+	p.paneW = p.computeWidthForItems(items)
+	p.hiddenByAuto = false
+	p.updateLayoutAndPosition(ensureTop || wasHidden)
+	p.renderItems(snap, textCol, items)
+}
+
+func (p *taskbarPane) render(snap sysmon.Snapshot, textCol rgba) {
+	p.renderItems(snap, textCol, p.cfg.VisibleItemsForSnapshot(snap))
+}
+
+func (p *taskbarPane) renderItems(snap sysmon.Snapshot, textCol rgba, items []sysmon.ItemKind) {
+	if p == nil || p.hwnd == 0 {
+		return
+	}
 	if len(items) == 0 {
 		return
 	}

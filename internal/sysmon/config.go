@@ -135,25 +135,27 @@ func normalizeItemOrder(order [itemKindCount]ItemKind) [itemKindCount]ItemKind {
 
 // Config 保存任务栏监控的持久化设置。
 type Config struct {
-	Enabled        bool
-	DisplayMode    DisplayMode
-	SecondaryIndex int // 0-based 副显示器序号，仅 DisplayMode == DisplaySecondary 时生效
-	ShowNet        bool
-	ShowPerf       bool
-	ShowBattery    bool
-	Order          [itemKindCount]ItemKind // 显示顺序：索引 0 对应任务栏最左列，依次向右
+	Enabled         bool
+	DisplayMode     DisplayMode
+	SecondaryIndex  int // 0-based 副显示器序号，仅 DisplayMode == DisplaySecondary 时生效
+	ShowNet         bool
+	ShowPerf        bool
+	ShowBattery     bool
+	BatteryAutoHide bool                    // 开启后仅当电池功率不为 0 时在任务栏显示电量信息
+	Order           [itemKindCount]ItemKind // 显示顺序：索引 0 对应任务栏最左列，依次向右
 }
 
 // DefaultConfig 返回默认配置：默认关闭，开启后默认显示在主显示器，网速、性能在左中，电量信息默认关闭。
 func DefaultConfig() Config {
 	return Config{
-		Enabled:        false,
-		DisplayMode:    DisplayPrimary,
-		SecondaryIndex: 0,
-		ShowNet:        true,
-		ShowPerf:       true,
-		ShowBattery:    false,
-		Order:          defaultItemOrder(),
+		Enabled:         false,
+		DisplayMode:     DisplayPrimary,
+		SecondaryIndex:  0,
+		ShowNet:         true,
+		ShowPerf:        true,
+		ShowBattery:     false,
+		BatteryAutoHide: false,
+		Order:           defaultItemOrder(),
 	}
 }
 
@@ -177,6 +179,37 @@ func (c Config) VisibleItems() []ItemKind {
 		}
 	}
 	return out
+}
+
+// BatteryRateActive 判断采样快照中的电池功率是否达到有效充放电门槛（>= 0.5W），
+// 过滤满电浮充与静置时的微小漂移。
+func BatteryRateActive(snap Snapshot) bool {
+	if !snap.HasBatteryRate {
+		return false
+	}
+	return float64(snap.BatteryRateMW) >= batteryMinValidRateMW || float64(snap.BatteryRateMW) <= -batteryMinValidRateMW
+}
+
+// VisibleItemsForBatteryActive 根据外部已防抖的电池活跃状态返回当前实际应展示的项目列表。
+func (c Config) VisibleItemsForBatteryActive(batteryActive bool) []ItemKind {
+	items := c.VisibleItems()
+	if !c.BatteryAutoHide || batteryActive {
+		return items
+	}
+	out := make([]ItemKind, 0, len(items))
+	for _, kind := range items {
+		if kind == ItemBattery {
+			continue
+		}
+		out = append(out, kind)
+	}
+	return out
+}
+
+// VisibleItemsForSnapshot 按实时采样快照返回当前实际应展示的项目列表。
+// 当开启 BatteryAutoHide 时，仅在电池功率读数有效且达到有效充放电门槛（>= 0.5W）时保留电量项。
+func (c Config) VisibleItemsForSnapshot(snap Snapshot) []ItemKind {
+	return c.VisibleItemsForBatteryActive(BatteryRateActive(snap))
 }
 
 // ItemEnabled 返回指定显示项目是否开启。
@@ -267,6 +300,9 @@ func LoadConfig() Config {
 	if v, ok := key.GetDWORD("ShowBattery"); ok {
 		cfg.ShowBattery = v != 0
 	}
+	if v, ok := key.GetDWORD("BatteryAutoHide"); ok {
+		cfg.BatteryAutoHide = v != 0
+	}
 	if v, ok := key.GetDWORD("ItemOrder"); ok {
 		if order, valid := decodeItemOrder(v); valid {
 			cfg.Order = order
@@ -297,7 +333,7 @@ func SaveConfig(cfg Config) error {
 	if err := key.SetDWORD("SecondaryIndex", uint32(cfg.SecondaryIndex)); err != nil {
 		return err
 	}
-	var showNet, showPerf, showBattery uint32
+	var showNet, showPerf, showBattery, batteryAutoHide uint32
 	if cfg.ShowNet {
 		showNet = 1
 	}
@@ -307,6 +343,9 @@ func SaveConfig(cfg Config) error {
 	if cfg.ShowBattery {
 		showBattery = 1
 	}
+	if cfg.BatteryAutoHide {
+		batteryAutoHide = 1
+	}
 	if err := key.SetDWORD("ShowNet", showNet); err != nil {
 		return err
 	}
@@ -314,6 +353,9 @@ func SaveConfig(cfg Config) error {
 		return err
 	}
 	if err := key.SetDWORD("ShowBattery", showBattery); err != nil {
+		return err
+	}
+	if err := key.SetDWORD("BatteryAutoHide", batteryAutoHide); err != nil {
 		return err
 	}
 	return key.SetDWORD("ItemOrder", encodeItemOrder(cfg.Order))

@@ -64,7 +64,7 @@ func TestFetchLatestSuccess(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rel, err := fetchLatest(context.Background(), srv.Client(), srv.URL, DefaultRepo)
+	rel, err := fetchLatest(context.Background(), winHTTPGet, srv.URL, DefaultRepo)
 	if err != nil {
 		t.Fatalf("fetchLatest failed: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestFetchLatestFallbackURL(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rel, err := fetchLatest(context.Background(), srv.Client(), srv.URL, DefaultRepo)
+	rel, err := fetchLatest(context.Background(), winHTTPGet, srv.URL, DefaultRepo)
 	if err != nil {
 		t.Fatalf("fetchLatest failed: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestFetchLatestNoRelease(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchLatest(context.Background(), srv.Client(), srv.URL, DefaultRepo)
+	_, err := fetchLatest(context.Background(), winHTTPGet, srv.URL, DefaultRepo)
 	if !errors.Is(err, ErrNoRelease) {
 		t.Fatalf("expected ErrNoRelease, got %v", err)
 	}
@@ -106,7 +106,7 @@ func TestFetchLatestHTTPError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchLatest(context.Background(), srv.Client(), srv.URL, DefaultRepo)
+	_, err := fetchLatest(context.Background(), winHTTPGet, srv.URL, DefaultRepo)
 	if err == nil || errors.Is(err, ErrNoRelease) {
 		t.Fatalf("expected HTTP error, got %v", err)
 	}
@@ -118,7 +118,7 @@ func TestFetchLatestInvalidJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchLatest(context.Background(), srv.Client(), srv.URL, DefaultRepo)
+	_, err := fetchLatest(context.Background(), winHTTPGet, srv.URL, DefaultRepo)
 	if err == nil {
 		t.Fatalf("expected JSON parse error")
 	}
@@ -133,7 +133,7 @@ func TestFetchLatestTimeout(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := fetchLatest(ctx, srv.Client(), srv.URL, DefaultRepo)
+	_, err := fetchLatest(ctx, winHTTPGet, srv.URL, DefaultRepo)
 	if err == nil {
 		t.Fatalf("expected timeout error")
 	}

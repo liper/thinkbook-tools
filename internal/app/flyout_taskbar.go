@@ -25,6 +25,7 @@ const (
 	actTaskbarToggleNet flyoutAction = 600 + iota
 	actTaskbarTogglePerf
 	actTaskbarToggleBattery
+	actTaskbarToggleBatteryAuto
 )
 
 const taskbarMaxSecondaryRows = 4
@@ -144,6 +145,17 @@ func taskbarItemToggleRect(row rect, dpi int) rect {
 	return rect{Left: right - w, Top: top, Right: right, Bottom: top + h}
 }
 
+// taskbarBatteryAutoRect 返回电量行主开关左侧的「自动」胶囊按钮区域。
+func taskbarBatteryAutoRect(row rect, dpi int) rect {
+	toggle := taskbarItemToggleRect(row, dpi)
+	w := scaleDIP(46, dpi)
+	h := scaleDIP(21, dpi)
+	gap := scaleDIP(8, dpi)
+	right := toggle.Left - gap
+	top := row.Top + (row.Bottom-row.Top-h)/2
+	return rect{Left: right - w, Top: top, Right: right, Bottom: top + h}
+}
+
 func taskbarItemToggleAction(kind sysmon.ItemKind) flyoutAction {
 	switch kind {
 	case sysmon.ItemPerf:
@@ -250,8 +262,16 @@ func (f *flyoutWindow) rebuildTaskbarHits() {
 		})
 	}
 
-	order := f.app.taskbarCfg.Normalize().Order
+	cfg := f.app.taskbarCfg.Normalize()
+	order := cfg.Order
 	for i := 0; i < len(order); i++ {
+		if order[i] == sysmon.ItemBattery {
+			hits = append(hits, hitRegion{
+				action:   actTaskbarToggleBatteryAuto,
+				bounds:   taskbarBatteryAutoRect(TL.itemRows[i], f.dpi),
+				disabled: !cfg.ShowBattery,
+			})
+		}
 		hits = append(hits, hitRegion{
 			action: taskbarItemToggleAction(order[i]),
 			bounds: taskbarItemToggleRect(TL.itemRows[i], f.dpi),
@@ -333,6 +353,14 @@ func (f *flyoutWindow) handleTaskbarClick(act flyoutAction) {
 	case actTaskbarToggleBattery:
 		f.updateTaskbarConfig(func(c *sysmon.Config) {
 			c.ShowBattery = !c.ShowBattery
+		})
+		return
+
+	case actTaskbarToggleBatteryAuto:
+		f.updateTaskbarConfig(func(c *sysmon.Config) {
+			if c.ShowBattery {
+				c.BatteryAutoHide = !c.BatteryAutoHide
+			}
 		})
 		return
 	}
@@ -531,15 +559,23 @@ func (f *flyoutWindow) paintTaskbarMonitor(cv *dibCanvas, ts *textSurface, px1 f
 
 		rowBg := rgba{}
 		rowBorder := rgba{}
+		rowActive := f.hoverAction == toggleAct || f.pressedAction == toggleAct
+		rowPressed := f.pressedAction == toggleAct
+		if kind == sysmon.ItemBattery && (f.hoverAction == actTaskbarToggleBatteryAuto || f.pressedAction == actTaskbarToggleBatteryAuto) {
+			rowActive = true
+			if f.pressedAction == actTaskbarToggleBatteryAuto {
+				rowPressed = true
+			}
+		}
 		if dragging {
 			rowBg = rgba{th.accentBlue.R, th.accentBlue.G, th.accentBlue.B, 32}
 			if th.dark {
 				rowBg.A = 44
 			}
 			rowBorder = rgba{th.accentBlue.R, th.accentBlue.G, th.accentBlue.B, 150}
-		} else if f.hoverAction == toggleAct || f.pressedAction == toggleAct {
+		} else if rowActive {
 			rowBg = th.cardHoverBg
-			if f.pressedAction == toggleAct {
+			if rowPressed {
 				rowBg = th.cardPressedBg
 			}
 		}
@@ -552,10 +588,34 @@ func (f *flyoutWindow) paintTaskbarMonitor(cv *dibCanvas, ts *textSurface, px1 f
 			gripCol = th.accentBlue
 		}
 		drawTaskbarDragGrip(cv, rect{row.Left + s(8), row.Top, row.Left + s(26), row.Bottom}, gripCol, f.dpi)
-		labelRect := rect{row.Left + s(30), row.Top, row.Left + s(110), row.Bottom}
+		labelRect := rect{row.Left + s(30), row.Top, row.Left + s(70), row.Bottom}
 		ts.drawTextLine(cv, fBodyBold, labelRect, kind.Label(), th.textPrimary, dtLeft)
-		descRect := rect{labelRect.Right, row.Top, toggleRect.Left - s(8), row.Bottom}
-		ts.drawTextLine(cv, fSmall, descRect, kind.ItemDesc(), th.textMuted, dtRight)
+
+		descRight := toggleRect.Left - s(8)
+		descText := kind.ItemDesc()
+		if kind == sysmon.ItemBattery {
+			autoRect := taskbarBatteryAutoRect(row, f.dpi)
+			descRight = autoRect.Left - s(8)
+			if cfg.ShowBattery && cfg.BatteryAutoHide {
+				descText = "非0W显示"
+			}
+			// 绘制「自动」胶囊按钮：电量开启时可切换，电量关闭时呈禁用灰显
+			if !cfg.ShowBattery {
+				cv.fillRoundedRect(autoRect, sf(4), rgba{th.btnBg.R, th.btnBg.G, th.btnBg.B, th.btnBg.A / 2}, th.divider, px1)
+				ts.drawTextLine(cv, fSmall, autoRect, "自动", th.textMuted, dtCenter)
+			} else if cfg.BatteryAutoHide {
+				bg := f.actionFill(actTaskbarToggleBatteryAuto, th.accentBlue, blendOver(th.accentBlue, rgba{255, 255, 255, 22}), blendOver(th.accentBlue, rgba{0, 0, 0, 24}))
+				cv.fillRoundedRect(autoRect, sf(4), bg, rgba{}, 0)
+				ts.drawTextLine(cv, fSmall, autoRect, "自动", contrastTextColor(th.accentBlue), dtCenter)
+			} else {
+				bg := f.actionFill(actTaskbarToggleBatteryAuto, th.btnBg, th.btnHoverBg, th.btnPressedBg)
+				cv.fillElevatedRoundedRect(autoRect, sf(4), bg, th.btnBorderTop, th.btnBorderBottom, px1)
+				ts.drawTextLine(cv, fSmall, autoRect, "自动", th.textSecondary, dtCenter)
+			}
+		}
+
+		descRect := rect{labelRect.Right, row.Top, descRight, row.Bottom}
+		ts.drawTextLine(cv, fSmall, descRect, descText, th.textMuted, dtRight)
 		f.drawToggle(cv, toggleRect, cfg.ItemEnabled(kind), false, f.hoverAction == toggleAct, f.pressedAction == toggleAct)
 	}
 

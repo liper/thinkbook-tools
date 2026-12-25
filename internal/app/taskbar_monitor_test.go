@@ -549,3 +549,115 @@ func TestTaskbarSamplerStartStopRace(t *testing.T) {
 	}
 	mgr.Stop()
 }
+
+func TestFlyoutTaskbarBatteryAutoButtonHitAndDynamicWidth(t *testing.T) {
+	for _, dpi := range []int{96, 120, 144, 192} {
+		L := computeFlyoutLayout(dpi)
+		TL := computeTaskbarViewLayout(dpi, 0)
+
+		mgr := newTaskbarMonitorManager(0)
+		mgr.displays = []taskbarDisplay{
+			{Hwnd: 100, IsPrimary: true, SecondaryIdx: -1, MonRect: rect{0, 0, 3072, 1920}, DPI: dpi},
+		}
+		cfg := sysmon.DefaultConfig()
+		cfg.ShowBattery = false
+		app := &trayApp{taskbarCfg: cfg, taskbarMon: mgr}
+		fw := &flyoutWindow{app: app, dpi: dpi, layout: L, view: flyoutViewTaskbarMonitor}
+		fw.rebuildHitRegions()
+
+		// 默认电量在第 2 行，未开启电量时「自动」按钮应处于禁用状态
+		autoRect := taskbarBatteryAutoRect(TL.itemRows[2], dpi)
+		toggleRect := taskbarItemToggleRect(TL.itemRows[2], dpi)
+		if autoRect.Left < TL.itemRows[2].Left || autoRect.Right >= toggleRect.Left {
+			t.Fatalf("dpi=%d 自动按钮位置异常: auto=%+v toggle=%+v row=%+v", dpi, autoRect, toggleRect, TL.itemRows[2])
+		}
+		ax, ay := (autoRect.Left+autoRect.Right)/2, (autoRect.Top+autoRect.Bottom)/2
+		if got := fw.hitTest(ax, ay); got != actNone {
+			t.Fatalf("dpi=%d 电量关闭时自动按钮不应命中, got %v", dpi, got)
+		}
+
+		// 开启电量并把电量拖到第 0 行后，「自动」按钮应随之移动到第 0 行并可命中
+		app.taskbarCfg.ShowBattery = true
+		app.taskbarCfg = app.taskbarCfg.MoveItemTo(sysmon.ItemBattery, 0)
+		fw.rebuildHitRegions()
+		auto0 := taskbarBatteryAutoRect(TL.itemRows[0], dpi)
+		ax0, ay0 := (auto0.Left+auto0.Right)/2, (auto0.Top+auto0.Bottom)/2
+		if got := fw.hitTest(ax0, ay0); got != actTaskbarToggleBatteryAuto {
+			t.Fatalf("dpi=%d 开启电量并拖到第 0 行后应命中自动按钮, got %v", dpi, got)
+		}
+	}
+
+	// 验证动态列宽：开启自动展示后 0W 宽度等于不含电量的双列宽度，非 0W 等于三列宽度
+	cfg3 := sysmon.DefaultConfig()
+	cfg3.ShowBattery = true
+	cfg3.BatteryAutoHide = true
+	p := &taskbarPane{cfg: cfg3}
+	p.rebuildMetrics(96)
+	if p.font != 0 {
+		defer procDeleteObject.Call(p.font)
+	}
+	wTwo := p.computeWidthForItems(cfg3.VisibleItemsForSnapshot(sysmon.Snapshot{HasBatteryRate: true, BatteryRateMW: 0}))
+	wThree := p.computeWidthForItems(cfg3.VisibleItemsForSnapshot(sysmon.Snapshot{HasBatteryRate: true, BatteryRateMW: -9000}))
+	if wTwo <= 0 || wThree <= wTwo {
+		t.Fatalf("动态列宽异常: wTwo=%d wThree=%d", wTwo, wThree)
+	}
+}
+
+func TestBatteryAutoVisibilityDebounce(t *testing.T) {
+	var st batteryAutoVisibilityState
+	base := time.Unix(5000, 0)
+	eval := func(sec int, valid bool, hasRate bool, rateMW int32) bool {
+		return st.evaluate(sysmon.Snapshot{Valid: valid, HasBatteryRate: hasRate, BatteryRateMW: rateMW}, base.Add(time.Duration(sec)*time.Second))
+	}
+
+	// 未就绪快照不锁定初始化
+	if eval(0, false, false, 0) {
+		t.Fatalf("未就绪快照不应显示")
+	}
+	// 首帧已处于明显放电：直接显示，不空等 2 秒
+	if !eval(1, true, true, -8500) {
+		t.Fatalf("首帧有效放电应立即显示")
+	}
+
+	// 降到 0W 或死区内（+0.3W），未满 5 秒保持显示
+	if !eval(2, true, true, 0) {
+		t.Fatalf("刚归零不应立即隐藏")
+	}
+	if !eval(6, true, true, 300) {
+		t.Fatalf("归零/死区未满 5 秒不应隐藏")
+	}
+	// 持续满 5 秒（2 -> 7）后隐藏
+	if eval(7, true, true, 0) {
+		t.Fatalf("持续归零满 5 秒应隐藏")
+	}
+
+	// 隐藏状态下偶发 1 秒脉冲随后回落到 0W：被 2 秒显示防抖滤掉，不闪烁
+	if eval(10, true, true, -2000) {
+		t.Fatalf("非 0W 仅 0 秒不应立即显示")
+	}
+	if eval(11, true, true, -2000) {
+		t.Fatalf("非 0W 仅 1 秒不应显示")
+	}
+	if eval(12, true, true, 0) {
+		t.Fatalf("中途回落 0W 应取消显示计时")
+	}
+
+	// 持续非 0W 满 2 秒（13 -> 15）后显示
+	if eval(13, true, true, 18000) {
+		t.Fatalf("充电刚开始不应立即显示")
+	}
+	if !eval(15, true, true, 18000) {
+		t.Fatalf("持续充电满 2 秒应展开显示")
+	}
+
+	// 显示状态下短暂 0W 抖动 3 秒又恢复充电：应取消隐藏计时，不闪烁
+	if !eval(16, true, true, 0) || !eval(19, true, true, 0) {
+		t.Fatalf("短暂 0W 3 秒内不应隐藏")
+	}
+	if !eval(20, true, true, 15000) {
+		t.Fatalf("恢复充电应继续保持显示")
+	}
+	if !eval(22, true, true, 0) {
+		t.Fatalf("新一次 0W 应重新计时 5 秒")
+	}
+}
