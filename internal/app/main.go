@@ -91,6 +91,13 @@ func runFlipGUIDialog() int {
 
 func runCLI(args []string) int {
 	cmd := strings.ToLower(strings.TrimSpace(args[0]))
+	if cmd == "ui" || cmd == "--ui" || cmd == "window" {
+		page := ""
+		if len(args) > 1 {
+			page = args[1]
+		}
+		return runSettingsWindow(page)
+	}
 	if cmd == "flip" && len(args) > 1 && strings.ToLower(strings.TrimSpace(args[1])) == "gui" {
 		return runFlipGUIDialog()
 	}
@@ -397,6 +404,7 @@ func runCLI(args []string) int {
 		fmt.Printf("ThinkBook Tools %s\n", appVersion)
 		fmt.Println("用法:")
 		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
+		fmt.Println("  thinkbook-tools.exe ui [power|scene|taskbar|reminder|system] 打开 WinUI 3 独立设置窗口")
 		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机、刷新率与电池健康")
 		fmt.Println("  thinkbook-tools.exe health          仅查看电池健康报告")
 		fmt.Println("  thinkbook-tools.exe conservation    切换至养护模式")

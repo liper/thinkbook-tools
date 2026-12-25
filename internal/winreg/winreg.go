@@ -12,9 +12,10 @@ import (
 	"unsafe"
 )
 
-// 注册表根键（本工具只用到当前用户配置）。
+// 注册表根键。
 const (
-	CurrentUser = uintptr(0x80000001) // HKEY_CURRENT_USER
+	CurrentUser  = uintptr(0x80000001) // HKEY_CURRENT_USER
+	LocalMachine = uintptr(0x80000002) // HKEY_LOCAL_MACHINE
 )
 
 const (

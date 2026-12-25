@@ -78,9 +78,6 @@ func (a *trayApp) checkUpdateAsync(manual bool) {
 	a.updateChecking = true
 	a.updateErr = nil
 	applog.Infof("update", "check started manual=%v current=%s", manual, appVersion)
-	if a.flyout != nil && a.flyout.visible {
-		a.flyout.repaint()
-	}
 
 	go func() {
 		defer recoverAndLogPanic("update-check")
@@ -126,9 +123,7 @@ func (a *trayApp) finishUpdateCheck(rel update.Release, err error, manual bool) 
 		}
 	}
 
-	if a.flyout != nil && a.flyout.visible {
-		a.flyout.repaint()
-	}
+	notifySettingsWindowReload(reloadMaskUpdate)
 }
 
 func (a *trayApp) updateMenuText() (string, uint32) {

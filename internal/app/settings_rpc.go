@@ -1,0 +1,887 @@
+//go:build windows
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"thinkbook-tools/internal/applog"
+	"thinkbook-tools/internal/autostart"
+	"thinkbook-tools/internal/hw"
+	"thinkbook-tools/internal/reminder"
+	"thinkbook-tools/internal/sysmon"
+	"thinkbook-tools/internal/update"
+)
+
+type rpcRequest struct {
+	ID     int64           `json:"id"`
+	Type   string          `json:"type,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	ID    int64  `json:"id"`
+	OK    bool   `json:"ok"`
+	Data  any    `json:"data,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+type rpcEvent struct {
+	Event string `json:"event"`
+	Data  any    `json:"data,omitempty"`
+}
+
+type uiStateSnapshot struct {
+	Version        string           `json:"version"`
+	ThemeMode      string           `json:"themeMode"`
+	Theme          string           `json:"theme"`
+	MicaSupported  bool             `json:"micaSupported"`
+	Backdrop       string           `json:"backdrop"`
+	ActiveBackdrop string           `json:"activeBackdrop"`
+	IsComposition  bool             `json:"isComposition"`
+	InitialPage    string           `json:"initialPage"`
+	Power          uiPowerState     `json:"power"`
+	Charge         uiChargeState    `json:"charge"`
+	Perf           uiPerfState      `json:"perf"`
+	USB            uiUSBState       `json:"usb"`
+	Flip           uiFlipState      `json:"flip"`
+	Display        uiDisplayState   `json:"display"`
+	Health         uiHealthState    `json:"health"`
+	AutoScene      uiAutoSceneState `json:"autoScene"`
+	Taskbar        uiTaskbarState   `json:"taskbar"`
+	Reminders      []uiReminderItem `json:"reminders"`
+	System         uiSystemState    `json:"system"`
+}
+
+type uiPowerState struct {
+	PluggedIn bool `json:"pluggedIn"`
+	Percent   int  `json:"percent"`
+}
+
+type uiChargeState struct {
+	Mode           string `json:"mode"`
+	Raw            uint32 `json:"raw"`
+	Conservation   bool   `json:"conservation"`
+	RapidCharge    bool   `json:"rapidCharge"`
+	RapidSupported bool   `json:"rapidSupported"`
+	Error          string `json:"error,omitempty"`
+}
+
+type uiPerfState struct {
+	Mode      string `json:"mode"`
+	DYTCRaw   uint32 `json:"dytcRaw"`
+	DYTCAvail bool   `json:"dytcAvail"`
+	Error     string `json:"error,omitempty"`
+}
+
+type uiUSBState struct {
+	Supported bool   `json:"supported"`
+	Enabled   bool   `json:"enabled"`
+	Error     string `json:"error,omitempty"`
+}
+
+type uiFlipState struct {
+	Enabled   bool   `json:"enabled"`
+	NeedAdmin bool   `json:"needAdmin"`
+	Error     string `json:"error,omitempty"`
+}
+
+type uiDisplayState struct {
+	DeviceName            string   `json:"deviceName"`
+	Width                 uint32   `json:"width"`
+	Height                uint32   `json:"height"`
+	CurrentHz             uint32   `json:"currentHz"`
+	PhysicalHz            uint32   `json:"physicalHz"`
+	AvailableHz           []uint32 `json:"availableHz"`
+	DynamicRefreshEnabled bool     `json:"dynamicRefreshEnabled"`
+	IsInternal            bool     `json:"isInternal"`
+	Error                 string   `json:"error,omitempty"`
+}
+
+type uiHealthState struct {
+	DesignCapacityMWh      uint32  `json:"designCapacityMWh"`
+	FullChargedCapacityMWh uint32  `json:"fullChargedCapacityMWh"`
+	CurrentCapacityMWh     uint32  `json:"currentCapacityMWh"`
+	HealthPercent          float64 `json:"healthPercent"`
+	CycleCount             uint32  `json:"cycleCount"`
+	HasCycleCount          bool    `json:"hasCycleCount"`
+	VoltageMV              uint32  `json:"voltageMV"`
+	RateMW                 int32   `json:"rateMW"`
+	HasRate                bool    `json:"hasRate"`
+	TempC                  float64 `json:"tempC"`
+	HasTemp                bool    `json:"hasTemp"`
+	Chemistry              string  `json:"chemistry"`
+	Manufacturer           string  `json:"manufacturer"`
+	Serial                 string  `json:"serial"`
+	ManufactureDate        string  `json:"manufactureDate"`
+	FirstUseDate           string  `json:"firstUseDate"`
+	Error                  string  `json:"error,omitempty"`
+}
+
+type uiAutoSceneState struct {
+	Enabled       bool   `json:"enabled"`
+	ACPerf        string `json:"acPerf"`
+	DCPerf        string `json:"dcPerf"`
+	ACHz          uint32 `json:"acHz"`
+	DCHz          uint32 `json:"dcHz"`
+	AutoDynamicHz bool   `json:"autoDynamicHz"`
+	ACSummary     string `json:"acSummary"`
+	DCSummary     string `json:"dcSummary"`
+}
+
+type uiTaskbarDisplay struct {
+	Label        string `json:"label"`
+	IsPrimary    bool   `json:"isPrimary"`
+	SecondaryIdx int    `json:"secondaryIdx"`
+	IsVertical   bool   `json:"isVertical"`
+}
+
+type uiTaskbarState struct {
+	Enabled            bool               `json:"enabled"`
+	DisplayMode        string             `json:"displayMode"`
+	SecondaryIndex     int                `json:"secondaryIndex"`
+	ShowNet            bool               `json:"showNet"`
+	ShowPerf           bool               `json:"showPerf"`
+	ShowBattery        bool               `json:"showBattery"`
+	BatteryAutoHide    bool               `json:"batteryAutoHide"`
+	Order              []string           `json:"order"`
+	Displays           []uiTaskbarDisplay `json:"displays"`
+	HasVerticalTaskbar bool               `json:"hasVerticalTaskbar"`
+}
+
+type uiReminderItem struct {
+	ID       string `json:"id"`
+	Time     string `json:"time"`
+	Text     string `json:"text"`
+	Repeat   string `json:"repeat"`
+	Weekdays []int  `json:"weekdays"`
+	Summary  string `json:"summary"`
+	NextFire string `json:"nextFire"`
+}
+
+type uiUpdateState struct {
+	LatestTag string `json:"latestTag,omitempty"`
+	LatestURL string `json:"latestURL,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+type uiSystemState struct {
+	Autostart bool          `json:"autostart"`
+	LogPath   string        `json:"logPath"`
+	LogDir    string        `json:"logDir"`
+	LogLevel  string        `json:"logLevel"`
+	DriverOK  bool          `json:"driverOk"`
+	Update    uiUpdateState `json:"update"`
+}
+
+func chargeModeToKey(m hw.ChargeMode) string {
+	switch m {
+	case hw.ModeConservation:
+		return "conservation"
+	case hw.ModeRapid:
+		return "rapid"
+	case hw.ModeNormal:
+		return "normal"
+	default:
+		return "unknown"
+	}
+}
+
+func keyToChargeMode(s string) (hw.ChargeMode, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "conservation":
+		return hw.ModeConservation, true
+	case "normal":
+		return hw.ModeNormal, true
+	case "rapid":
+		return hw.ModeRapid, true
+	default:
+		return hw.ModeUnknown, false
+	}
+}
+
+func perfModeToKey(m hw.PerfMode) string {
+	switch m {
+	case hw.PerfQuiet:
+		return "quiet"
+	case hw.PerfBalanced:
+		return "balanced"
+	case hw.PerfPerformance:
+		return "performance"
+	default:
+		return "none"
+	}
+}
+
+func keyToPerfMode(s string) hw.PerfMode {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "quiet":
+		return hw.PerfQuiet
+	case "balanced":
+		return hw.PerfBalanced
+	case "performance":
+		return hw.PerfPerformance
+	default:
+		return hw.PerfUnknown
+	}
+}
+
+func displayModeToKey(m sysmon.DisplayMode) string {
+	switch m {
+	case sysmon.DisplaySecondary:
+		return "secondary"
+	case sysmon.DisplayAll:
+		return "all"
+	default:
+		return "primary"
+	}
+}
+
+func keyToDisplayMode(s string) sysmon.DisplayMode {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "secondary":
+		return sysmon.DisplaySecondary
+	case "all":
+		return sysmon.DisplayAll
+	default:
+		return sysmon.DisplayPrimary
+	}
+}
+
+func itemKindToKey(k sysmon.ItemKind) string {
+	switch k {
+	case sysmon.ItemPerf:
+		return "perf"
+	case sysmon.ItemBattery:
+		return "battery"
+	default:
+		return "net"
+	}
+}
+
+func keyToItemKind(s string) (sysmon.ItemKind, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "net":
+		return sysmon.ItemNetSpeed, true
+	case "perf":
+		return sysmon.ItemPerf, true
+	case "battery":
+		return sysmon.ItemBattery, true
+	default:
+		return sysmon.ItemNetSpeed, false
+	}
+}
+
+func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activeBackdrop string, isComposition bool, initialPage string, upd uiUpdateState) uiStateSnapshot {
+	snap := uiStateSnapshot{
+		Version:        appVersion,
+		ThemeMode:      normalizeThemeMode(themeMode),
+		Theme:          theme,
+		MicaSupported:  micaSupported,
+		Backdrop:       normalizeBackdropMode(backdrop),
+		ActiveBackdrop: activeBackdrop,
+		IsComposition:  isComposition,
+		InitialPage:    initialPage,
+	}
+
+	pwr := hw.GetSystemPowerInfo()
+	snap.Power = uiPowerState{PluggedIn: pwr.PluggedIn, Percent: pwr.Percent}
+
+	charge, chargeErr := hw.GetBatteryMode()
+	snap.Charge = uiChargeState{
+		Mode:           chargeModeToKey(charge.Mode),
+		Raw:            charge.Raw,
+		Conservation:   charge.Conservation,
+		RapidCharge:    charge.RapidCharge,
+		RapidSupported: charge.RapidSupported,
+	}
+	if chargeErr != nil {
+		snap.Charge.Error = chargeErr.Error()
+	}
+
+	perf, perfErr := hw.GetPerformanceMode()
+	snap.Perf = uiPerfState{
+		Mode:      perfModeToKey(perf.Mode),
+		DYTCRaw:   perf.DYTCRaw,
+		DYTCAvail: perf.DYTCAvail,
+	}
+	if perfErr != nil {
+		snap.Perf.Error = perfErr.Error()
+	}
+
+	usb, usbErr := hw.GetUSBCharging()
+	snap.USB = uiUSBState{Supported: usb.Supported, Enabled: usb.Enabled}
+	if usbErr != nil {
+		snap.USB.Error = usbErr.Error()
+	}
+
+	flip, flipErr := hw.GetFlipToBoot()
+	snap.Flip = uiFlipState{Enabled: flip.Enabled}
+	if flipErr != nil {
+		if errors.Is(flipErr, hw.ErrNeedAdminPrivilege) {
+			snap.Flip.NeedAdmin = true
+		} else {
+			snap.Flip.Error = flipErr.Error()
+		}
+	}
+
+	disp, dispErr := hw.GetInternalDisplayRefresh()
+	snap.Display = uiDisplayState{
+		DeviceName:            disp.DeviceName,
+		Width:                 disp.Width,
+		Height:                disp.Height,
+		CurrentHz:             disp.CurrentHz,
+		PhysicalHz:            disp.PhysicalHz,
+		AvailableHz:           disp.AvailableHz,
+		DynamicRefreshEnabled: disp.DynamicRefreshEnabled,
+		IsInternal:            disp.IsInternal,
+	}
+	if dispErr != nil {
+		snap.Display.Error = dispErr.Error()
+	}
+
+	health, healthErr := hw.GetBatteryHealth()
+	snap.Health = uiHealthState{
+		DesignCapacityMWh:      health.DesignCapacityMWh,
+		FullChargedCapacityMWh: health.FullChargedCapacityMWh,
+		CurrentCapacityMWh:     health.CurrentCapacityMWh,
+		HealthPercent:          health.HealthPercent,
+		CycleCount:             health.CycleCount,
+		HasCycleCount:          health.HasCycleCount,
+		VoltageMV:              health.VoltageMV,
+		RateMW:                 health.RateMW,
+		HasRate:                health.HasRate,
+		TempC:                  health.TempC,
+		HasTemp:                health.HasTemp,
+		Chemistry:              health.Chemistry,
+		Manufacturer:           health.Manufacturer,
+		Serial:                 health.Serial,
+		ManufactureDate:        health.ManufactureDate,
+		FirstUseDate:           health.FirstUseDate,
+	}
+	if healthErr != nil {
+		snap.Health.Error = healthErr.Error()
+	}
+
+	autoCfg := hw.LoadAutoSceneConfig(disp)
+	snap.AutoScene = uiAutoSceneState{
+		Enabled:       autoCfg.Enabled,
+		ACPerf:        perfModeToKey(autoCfg.ACPerf),
+		DCPerf:        perfModeToKey(autoCfg.DCPerf),
+		ACHz:          autoCfg.ACHz,
+		DCHz:          autoCfg.DCHz,
+		AutoDynamicHz: autoCfg.AutoDynamicHz,
+		ACSummary:     autoCfg.SummaryText(true),
+		DCSummary:     autoCfg.SummaryText(false),
+	}
+
+	tbCfg := sysmon.LoadConfig().Normalize()
+	displays := listTaskbarDisplays()
+	uiDisplays := make([]uiTaskbarDisplay, 0, len(displays))
+	hasVertical := false
+	for _, d := range displays {
+		if d.IsVertical {
+			hasVertical = true
+		}
+		uiDisplays = append(uiDisplays, uiTaskbarDisplay{
+			Label:        d.DisplayLabel(),
+			IsPrimary:    d.IsPrimary,
+			SecondaryIdx: d.SecondaryIdx,
+			IsVertical:   d.IsVertical,
+		})
+	}
+	snap.Taskbar = uiTaskbarState{
+		Enabled:         tbCfg.Enabled,
+		DisplayMode:     displayModeToKey(tbCfg.DisplayMode),
+		SecondaryIndex:  tbCfg.SecondaryIndex,
+		ShowNet:         tbCfg.ShowNet,
+		ShowPerf:        tbCfg.ShowPerf,
+		ShowBattery:     tbCfg.ShowBattery,
+		BatteryAutoHide: tbCfg.BatteryAutoHide,
+		Order: []string{
+			itemKindToKey(tbCfg.Order[0]),
+			itemKindToKey(tbCfg.Order[1]),
+			itemKindToKey(tbCfg.Order[2]),
+		},
+		Displays:           uiDisplays,
+		HasVerticalTaskbar: hasVertical,
+	}
+
+	snap.Reminders = loadUIReminders()
+
+	snap.System = uiSystemState{
+		Autostart: autostart.IsEnabled(),
+		LogPath:   applog.DefaultPath(),
+		LogDir:    applog.DefaultDir(),
+		LogLevel:  applog.LoadConfiguredLevel().String(),
+		DriverOK:  chargeErr == nil,
+		Update:    upd,
+	}
+
+	return snap
+}
+
+func loadUIReminders() []uiReminderItem {
+	store, err := reminder.DefaultStore()
+	if err != nil {
+		return []uiReminderItem{}
+	}
+	list, err := store.Load()
+	if err != nil {
+		return []uiReminderItem{}
+	}
+	now := time.Now()
+	out := make([]uiReminderItem, 0, len(list))
+	for _, r := range list {
+		if r.Expired(now) {
+			continue
+		}
+		nextStr := ""
+		if due, ok := r.NextAfter(now); ok {
+			nextStr = due.Format("01-02 15:04")
+		}
+		days := r.Weekdays
+		if days == nil {
+			days = []int{}
+		}
+		out = append(out, uiReminderItem{
+			ID:       r.ID,
+			Time:     r.Time,
+			Text:     r.Text,
+			Repeat:   string(r.Repeat),
+			Weekdays: days,
+			Summary:  r.Summary(),
+			NextFire: nextStr,
+		})
+	}
+	return out
+}
+
+func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
+	switch req.Method {
+	case "getState":
+		isComp := w.wv != nil && w.wv.IsComposition()
+		return collectUIState(w.themePref, w.currentTheme(), w.micaSupported, w.backdropPref, w.activeBackdrop, isComp, w.initialPage, w.getUpdateState()), nil
+
+	case "setWindowTheme":
+		var p struct {
+			ThemeMode string `json:"themeMode"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		eff, err := w.setThemeMode(p.ThemeMode)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"themeMode":      normalizeThemeMode(p.ThemeMode),
+			"theme":          eff,
+			"activeBackdrop": w.activeBackdrop,
+		}, nil
+
+	case "setWindowBackdrop":
+		var p struct {
+			Backdrop string `json:"backdrop"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		active, err := w.setBackdropMode(p.Backdrop)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"backdrop":       normalizeBackdropMode(p.Backdrop),
+			"activeBackdrop": active,
+			"isComposition":  w.wv != nil && w.wv.IsComposition(),
+		}, nil
+
+	case "setChargeMode":
+		var p struct {
+			Mode string `json:"mode"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		target, ok := keyToChargeMode(p.Mode)
+		if !ok {
+			return nil, fmt.Errorf("未知充电模式: %s", p.Mode)
+		}
+		info, err := hw.SetBatteryMode(target)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"mode":         chargeModeToKey(info.Mode),
+			"matched":      info.Mode == target,
+			"conservation": info.Conservation,
+		}, nil
+
+	case "setPerfMode":
+		var p struct {
+			Mode string `json:"mode"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		target := keyToPerfMode(p.Mode)
+		if target == hw.PerfUnknown {
+			return nil, fmt.Errorf("未知性能模式: %s", p.Mode)
+		}
+		info, err := hw.SetPerformanceMode(target)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"mode":    perfModeToKey(info.Mode),
+			"matched": info.Mode == target,
+		}, nil
+
+	case "setUSBCharging":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		info, err := hw.SetUSBCharging(p.Enabled)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{"enabled": info.Enabled}, nil
+
+	case "toggleFlipToBoot":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		_, curErr := hw.GetFlipToBoot()
+		if errors.Is(curErr, hw.ErrNeedAdminPrivilege) {
+			if err := hw.LaunchElevatedFlipDialog(); err != nil {
+				return nil, err
+			}
+			return map[string]any{"elevated": true}, nil
+		}
+		if curErr != nil {
+			return nil, curErr
+		}
+		next, err := hw.SetFlipToBoot(p.Enabled)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{"enabled": next.Enabled, "elevated": false}, nil
+
+	case "setDisplayHz":
+		var p struct {
+			Hz uint32 `json:"hz"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		disp, err := hw.SetInternalDisplayRefresh(p.Hz)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{"currentHz": disp.CurrentHz}, nil
+
+	case "setDisplayDynamicHz":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		disp, err := hw.SetInternalDisplayDynamicRefresh(p.Enabled)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{"dynamicRefreshEnabled": disp.DynamicRefreshEnabled}, nil
+
+	case "saveAutoScene":
+		var p struct {
+			Enabled       bool   `json:"enabled"`
+			ACPerf        string `json:"acPerf"`
+			DCPerf        string `json:"dcPerf"`
+			ACHz          uint32 `json:"acHz"`
+			DCHz          uint32 `json:"dcHz"`
+			AutoDynamicHz bool   `json:"autoDynamicHz"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		cfg := hw.AutoSceneConfig{
+			Enabled:       p.Enabled,
+			ACPerf:        keyToPerfMode(p.ACPerf),
+			DCPerf:        keyToPerfMode(p.DCPerf),
+			ACHz:          p.ACHz,
+			DCHz:          p.DCHz,
+			AutoDynamicHz: p.AutoDynamicHz,
+		}
+		if err := hw.SaveAutoSceneConfig(cfg); err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskAutoScene)
+		return map[string]any{
+			"acSummary": cfg.SummaryText(true),
+			"dcSummary": cfg.SummaryText(false),
+		}, nil
+
+	case "applyAutoSceneNow":
+		disp, _ := hw.GetInternalDisplayRefresh()
+		cfg := hw.LoadAutoSceneConfig(disp)
+		pwr := hw.GetSystemPowerInfo()
+		res := hw.ApplyAutoScene(cfg, pwr.PluggedIn)
+		if res.PerfErr != nil {
+			return nil, res.PerfErr
+		}
+		if res.HzErr != nil {
+			return nil, res.HzErr
+		}
+		notifyTrayReload(reloadMaskHardware)
+		msg := res.Summary
+		if msg == "" {
+			msg = "当前状态已符合目标策略，无需变更"
+		}
+		return map[string]any{"summary": msg}, nil
+
+	case "saveTaskbarConfig":
+		var p struct {
+			Enabled         bool     `json:"enabled"`
+			DisplayMode     string   `json:"displayMode"`
+			SecondaryIndex  int      `json:"secondaryIndex"`
+			ShowNet         bool     `json:"showNet"`
+			ShowPerf        bool     `json:"showPerf"`
+			ShowBattery     bool     `json:"showBattery"`
+			BatteryAutoHide bool     `json:"batteryAutoHide"`
+			Order           []string `json:"order"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		cfg := sysmon.LoadConfig().Normalize()
+		cfg.Enabled = p.Enabled
+		cfg.DisplayMode = keyToDisplayMode(p.DisplayMode)
+		cfg.SecondaryIndex = p.SecondaryIndex
+		cfg.ShowNet = p.ShowNet
+		cfg.ShowPerf = p.ShowPerf
+		cfg.ShowBattery = p.ShowBattery
+		cfg.BatteryAutoHide = p.BatteryAutoHide
+		if len(p.Order) == 3 {
+			var ord [3]sysmon.ItemKind
+			valid := true
+			for i, k := range p.Order {
+				kind, ok := keyToItemKind(k)
+				if !ok {
+					valid = false
+					break
+				}
+				ord[i] = kind
+			}
+			if valid {
+				cfg.Order = ord
+			}
+		}
+		cfg = cfg.Normalize()
+		if err := sysmon.SaveConfig(cfg); err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskTaskbar)
+		return map[string]any{"saved": true}, nil
+
+	case "saveReminder":
+		var p struct {
+			ID       string `json:"id"`
+			Time     string `json:"time"`
+			Text     string `json:"text"`
+			Repeat   string `json:"repeat"`
+			Weekdays []int  `json:"weekdays"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		r := reminder.Reminder{
+			ID:       strings.TrimSpace(p.ID),
+			Time:     strings.TrimSpace(p.Time),
+			Text:     strings.TrimSpace(p.Text),
+			Repeat:   reminder.RepeatMode(strings.TrimSpace(p.Repeat)),
+			Weekdays: p.Weekdays,
+		}.Normalized()
+		if err := r.Validate(); err != nil {
+			return nil, err
+		}
+		if h, m, err := reminder.ParseTime(r.Time); err == nil {
+			r.Time = fmt.Sprintf("%02d:%02d", h, m)
+		}
+		store, err := reminder.DefaultStore()
+		if err != nil {
+			return nil, err
+		}
+		list, _ := store.Load()
+		if r.ID == "" {
+			r.ID = reminder.NewID()
+			r.CreatedAt = time.Now()
+		}
+		replaced := false
+		for i, old := range list {
+			if old.ID == r.ID {
+				r.CreatedAt = old.CreatedAt
+				list[i] = r
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			list = append(list, r)
+		}
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].Time != list[j].Time {
+				return list[i].Time < list[j].Time
+			}
+			return list[i].ID < list[j].ID
+		})
+		if err := store.Save(list); err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskReminders)
+		return loadUIReminders(), nil
+
+	case "deleteReminder":
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		store, err := reminder.DefaultStore()
+		if err != nil {
+			return nil, err
+		}
+		list, err := store.Load()
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		kept := make([]reminder.Reminder, 0, len(list))
+		for _, r := range list {
+			if r.ID != p.ID {
+				kept = append(kept, r)
+			}
+		}
+		if err := store.Save(kept); err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskReminders)
+		return loadUIReminders(), nil
+
+	case "setAutostart":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if err := autostart.SetEnabled(p.Enabled); err != nil {
+			return nil, err
+		}
+		return map[string]any{"enabled": autostart.IsEnabled()}, nil
+
+	case "checkUpdate":
+		ctx, cancel := context.WithTimeout(context.Background(), updateRequestTimeout)
+		defer cancel()
+		rel, err := update.FetchLatest(ctx, update.DefaultRepo)
+		if err != nil {
+			if errors.Is(err, update.ErrNoRelease) {
+				u := uiUpdateState{}
+				w.setUpdateState(u)
+				return map[string]any{"hasNew": false, "message": "GitHub 上暂无已发布的正式版本"}, nil
+			}
+			u := uiUpdateState{Error: err.Error()}
+			w.setUpdateState(u)
+			return nil, err
+		}
+		if update.IsNewer(appVersion, rel.Tag) {
+			u := uiUpdateState{LatestTag: rel.Tag, LatestURL: rel.URL}
+			w.setUpdateState(u)
+			return map[string]any{"hasNew": true, "latestTag": rel.Tag, "latestURL": rel.URL}, nil
+		}
+		w.setUpdateState(uiUpdateState{})
+		return map[string]any{"hasNew": false, "message": fmt.Sprintf("当前 %s 已是最新版本", appVersion)}, nil
+
+	case "openUpdateURL":
+		var p struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if !isValidReleaseURL(p.URL) {
+			return nil, errors.New("仅允许打开 github.com 官方发布页面")
+		}
+		openExternalURL(p.URL)
+		return map[string]any{"opened": true}, nil
+
+	case "setLogLevel":
+		var p struct {
+			Level string `json:"level"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		lv, ok := applog.ParseLevel(p.Level)
+		if !ok {
+			return nil, fmt.Errorf("无效日志级别: %s", p.Level)
+		}
+		if err := applog.SaveConfiguredLevel(lv); err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskLogLevel)
+		return map[string]any{"level": lv.String()}, nil
+
+	case "readLogTail":
+		var p struct {
+			Lines int `json:"lines"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		if p.Lines <= 0 || p.Lines > 500 {
+			p.Lines = 80
+		}
+		lines, err := applog.ReadTail(applog.DefaultPath(), p.Lines)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return map[string]any{"lines": []string{}}, nil
+			}
+			return nil, err
+		}
+		return map[string]any{"lines": lines}, nil
+
+	case "openLogDir":
+		openLogDir()
+		return map[string]any{"opened": true}, nil
+
+	case "clearLogs":
+		lg := applog.New(applog.DefaultDir(), applog.LoadConfiguredLevel(), applog.DefaultMaxBytes, applog.DefaultMaxFiles)
+		if err := lg.Clear(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"cleared": true}, nil
+
+	default:
+		return nil, fmt.Errorf("未知 RPC 方法: %s", req.Method)
+	}
+}

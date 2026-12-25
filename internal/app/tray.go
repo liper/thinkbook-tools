@@ -93,6 +93,7 @@ const (
 	menuIDAutoScene       = 1017
 	menuIDOpenLogs        = 1018
 	menuIDCheckUpdate     = 1019
+	menuIDOpenUI          = 1020
 
 	timerRefreshID = 1
 	refreshMs      = 15000
@@ -214,7 +215,6 @@ type trayApp struct {
 	hwnd                   uintptr
 	taskbarCreatedID       uint32
 	appIcon                uintptr
-	flyout                 *flyoutWindow
 	state                  hw.BatteryModeInfo
 	perf                   hw.PerfModeInfo
 	usb                    hw.USBChargingInfo
@@ -309,6 +309,7 @@ func runTray() (retErr error) {
 	defer runtime.UnlockOSThread()
 
 	enableDPIAwareness()
+	ensureIPCMessages()
 	applog.Infof("tray", "startup version=%s pid=%d level=%s log=%s", appVersion, os.Getpid(), lg.Level(), lg.Path())
 
 	// 放在单实例检查之前：即使旧版本仍在运行，启动新版本也能顺带修正自启路径。
@@ -372,11 +373,6 @@ func runTray() (retErr error) {
 	}
 	app.hwnd = hwnd
 
-	if fw, err := newFlyoutWindow(app); err == nil {
-		app.flyout = fw
-		defer fw.destroy()
-	}
-
 	app.refreshState()
 	app.autoScene = hw.LoadAutoSceneConfig(app.disp)
 	app.taskbarCfg = sysmon.LoadConfig()
@@ -401,10 +397,6 @@ func runTray() (retErr error) {
 	app.startReminderLoop()
 	app.loadUpdateState()
 	app.startUpdateLoop()
-
-	if app.autoScene.Enabled && app.lastPowerKnown {
-		app.triggerAutoSceneAsync(app.power.PluggedIn, false)
-	}
 
 	procSetTimer.Call(hwnd, timerRefreshID, refreshMs, 0)
 	defer procKillTimer.Call(hwnd, timerRefreshID)
@@ -446,6 +438,10 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 			return 0
 		}
+		if ipcReloadMsg != 0 && message == ipcReloadMsg {
+			app.handleExternalReload(wParam)
+			return 0
+		}
 
 		switch message {
 		case wmTaskbarSample:
@@ -455,18 +451,13 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 
 		case wmTaskbarOpenConfig:
-			if app.flyout != nil {
-				app.flyout.showView(flyoutViewTaskbarMonitor)
-			}
+			openSettingsWindow("taskbar")
 			return 0
 
 		case wmDisplayChange:
 			applog.Infof("tray", "WM_DISPLAYCHANGE received")
 			if app.taskbarMon != nil {
 				app.taskbarMon.OnDisplayOrTaskbarChanged()
-			}
-			if app.flyout != nil && app.flyout.visible && app.flyout.view == flyoutViewTaskbarMonitor {
-				app.flyout.repaint()
 			}
 			return 0
 
@@ -479,12 +470,11 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmTrayCallback:
 			evt := uint32(lParam & 0xFFFF)
-			if evt == wmRButtonUp || evt == wmLButtonUp {
-				if app.flyout != nil {
-					app.flyout.toggle()
-				} else {
-					app.showContextMenu()
-				}
+			switch evt {
+			case wmLButtonUp:
+				openSettingsWindow("")
+			case wmRButtonUp:
+				app.showContextMenu()
 			}
 			return 0
 
@@ -501,9 +491,6 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				if app.taskbarMon != nil {
 					app.taskbarMon.SyncPlacement()
 				}
-				if app.flyout != nil && app.flyout.visible {
-					app.flyout.repaint()
-				}
 			}
 			return 0
 
@@ -512,9 +499,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			app.refreshState()
 			app.checkPowerTransition()
 			app.updateTrayIcon("", "", 0)
-			if app.flyout != nil && app.flyout.visible {
-				app.flyout.repaint()
-			}
+			notifySettingsWindowReload(reloadMaskHardware)
 			return 1
 
 		case wmEndSession:
@@ -526,12 +511,10 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmDestroy:
 			applog.Infof("tray", "WM_DESTROY received, stopping taskbar monitor and posting quit")
+			closeSettingsWindow()
 			app.stopUpdateLoop()
 			if app.taskbarMon != nil {
 				app.taskbarMon.Stop()
-			}
-			if app.flyout != nil {
-				app.flyout.destroy()
 			}
 			procPostQuitMessage.Call(0)
 			return 0
@@ -626,9 +609,7 @@ func (a *trayApp) triggerAutoSceneAsync(pluggedIn bool, notify bool) {
 			} else {
 				a.updateTrayIcon("", "", 0)
 			}
-			if a.flyout != nil && a.flyout.visible {
-				a.flyout.repaint()
-			}
+			notifySettingsWindowReload(reloadMaskHardware)
 			if a.autoScenePending {
 				nextPlug := a.autoScenePendingPlug
 				nextNotify := a.autoScenePendingNotify
@@ -849,6 +830,8 @@ func (a *trayApp) showContextMenu() {
 	}
 
 	appendMenuItemWithBitmap(hMenu, menuIDStatus, statusLine, mfsGrayed|mfsDisabled, 0, appBmp)
+	appendMenuItem(hMenu, mfString, menuIDOpenUI, "打开主界面...")
+	appendMenuItem(hMenu, mfSeparator, 0, "")
 
 	if a.healthErr == nil {
 		healthTitle := "电池健康 · 详情"
@@ -955,20 +938,6 @@ func (a *trayApp) showContextMenu() {
 	}
 	appendMenuItem(hMenu, usbFlags, menuIDUSBCharging, usbLabel)
 
-	flipFlags := uint32(mfString)
-	flipLabel := "开盖开机"
-	if a.flipErr == nil {
-		if a.flip.Enabled {
-			flipFlags |= mfChecked
-		}
-	} else if errors.Is(a.flipErr, hw.ErrNeedAdminPrivilege) {
-		flipLabel = "开盖开机（需管理员权限）"
-	} else {
-		flipFlags |= mfGrayed | mfDisabled
-		flipLabel = "开盖开机（不可用）"
-	}
-	appendMenuItem(hMenu, flipFlags, menuIDFlipToBoot, flipLabel)
-
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDRefresh, "刷新状态")
 	updateText, updateFlags := a.updateMenuText()
@@ -997,6 +966,8 @@ func (a *trayApp) showContextMenu() {
 	procPostMessageW.Call(a.hwnd, wmNull, 0, 0)
 
 	switch uint32(cmd) {
+	case menuIDOpenUI:
+		openSettingsWindow("")
 	case menuIDBatteryHealth:
 		if a.healthErr == nil {
 			showMessageBox("ThinkBook 电池健康详情", a.health.DetailReport(), mbOK|mbIconInformation)
@@ -1015,8 +986,6 @@ func (a *trayApp) showContextMenu() {
 		a.switchPerfMode(hw.PerfPerformance)
 	case menuIDUSBCharging:
 		a.toggleUSBCharging()
-	case menuIDFlipToBoot:
-		a.toggleFlipToBoot()
 	case menuIDRefresh:
 		a.refreshState()
 		a.updateTrayIcon("", "", 0)
@@ -1090,6 +1059,36 @@ func (a *trayApp) switchMode(target hw.ChargeMode) {
 		return
 	}
 	a.updateTrayIcon("ThinkBook Tools", "已切换至："+info.Mode.Description(), niifInfo|niifNoSound)
+	notifySettingsWindowReload(reloadMaskHardware)
+}
+
+func (a *trayApp) handleExternalReload(mask uintptr) {
+	if mask == 0 {
+		mask = reloadMaskAll
+	}
+	if mask&reloadMaskHardware != 0 {
+		a.refreshState()
+		a.updateTrayIcon("", "", 0)
+	}
+	if mask&reloadMaskAutoScene != 0 {
+		a.autoScene = hw.LoadAutoSceneConfig(a.disp)
+	}
+	if mask&reloadMaskTaskbar != 0 {
+		a.taskbarCfg = sysmon.LoadConfig()
+		a.syncTaskbarChargeTarget()
+		if a.taskbarMon != nil {
+			a.taskbarMon.ApplyConfig(a.taskbarCfg)
+		}
+	}
+	if mask&reloadMaskReminders != 0 {
+		a.loadReminders()
+		a.checkReminders()
+	}
+	if mask&reloadMaskLogLevel != 0 {
+		if lg := applog.Default(); lg != nil {
+			lg.SetLevel(applog.LoadConfiguredLevel())
+		}
+	}
 }
 
 func (a *trayApp) switchPerfMode(target hw.PerfMode) {
@@ -1111,6 +1110,7 @@ func (a *trayApp) switchPerfMode(target hw.PerfMode) {
 		return
 	}
 	a.updateTrayIcon("ThinkBook Tools", "已切换至："+info.Mode.Description(), niifInfo|niifNoSound)
+	notifySettingsWindowReload(reloadMaskHardware)
 }
 
 func (a *trayApp) toggleUSBCharging() {
@@ -1135,6 +1135,7 @@ func (a *trayApp) toggleUSBCharging() {
 	} else {
 		a.updateTrayIcon("ThinkBook Tools", "已关闭：关机 USB 供电（Always-On USB）", niifInfo|niifNoSound)
 	}
+	notifySettingsWindowReload(reloadMaskHardware)
 }
 
 func (a *trayApp) toggleFlipToBoot() {
@@ -1161,4 +1162,5 @@ func (a *trayApp) toggleFlipToBoot() {
 	} else {
 		a.updateTrayIcon("ThinkBook Tools", "已关闭：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
 	}
+	notifySettingsWindowReload(reloadMaskHardware)
 }

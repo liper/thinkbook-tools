@@ -129,8 +129,8 @@ func (a *trayApp) checkReminders() {
 	if saveErr != nil {
 		a.updateTrayIcon("提醒保存失败", saveErr.Error(), niifError|niifNoSound)
 	}
-	if changed && a.flyout != nil && a.flyout.visible {
-		a.flyout.repaint()
+	if changed {
+		notifySettingsWindowReload(reloadMaskReminders)
 	}
 }
 

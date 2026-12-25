@@ -1,0 +1,161 @@
+//go:build windows
+
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"thinkbook-tools/internal/hw"
+	"thinkbook-tools/internal/sysmon"
+)
+
+func TestWebUIEmbedAvailable(t *testing.T) {
+	data, err := webuiFS.ReadFile("webui/index.html")
+	if err != nil {
+		t.Fatalf("read embedded webui/index.html failed: %v", err)
+	}
+	html := string(data)
+	for _, marker := range []string{
+		"page-power",
+		"page-scene",
+		"page-taskbar",
+		"page-reminder",
+		"page-system",
+		"window.chrome.webview",
+	} {
+		if !strings.Contains(html, marker) {
+			t.Fatalf("embedded index.html missing expected marker %q", marker)
+		}
+	}
+	// 确保完全离线，不包含外部 CDN 脚本引用。
+	if strings.Contains(html, "https://") || strings.Contains(html, "http://") {
+		t.Fatalf("embedded index.html should be 100%% offline without external URLs")
+	}
+}
+
+func TestPageMappingRoundTrip(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", "power"},
+		{"power", "power"},
+		{"scene", "scene"},
+		{"autoscene", "scene"},
+		{"taskbar", "taskbar"},
+		{"monitor", "taskbar"},
+		{"reminder", "reminder"},
+		{"reminders", "reminder"},
+		{"system", "system"},
+		{"about", "system"},
+		{"unknown", "power"},
+	}
+	for _, tc := range cases {
+		got := pageIDToName(pageNameToID(tc.in))
+		if got != tc.want {
+			t.Fatalf("page(%q): got %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestEnumKeyMappings(t *testing.T) {
+	for _, m := range []hw.ChargeMode{hw.ModeConservation, hw.ModeNormal, hw.ModeRapid} {
+		k := chargeModeToKey(m)
+		got, ok := keyToChargeMode(k)
+		if !ok || got != m {
+			t.Fatalf("chargeMode round-trip failed for %v -> %q -> %v", m, k, got)
+		}
+	}
+	for _, m := range []hw.PerfMode{hw.PerfQuiet, hw.PerfBalanced, hw.PerfPerformance} {
+		k := perfModeToKey(m)
+		if got := keyToPerfMode(k); got != m {
+			t.Fatalf("perfMode round-trip failed for %v -> %q -> %v", m, k, got)
+		}
+	}
+	for _, m := range []sysmon.DisplayMode{sysmon.DisplayPrimary, sysmon.DisplaySecondary, sysmon.DisplayAll} {
+		k := displayModeToKey(m)
+		if got := keyToDisplayMode(k); got != m {
+			t.Fatalf("displayMode round-trip failed for %v -> %q -> %v", m, k, got)
+		}
+	}
+	for _, k := range []sysmon.ItemKind{sysmon.ItemNetSpeed, sysmon.ItemPerf, sysmon.ItemBattery} {
+		s := itemKindToKey(k)
+		got, ok := keyToItemKind(s)
+		if !ok || got != k {
+			t.Fatalf("itemKind round-trip failed for %v -> %q -> %v", k, s, got)
+		}
+	}
+}
+
+func TestSettingsRPCGetStateAndValidation(t *testing.T) {
+	sw := &settingsWindow{
+		initialPage:    "taskbar",
+		themePref:      "dark",
+		micaSupported:  true,
+		backdropPref:   "acrylic",
+		activeBackdrop: "acrylic",
+	}
+
+	data, err := sw.handleRPC(rpcRequest{ID: 1, Method: "getState"})
+	if err != nil {
+		t.Fatalf("getState failed: %v", err)
+	}
+	b, err := json.Marshal(data)
+	if err != nil {
+		t.Fatalf("marshal getState failed: %v", err)
+	}
+	var parsed uiStateSnapshot
+	if err := json.Unmarshal(b, &parsed); err != nil {
+		t.Fatalf("unmarshal getState failed: %v", err)
+	}
+	if parsed.InitialPage != "taskbar" || !parsed.MicaSupported || parsed.ThemeMode != "dark" || parsed.Theme != "dark" {
+		t.Fatalf("unexpected state header: page=%q mica=%v themeMode=%q theme=%q", parsed.InitialPage, parsed.MicaSupported, parsed.ThemeMode, parsed.Theme)
+	}
+	if len(parsed.Taskbar.Order) != 3 {
+		t.Fatalf("expected 3 taskbar order items, got %v", parsed.Taskbar.Order)
+	}
+
+	// 验证非 GitHub 更新链接被安全拒绝。
+	if _, err := sw.handleRPC(rpcRequest{
+		ID:     2,
+		Method: "openUpdateURL",
+		Params: json.RawMessage(`{"url":"https://evil.example.com/download"}`),
+	}); err == nil {
+		t.Fatalf("expected non-github URL to be rejected")
+	}
+
+	// 验证未知 RPC 方法返回错误。
+	if _, err := sw.handleRPC(rpcRequest{ID: 3, Method: "noSuchMethod"}); err == nil {
+		t.Fatalf("expected unknown RPC method error")
+	}
+}
+
+func TestWindowSizeDIPHelpers(t *testing.T) {
+	if got := pixelsToDIP(1500, 144); got != 1000 {
+		t.Fatalf("pixelsToDIP(1500, 144) = %d, want 1000", got)
+	}
+	if got := pixelsToDIP(1020, 144); got != 680 {
+		t.Fatalf("pixelsToDIP(1020, 144) = %d, want 680", got)
+	}
+
+	w, h := sanitizeWindowSizeDIP(0, 0)
+	if w != 1000 || h != 680 {
+		t.Fatalf("default size = %dx%d, want 1000x680", w, h)
+	}
+	w, h = sanitizeWindowSizeDIP(300, 200)
+	if w != settingsMinWidthDIP || h != settingsMinHeightDIP {
+		t.Fatalf("min clamp = %dx%d, want %dx%d", w, h, settingsMinWidthDIP, settingsMinHeightDIP)
+	}
+	w, h = sanitizeWindowSizeDIP(1180, 740)
+	if w != 1180 || h != 740 {
+		t.Fatalf("valid size = %dx%d, want 1180x740", w, h)
+	}
+	if normalizeThemeMode("LIGHT") != "light" || normalizeThemeMode("dark") != "dark" || normalizeThemeMode("other") != "system" {
+		t.Fatalf("normalizeThemeMode unexpected result")
+	}
+	if resolveEffectiveTheme("light") != "light" || resolveEffectiveTheme("dark") != "dark" {
+		t.Fatalf("resolveEffectiveTheme explicit mode failed")
+	}
+}

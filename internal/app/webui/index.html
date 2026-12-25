@@ -1,0 +1,2494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ThinkBook Tools</title>
+<style>
+  :root {
+    --bg-base: #f3f3f3;
+    --mica-glow-1: rgba(0, 103, 192, 0.065);
+    --mica-glow-2: rgba(96, 165, 250, 0.05);
+    --layer-bg: rgba(255, 255, 255, 0.58);
+    --card-bg: rgba(255, 255, 255, 0.80);
+    --card-hover: rgba(255, 255, 255, 0.96);
+    --card-sub: rgba(248, 248, 248, 0.78);
+    --card-border: rgba(0, 0, 0, 0.065);
+    --card-border-b: rgba(0, 0, 0, 0.13);
+    --divider: rgba(0, 0, 0, 0.068);
+    --nav-hover: rgba(0, 0, 0, 0.042);
+    --nav-active: rgba(0, 0, 0, 0.058);
+    --ctrl-bg: rgba(255, 255, 255, 0.86);
+    --ctrl-hover: rgba(249, 249, 249, 0.98);
+    --ctrl-border: rgba(0, 0, 0, 0.09);
+    --ctrl-border-b: rgba(0, 0, 0, 0.20);
+    --text: #1a1a1a;
+    --text-sec: #5c5c5c;
+    --text-ter: #767676;
+    --accent: #0067c0;
+    --accent-hover: #005fb2;
+    --accent-soft: rgba(0, 103, 192, 0.10);
+    --accent-fg: #ffffff;
+    --success: #0f7b0f;
+    --success-bg: rgba(15, 123, 15, 0.11);
+    --warn: #9d5d00;
+    --warn-bg: rgba(157, 93, 0, 0.11);
+    --danger: #c42b1c;
+    --danger-bg: rgba(196, 43, 28, 0.10);
+    --switch-off-bg: rgba(0, 0, 0, 0.02);
+    --switch-off-border: #616161;
+    --switch-off-thumb: #5c5c5c;
+    --input-bg: rgba(255, 255, 255, 0.88);
+    --input-border-b: #868686;
+    --taskbar-bg: rgba(235, 240, 247, 0.94);
+    --taskbar-border: rgba(0, 0, 0, 0.08);
+    --dialog-bg: #f9f9f9;
+    --dialog-border: rgba(0, 0, 0, 0.12);
+    --dialog-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+    --flyout-bg: rgba(252, 252, 252, 0.94);
+    --flyout-border: rgba(0, 0, 0, 0.085);
+    --flyout-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+    --log-bg: #1e1e1e;
+    --log-fg: #d4d4d4;
+  }
+
+  html[data-theme="dark"] {
+    --bg-base: #202020;
+    --mica-glow-1: rgba(96, 205, 255, 0.065);
+    --mica-glow-2: rgba(120, 110, 255, 0.05);
+    --layer-bg: rgba(38, 38, 38, 0.68);
+    --card-bg: rgba(255, 255, 255, 0.055);
+    --card-hover: rgba(255, 255, 255, 0.088);
+    --card-sub: rgba(255, 255, 255, 0.032);
+    --card-border: rgba(255, 255, 255, 0.075);
+    --card-border-b: rgba(255, 255, 255, 0.055);
+    --divider: rgba(255, 255, 255, 0.08);
+    --nav-hover: rgba(255, 255, 255, 0.058);
+    --nav-active: rgba(255, 255, 255, 0.082);
+    --ctrl-bg: rgba(255, 255, 255, 0.062);
+    --ctrl-hover: rgba(255, 255, 255, 0.098);
+    --ctrl-border: rgba(255, 255, 255, 0.088);
+    --ctrl-border-b: rgba(255, 255, 255, 0.14);
+    --text: #ffffff;
+    --text-sec: #c8c8c8;
+    --text-ter: #9e9e9e;
+    --accent: #60cdff;
+    --accent-hover: #77d5ff;
+    --accent-soft: rgba(96, 205, 255, 0.14);
+    --accent-fg: #00263a;
+    --success: #6ccb5f;
+    --success-bg: rgba(108, 203, 95, 0.15);
+    --warn: #fce100;
+    --warn-bg: rgba(252, 225, 0, 0.12);
+    --danger: #ff99a4;
+    --danger-bg: rgba(255, 153, 164, 0.14);
+    --switch-off-bg: rgba(255, 255, 255, 0.03);
+    --switch-off-border: #9f9f9f;
+    --switch-off-thumb: #cccccc;
+    --input-bg: rgba(255, 255, 255, 0.058);
+    --input-border-b: #9a9a9a;
+    --taskbar-bg: rgba(24, 26, 30, 0.96);
+    --taskbar-border: rgba(255, 255, 255, 0.09);
+    --dialog-bg: #2c2c2c;
+    --dialog-border: rgba(255, 255, 255, 0.11);
+    --dialog-shadow: 0 20px 56px rgba(0, 0, 0, 0.56);
+    --flyout-bg: rgba(44, 44, 44, 0.94);
+    --flyout-border: rgba(255, 255, 255, 0.095);
+    --flyout-shadow: 0 10px 30px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.30);
+    --log-bg: #141414;
+    --log-fg: #d4d4d4;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+    font-size: 14px;
+    color: var(--text);
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(640px 420px at 8% 0%, var(--mica-glow-1), transparent 72%),
+      radial-gradient(520px 360px at 92% 8%, var(--mica-glow-2), transparent 70%);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html[data-backdrop="acrylic"],
+  html[data-backdrop="acrylic"] body,
+  html[data-backdrop="mica"],
+  html[data-backdrop="mica"] body {
+    background: transparent !important;
+    background-image: none !important;
+  }
+  html[data-backdrop="acrylic"][data-theme="light"] {
+    --layer-bg: rgba(255, 255, 255, 0.42);
+    --card-bg: rgba(255, 255, 255, 0.62);
+    --card-hover: rgba(255, 255, 255, 0.78);
+    --card-sub: rgba(248, 248, 248, 0.50);
+    --ctrl-bg: rgba(255, 255, 255, 0.66);
+    --ctrl-hover: rgba(255, 255, 255, 0.84);
+  }
+  html[data-backdrop="acrylic"][data-theme="dark"] {
+    --layer-bg: rgba(32, 32, 32, 0.44);
+    --card-bg: rgba(255, 255, 255, 0.068);
+    --card-hover: rgba(255, 255, 255, 0.105);
+    --card-sub: rgba(255, 255, 255, 0.038);
+    --ctrl-bg: rgba(255, 255, 255, 0.075);
+    --ctrl-hover: rgba(255, 255, 255, 0.115);
+  }
+  html[data-backdrop="mica"][data-theme="light"] {
+    --layer-bg: rgba(255, 255, 255, 0.50);
+    --card-bg: rgba(255, 255, 255, 0.72);
+    --card-hover: rgba(255, 255, 255, 0.88);
+  }
+  html[data-backdrop="mica"][data-theme="dark"] {
+    --layer-bg: rgba(40, 40, 40, 0.48);
+    --card-bg: rgba(255, 255, 255, 0.06);
+    --card-hover: rgba(255, 255, 255, 0.095);
+  }
+
+  .app-shell {
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Left NavigationView */
+  .sidebar {
+    width: 232px;
+    flex-shrink: 0;
+    padding: 12px 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .brand-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 10px;
+    border-radius: 6px;
+    background: var(--card-sub);
+    border: 1px solid var(--card-border);
+    margin-bottom: 4px;
+  }
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    background: linear-gradient(145deg, #1e293b, #0f172a);
+    border: 1px solid rgba(96, 205, 255, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand-meta { min-width: 0; flex: 1; }
+  .brand-title {
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ver-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--nav-active);
+    color: var(--text-sec);
+    font-variant-numeric: tabular-nums;
+  }
+  .brand-sub {
+    font-size: 12px;
+    color: var(--text-sec);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+  }
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 9px 12px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 100ms ease;
+  }
+  .nav-item:hover { background: var(--nav-hover); }
+  .nav-item.active {
+    background: var(--nav-active);
+    font-weight: 600;
+  }
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 16px;
+    border-radius: 99px;
+    background: var(--accent);
+  }
+  .nav-badge {
+    margin-left: auto;
+    font-size: 11.5px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--nav-active);
+    color: var(--text-sec);
+    font-variant-numeric: tabular-nums;
+  }
+  .nav-badge.accent {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-spacer { flex: 1; }
+  .nav-sep { height: 1px; background: var(--divider); margin: 4px 6px; }
+
+  /* Right Content Frame */
+  .content-shell {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 0;
+    background: var(--layer-bg);
+    border-left: 1px solid var(--divider);
+    border-top: 1px solid var(--divider);
+    border-top-left-radius: 8px;
+    overflow: hidden;
+  }
+  .content-host {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 30px 24px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 10px, #000 calc(100% - 12px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0px, #000 10px, #000 calc(100% - 12px), transparent 100%);
+  }
+  .content-host::-webkit-scrollbar { width: 6px; }
+  .content-host::-webkit-scrollbar-track { background: transparent; }
+  .content-host::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.32);
+    border-radius: 999px;
+  }
+  .content-host::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.5); }
+
+  .page { max-width: 760px; display: none; flex-direction: column; gap: 18px; }
+  .page.active { display: flex; }
+
+  .page-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .page-title { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .page-desc { font-size: 12.5px; color: var(--text-sec); margin: 4px 0 0; }
+
+  .group { display: flex; flex-direction: column; gap: 6px; }
+  .group-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-sec);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-bottom-color: var(--card-border-b);
+    border-radius: 6px;
+    transition: background-color 110ms ease;
+  }
+  .card.hoverable:hover { background: var(--card-hover); }
+  .card-pad { padding: 14px 16px; }
+  .card-row {
+    padding: 13px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .card-sub {
+    background: var(--card-sub);
+    border-top: 1px solid var(--divider);
+    padding: 12px 16px;
+  }
+  .sub-list {
+    background: var(--card-sub);
+    border-top: 1px solid var(--divider);
+    display: flex;
+    flex-direction: column;
+  }
+  .sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 11px 16px 11px 28px;
+  }
+  .sub-row + .sub-row {
+    border-top: 1px solid var(--divider);
+  }
+  .sub-row-title { font-size: 13px; font-weight: 500; color: var(--text); }
+  .sub-row-desc { font-size: 12px; color: var(--text-sec); margin-top: 2px; }
+  .card-title { font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+  .card-subtitle { font-size: 12px; color: var(--text-sec); margin-top: 2px; line-height: 1.45; }
+
+  /* Hero Battery Card */
+  .hero-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .hero-left { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+  .ring-wrap {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ring-val {
+    position: absolute;
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .hero-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 12px;
+    color: var(--text-sec);
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .hero-metrics strong { color: var(--text); font-weight: 600; }
+
+  /* Pill Badges */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill.accent { background: var(--accent-soft); color: var(--accent); }
+  .pill.success { background: var(--success-bg); color: var(--success); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.danger { background: var(--danger-bg); color: var(--danger); }
+  .pill.neutral { background: var(--nav-active); color: var(--text-sec); }
+
+  /* InfoBar */
+  .infobar {
+    border-radius: 6px;
+    padding: 11px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .infobar.info { background: var(--accent-soft); border: 1px solid var(--accent); }
+  .infobar.warn { background: var(--warn-bg); border: 1px solid var(--warn); color: var(--warn); }
+  .infobar.danger { background: var(--danger-bg); border: 1px solid var(--danger); color: var(--danger); }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--ctrl-bg);
+    border: 1px solid var(--ctrl-border);
+    border-bottom-color: var(--ctrl-border-b);
+    cursor: pointer;
+    transition: background-color 110ms ease, transform 80ms ease;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--ctrl-hover); }
+  .btn:active:not(:disabled) { transform: scale(0.985); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-accent {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: transparent;
+    border-bottom-color: transparent;
+    font-weight: 600;
+  }
+  .btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-danger { color: var(--danger); }
+  .btn-sm { padding: 4px 9px; font-size: 12px; }
+  .btn-icon { width: 24px; height: 21px; padding: 0; font-size: 11px; }
+
+  /* Choice Grid (Segmented Cards) */
+  .choice-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .choice {
+    padding: 11px 12px;
+    border-radius: 6px;
+    text-align: left;
+    font-family: inherit;
+    color: var(--text);
+    background: var(--ctrl-bg);
+    border: 1px solid var(--ctrl-border);
+    border-bottom-color: var(--ctrl-border-b);
+    cursor: pointer;
+    transition: all 120ms ease;
+  }
+  .choice:hover:not(:disabled) { background: var(--ctrl-hover); }
+  .choice.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .choice:disabled { opacity: 0.42; cursor: not-allowed; }
+  .choice-title { font-size: 13px; font-weight: 600; }
+  .choice-sub { font-size: 12px; color: var(--text-sec); margin-top: 3px; }
+
+  /* Controls */
+  .select, .input {
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--input-bg);
+    border: 1px solid var(--ctrl-border);
+    border-bottom: 1.5px solid var(--input-border-b);
+    border-radius: 5px;
+    padding: 6px 10px;
+    outline: none;
+    transition: border-color 120ms ease;
+  }
+  .select:focus, .input:focus { border-bottom-color: var(--accent); }
+  .select option { background: var(--dialog-bg); color: var(--text); }
+  .input { user-select: text; }
+
+  /* WinUI 3 Custom ComboBox */
+  select.select.w-combo-native { display: none !important; }
+  .w-combo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 32px;
+    padding: 0 10px 0 11px;
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--ctrl-bg);
+    border: 1px solid var(--ctrl-border);
+    border-bottom-color: var(--ctrl-border-b);
+    cursor: pointer;
+    outline: none;
+    white-space: nowrap;
+    transition: background-color 110ms ease, border-color 110ms ease, transform 80ms ease;
+  }
+  .w-combo:hover:not(:disabled) { background: var(--ctrl-hover); }
+  .w-combo:active:not(:disabled) { transform: scale(0.99); }
+  .w-combo[aria-expanded="true"],
+  .w-combo:focus-visible {
+    border-color: var(--ctrl-border);
+    border-bottom: 1.5px solid var(--accent);
+  }
+  .w-combo:disabled { opacity: 0.44; cursor: not-allowed; }
+  .w-combo-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+  }
+  .w-combo-chevron {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    color: var(--text-sec);
+    transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .w-combo[aria-expanded="true"] .w-combo-chevron {
+    transform: translateY(1px);
+  }
+
+  .w-combo-popup {
+    position: fixed;
+    z-index: 80;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--flyout-bg);
+    border: 1px solid var(--flyout-border);
+    box-shadow: var(--flyout-shadow);
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    max-height: 260px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+    transform-origin: top center;
+    transition: opacity 110ms cubic-bezier(0.1, 0.9, 0.2, 1), transform 120ms cubic-bezier(0.1, 0.9, 0.2, 1);
+  }
+  .w-combo-popup.flip-up {
+    transform: translateY(4px) scale(0.985);
+    transform-origin: bottom center;
+  }
+  .w-combo-popup.open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  .w-combo-popup::-webkit-scrollbar { width: 5px; }
+  .w-combo-popup::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.35);
+    border-radius: 99px;
+  }
+  .w-combo-opt {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 7px 12px 7px 14px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 90ms ease;
+  }
+  .w-combo-opt:hover,
+  .w-combo-opt.focused {
+    background: var(--nav-hover);
+  }
+  .w-combo-opt.selected {
+    background: var(--nav-active);
+    font-weight: 500;
+  }
+  .w-combo-opt.selected::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 16px;
+    border-radius: 99px;
+    background: var(--accent);
+  }
+
+  .toggle-wrap { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .toggle-label { font-size: 12px; color: var(--text-sec); min-width: 38px; text-align: right; }
+  .toggle {
+    position: relative;
+    width: 40px;
+    height: 20px;
+    border-radius: 999px;
+    border: 1px solid var(--switch-off-border);
+    background: var(--switch-off-bg);
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: var(--switch-off-thumb);
+    transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 140ms ease;
+  }
+  .toggle[aria-checked="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .toggle[aria-checked="true"]::after {
+    background: var(--accent-fg);
+    transform: translateX(20px);
+  }
+  .toggle:disabled { opacity: 0.42; cursor: not-allowed; }
+
+  /* Grids */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--text-sec);
+  }
+
+  /* Live Taskbar Preview */
+  .tb-sim {
+    border-radius: 6px;
+    padding: 7px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--taskbar-bg);
+    border: 1px solid var(--taskbar-border);
+    overflow-x: auto;
+  }
+  .tb-sim-icons { display: flex; align-items: center; gap: 8px; opacity: 0.55; }
+  .tb-sq { width: 18px; height: 18px; border-radius: 4px; background: currentColor; opacity: 0.28; }
+  .tb-sq.win { background: #0078d4; opacity: 0.9; }
+  .tb-sim-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+  .tb-pane {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 11.5px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+  .tb-col { display: flex; flex-direction: column; }
+  .tb-line { display: flex; justify-content: space-between; gap: 6px; }
+  .tb-sep { width: 1px; height: 24px; background: var(--divider); }
+  .tb-clock { text-align: right; font-size: 11px; line-height: 1.25; opacity: 0.82; font-variant-numeric: tabular-nums; }
+
+  /* Sortable row */
+  .order-btns { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+  .item-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+  /* Reminder Form */
+  .rem-form-grid {
+    display: grid;
+    grid-template-columns: 126px 1fr;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .field-label {
+    font-size: 12px;
+    color: var(--text-sec);
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 5px;
+  }
+  .seg-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .seg-btn {
+    padding: 5px 11px;
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--ctrl-bg);
+    border: 1px solid var(--ctrl-border);
+    cursor: pointer;
+  }
+  .seg-btn.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .day-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .day-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid var(--ctrl-border);
+    background: var(--ctrl-bg);
+    color: var(--text-sec);
+    transition: all 100ms ease;
+  }
+  .day-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  .day-btn.locked { opacity: 0.65; cursor: not-allowed; }
+  .day-btn.locked.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .rem-time {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    min-width: 52px;
+  }
+
+  /* Log Viewer */
+  .log-pre {
+    margin: 0;
+    padding: 12px;
+    border-radius: 5px;
+    background: var(--log-bg);
+    color: var(--log-fg);
+    font-family: 'Cascadia Mono', 'Consolas', monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    user-select: text;
+  }
+
+  /* ContentDialog Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 480px;
+    background: var(--dialog-bg);
+    border: 1px solid var(--dialog-border);
+    border-radius: 8px;
+    box-shadow: var(--dialog-shadow);
+    overflow: hidden;
+  }
+  .modal-body { padding: 20px; }
+  .modal-foot {
+    padding: 12px 20px;
+    background: var(--card-sub);
+    border-top: 1px solid var(--divider);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .detail-cell { padding: 9px 11px; }
+  .detail-k { color: var(--text-sec); }
+  .detail-v { font-weight: 600; margin-top: 2px; word-break: break-all; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 60;
+    padding: 9px 14px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    background: var(--dialog-bg);
+    border: 1px solid var(--dialog-border);
+    box-shadow: var(--dialog-shadow);
+    color: var(--text);
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 180ms ease;
+    max-width: 380px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { border-color: var(--danger); color: var(--danger); }
+
+  .hidden { display: none !important; }
+  .muted-block { opacity: 0.52; }
+
+  @media (max-width: 740px) {
+    .sidebar { width: 186px; }
+    .content-host { padding: 10px 18px 20px; }
+    .choice-grid, .grid-2, .rem-form-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- Left NavigationView -->
+  <aside class="sidebar">
+    <div class="brand-card">
+      <div class="brand-icon">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <path d="M9.4 1.5L3.6 9h4.1l-1.1 5.5L12.4 7H8.3l1.1-5.5z" fill="#38bdf8"/>
+        </svg>
+      </div>
+      <div class="brand-meta">
+        <div class="brand-title">
+          <span>ThinkBook</span>
+          <span id="appVerPill" class="ver-pill">dev</span>
+        </div>
+        <div id="navDeviceSub" class="brand-sub">读取硬件状态中…</div>
+      </div>
+    </div>
+
+    <nav class="nav-list" id="navList">
+      <button type="button" class="nav-item active" data-page="power">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><rect x="2" y="5.5" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M17.5 8.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4.5" y="8" width="7" height="4" rx="0.8" fill="currentColor"/></svg>
+        <span>电源与硬件</span>
+      </button>
+      <button type="button" class="nav-item" data-page="scene">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M11 2.5L5.5 10.5H10L9 17.5L14.5 9.5H10L11 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span>插拔电联动</span>
+      </button>
+      <button type="button" class="nav-item" data-page="taskbar">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><rect x="2.5" y="3.5" width="15" height="13" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 12.5h15" stroke="currentColor" stroke-width="1.5"/><path d="M11.5 14.5h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>任务栏监控</span>
+      </button>
+      <button type="button" class="nav-item" data-page="reminder">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M10 7.5v3.8l2.5 1.5M7 2.8h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>定时提醒</span>
+        <span id="navRemCount" class="nav-badge">0</span>
+      </button>
+      <div class="nav-spacer"></div>
+      <div class="nav-sep"></div>
+      <button type="button" class="nav-item" data-page="system">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="2.7" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>系统与关于</span>
+        <span id="navUpdateDot" class="nav-badge accent hidden">新</span>
+      </button>
+    </nav>
+  </aside>
+
+  <!-- Right Content Host -->
+  <div class="content-shell">
+  <main class="content-host">
+    <!-- ========== PAGE 1: 电源与硬件 ========== -->
+    <section id="page-power" class="page active">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">电源与硬件</h1>
+          <p class="page-desc">通过 AcpiVpc 驱动与 Windows 原生接口实时控制，无需联想电脑管家</p>
+        </div>
+        <button type="button" class="btn" id="btnRefreshAll">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          刷新状态
+        </button>
+      </div>
+
+      <div id="driverErrorBar" class="infobar danger hidden"></div>
+
+      <!-- Battery Hero -->
+      <div class="card card-pad">
+        <div class="hero-row">
+          <div class="hero-left">
+            <div class="ring-wrap">
+              <svg width="64" height="64" viewBox="0 0 64 64" style="transform: rotate(-90deg);">
+                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--divider)" stroke-width="5"/>
+                <circle id="heroBatRing" cx="32" cy="32" r="26" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="163.36"/>
+              </svg>
+              <span id="heroBatPct" class="ring-val">--%</span>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="heroPowerTitle" style="font-size:15px;font-weight:600;">读取电池信息中…</span>
+                <span id="heroPowerPill" class="pill neutral">--</span>
+              </div>
+              <div class="hero-metrics" id="heroMetrics">
+                <span>健康度 <strong>--</strong></span>
+                <span>循环 <strong>--</strong></span>
+                <span>温度 <strong>--</strong></span>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn" id="btnOpenBatteryReport">完整健康报告</button>
+        </div>
+      </div>
+
+      <!-- Charge & Perf -->
+      <div class="group">
+        <div class="group-label"><span>充电与性能</span></div>
+
+        <div class="card card-pad">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="card-title">充电模式</div>
+              <div class="card-subtitle">硬件 IOCTL 0x831020F8 实时切换，延长电池电芯寿命</div>
+            </div>
+            <span id="chargeBadge" class="pill accent">--</span>
+          </div>
+          <div class="choice-grid" id="chargeGrid">
+            <button type="button" class="choice" data-charge="conservation">
+              <div class="choice-title">养护模式</div>
+              <div class="choice-sub">限制充电上限至约 80%</div>
+            </button>
+            <button type="button" class="choice" data-charge="normal">
+              <div class="choice-title">常规模式</div>
+              <div class="choice-sub">标准充至 100%</div>
+            </button>
+            <button type="button" class="choice" data-charge="rapid" id="chargeRapidBtn">
+              <div class="choice-title">智能快充</div>
+              <div class="choice-sub">大功率快速补电</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="card-title">性能模式</div>
+              <div class="card-subtitle">Windows Power Overlay + 固件 DYTC 双路联动</div>
+            </div>
+            <span id="perfBadge" class="pill accent">--</span>
+          </div>
+          <div class="choice-grid" id="perfGrid">
+            <button type="button" class="choice" data-perf="quiet">
+              <div class="choice-title">节能模式</div>
+              <div class="choice-sub">低风扇噪音与长续航</div>
+            </button>
+            <button type="button" class="choice" data-perf="balanced">
+              <div class="choice-title">智能模式</div>
+              <div class="choice-sub">按负载自动平衡功耗</div>
+            </button>
+            <button type="button" class="choice" data-perf="performance">
+              <div class="choice-title">性能模式</div>
+              <div class="choice-sub">释放最高性能调度</div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Firmware & Display Switches -->
+      <div class="group">
+        <div class="group-label"><span>固件与显示控制</span></div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">关机 USB 供电（Always-On USB）</div>
+            <div id="usbSub" class="card-subtitle">关机或休眠时允许 USB 口对外供电，无需管理员权限</div>
+          </div>
+          <div class="toggle-wrap">
+            <span id="usbText" class="toggle-label">--</span>
+            <button id="usbToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          </div>
+        </div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">
+              <span>开盖开机（Flip to Boot）</span>
+              <span id="flipUacPill" class="pill warn hidden">需 UAC 提权</span>
+            </div>
+            <div id="flipSub" class="card-subtitle">读写 UEFI 变量 FBSWIF，普通权限下点击将弹出提权确认框</div>
+          </div>
+          <div class="toggle-wrap" id="flipCtrlWrap">
+            <span id="flipText" class="toggle-label">--</span>
+            <button id="flipToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+            <button id="flipUacBtn" type="button" class="btn hidden">提权切换</button>
+          </div>
+        </div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">内置屏幕刷新率</div>
+            <div id="dispSub" class="card-subtitle">仅作用于笔记本内置屏，不影响外接显示器</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <select id="quickHzSel" class="select" style="min-width:96px;"></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== PAGE 2: 插拔电联动 ========== -->
+    <section id="page-scene" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">插拔电自动联动</h1>
+          <p class="page-desc">仅在电源插拔状态变化时自动切换，不干扰平时手动临时调整</p>
+        </div>
+      </div>
+
+      <div class="card card-row">
+        <div>
+          <div class="card-title">启用插拔电自动场景联动</div>
+          <div class="card-subtitle">自动切换性能模式与内置屏刷新率（保存于注册表 AutoPower）</div>
+        </div>
+        <div class="toggle-wrap">
+          <span id="sceneEnText" class="toggle-label">已关闭</span>
+          <button id="sceneEnToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+        </div>
+      </div>
+
+      <div id="sceneBody" class="group" style="gap:10px;">
+        <div class="card" style="overflow:hidden;">
+          <div class="card-row">
+            <div class="card-title">
+              <span style="width:8px;height:8px;border-radius:99px;background:var(--success);display:inline-block;"></span>
+              <span>接通电源（AC）时</span>
+            </div>
+            <span id="acSummary" class="pill neutral">--</span>
+          </div>
+          <div class="sub-list">
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">目标性能模式</div>
+                <div class="sub-row-desc">接入电源适配器后自动切换的性能档位</div>
+              </div>
+              <select id="acPerfSel" class="select" style="min-width:148px;">
+                <option value="none">不切换</option>
+                <option value="quiet">节能模式</option>
+                <option value="balanced">智能模式</option>
+                <option value="performance">性能模式</option>
+              </select>
+            </div>
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">内置屏刷新率</div>
+                <div class="sub-row-desc">仅作用于笔记本内置屏，选「不切换」时可配合下方 DRR</div>
+              </div>
+              <select id="acHzSel" class="select" style="min-width:148px;"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="overflow:hidden;">
+          <div class="card-row">
+            <div class="card-title">
+              <span style="width:8px;height:8px;border-radius:99px;background:var(--warn);display:inline-block;"></span>
+              <span>使用电池（DC）时</span>
+            </div>
+            <span id="dcSummary" class="pill neutral">--</span>
+          </div>
+          <div class="sub-list">
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">目标性能模式</div>
+                <div class="sub-row-desc">拔掉电源使用电池后自动切换的性能档位</div>
+              </div>
+              <select id="dcPerfSel" class="select" style="min-width:148px;">
+                <option value="none">不切换</option>
+                <option value="quiet">节能模式</option>
+                <option value="balanced">智能模式</option>
+                <option value="performance">性能模式</option>
+              </select>
+            </div>
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">内置屏刷新率</div>
+                <div class="sub-row-desc">仅作用于笔记本内置屏，选「不切换」时可配合下方 DRR</div>
+              </div>
+              <select id="dcHzSel" class="select" style="min-width:148px;"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-row">
+          <div>
+            <div class="card-title">动态刷新率联动（DRR）</div>
+            <div class="card-subtitle">当上方刷新率设为「不切换」时：离电自动开启动态刷新率，插电自动关闭</div>
+          </div>
+          <div class="toggle-wrap">
+            <span id="dynHzText" class="toggle-label">已关闭</span>
+            <button id="dynHzToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;padding-top:4px;">
+          <button type="button" class="btn btn-accent" id="btnApplySceneNow">立即按当前电源应用一次</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== PAGE 3: 任务栏监控 ========== -->
+    <section id="page-taskbar" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">任务栏系统监控</h1>
+          <p class="page-desc">原生分层窗格嵌入任务栏通知区左侧，每 500ms 刷新，双击打开任务管理器</p>
+        </div>
+      </div>
+
+      <div id="tbVerticalWarn" class="infobar warn hidden">
+        <span>检测到任务栏位于屏幕左侧或右侧：任务栏监控仅支持顶部 / 底部任务栏，竖直任务栏下会自动隐藏。</span>
+      </div>
+
+      <!-- Simulated Taskbar Preview -->
+      <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
+          <span style="font-weight:600;">任务栏布局实时预览</span>
+          <span style="color:var(--text-sec);">调整下方开关或顺序会立即同步到系统任务栏</span>
+        </div>
+        <div class="tb-sim">
+          <div class="tb-sim-icons">
+            <div class="tb-sq win"></div>
+            <div class="tb-sq"></div>
+            <div class="tb-sq"></div>
+          </div>
+          <div class="tb-sim-right">
+            <div id="tbLivePane" class="tb-pane"></div>
+            <div class="tb-sep"></div>
+            <div class="tb-clock">
+              <div id="simClockTime">17:15</div>
+              <div id="simClockDate">2026/12/25</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="card card-row">
+          <div>
+            <div class="card-title">启用任务栏监控窗格</div>
+            <div class="card-subtitle">支持 Explorer 重启、休眠唤醒、显示器热插拔与高 DPI 变化后自动重建</div>
+          </div>
+          <div class="toggle-wrap">
+            <span id="tbEnText" class="toggle-label">已关闭</span>
+            <button id="tbEnToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          </div>
+        </div>
+
+        <div class="card card-row">
+          <div>
+            <div class="card-title">显示位置</div>
+            <div class="card-subtitle">指定副屏断开连接时将自动临时回退主显示器</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+            <select id="tbDisplayModeSel" class="select">
+              <option value="primary">仅主屏</option>
+              <option value="secondary">指定副屏</option>
+              <option value="all">全部屏幕</option>
+            </select>
+            <select id="tbSecondarySel" class="select hidden"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label">
+          <span>显示项目与列顺序（从上到下对应任务栏从左到右）</span>
+          <span style="font-weight:400;">点击 ↑ ↓ 排序</span>
+        </div>
+        <div id="tbItemsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+    </section>
+
+    <!-- ========== PAGE 4: 定时提醒 ========== -->
+    <section id="page-reminder" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">定时提醒</h1>
+          <p class="page-desc">到点通过 Windows 托盘气泡通知；「不重复」触发后自动移除，错过 2 分钟不补发</p>
+        </div>
+      </div>
+
+      <div class="card card-pad">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span id="remFormTitle" style="font-size:14px;font-weight:600;">新建提醒</span>
+          <button type="button" id="btnCancelEditRem" class="btn btn-sm hidden">取消编辑</button>
+        </div>
+
+        <div class="rem-form-grid">
+          <div>
+            <div class="field-label"><label for="remTimeInput">提醒时间</label></div>
+            <input id="remTimeInput" type="time" class="input" value="18:00" style="width:100%;" />
+          </div>
+          <div>
+            <div class="field-label">
+              <label for="remTextInput">提醒内容</label>
+              <span id="remCharCount">0 / 20</span>
+            </div>
+            <input id="remTextInput" type="text" maxlength="20" class="input" placeholder="输入不超过 20 个字的提醒内容…" style="width:100%;" />
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap;">
+          <div>
+            <div class="seg-row" id="remRepeatRow">
+              <span style="font-size:12px;color:var(--text-sec);margin-right:4px;">重复方式</span>
+              <button type="button" class="seg-btn selected" data-repeat="none">不重复</button>
+              <button type="button" class="seg-btn" data-repeat="daily">每天</button>
+              <button type="button" class="seg-btn" data-repeat="custom">自定义</button>
+            </div>
+            <div class="day-row" id="remWeekdayRow"></div>
+          </div>
+          <button type="button" class="btn btn-accent" id="btnSaveReminder">添加提醒</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-label">
+          <span>已保存的提醒</span>
+          <span id="remTotalHint" style="font-weight:400;">0 条</span>
+        </div>
+        <div id="remList" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+    </section>
+
+    <!-- ========== PAGE 5: 系统与关于 ========== -->
+    <section id="page-system" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">系统与关于</h1>
+          <p class="page-desc">开机自启、GitHub Releases 更新检测、轻量轮转日志与驱动状态</p>
+        </div>
+      </div>
+
+      <div id="updateInfoBar" class="infobar info hidden">
+        <span id="updateInfoText">发现新版本</span>
+        <button type="button" class="btn btn-accent btn-sm" id="btnOpenUpdateURL">打开下载页</button>
+      </div>
+
+      <div class="group">
+        <div class="card card-row">
+          <div>
+            <div class="card-title">应用主题</div>
+            <div class="card-subtitle">切换浅色 / 深色外观，或自动跟随 Windows 系统主题（同步联动标题栏与亚克力）</div>
+          </div>
+          <select id="themeModeSel" class="select" style="min-width:136px;">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </div>
+
+        <div class="card card-row">
+          <div>
+            <div class="card-title">窗口背景材质</div>
+            <div id="backdropSub" class="card-subtitle">Windows 11 原生亚克力毛玻璃 / 云母 Mica 材质，实时生效</div>
+          </div>
+          <select id="backdropSel" class="select" style="min-width:136px;">
+            <option value="acrylic">亚克力（Acrylic）</option>
+            <option value="mica">云母（Mica）</option>
+            <option value="solid">纯色（WinUI 3）</option>
+          </select>
+        </div>
+
+        <div class="card card-row">
+          <div>
+            <div class="card-title">开机自动启动</div>
+            <div class="card-subtitle">写入当前用户 HKCU\...\Run（免管理员权限），更换版本号文件名时自动修正路径</div>
+          </div>
+          <div class="toggle-wrap">
+            <span id="autostartText" class="toggle-label">已关闭</span>
+            <button id="autostartToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          </div>
+        </div>
+
+        <div class="card card-row">
+          <div>
+            <div class="card-title">检查软件更新</div>
+            <div id="updateSub" class="card-subtitle">通过原生 winhttp.dll（复用系统代理）检查 GitHub Releases 最新正式版本</div>
+          </div>
+          <button type="button" class="btn" id="btnCheckUpdate">立即检查更新</button>
+        </div>
+      </div>
+
+      <div class="card" style="overflow:hidden;">
+        <div class="card-row" style="flex-wrap:wrap;">
+          <div>
+            <div class="card-title">运行日志与崩溃落盘</div>
+            <div id="logPathSub" class="card-subtitle">1 MB × 3 自动轮转</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <select id="logLevelSel" class="select">
+              <option value="debug">DEBUG</option>
+              <option value="info">INFO（默认）</option>
+              <option value="warn">WARN</option>
+              <option value="error">ERROR</option>
+            </select>
+            <button type="button" class="btn" id="btnToggleLog">查看日志</button>
+            <button type="button" class="btn" id="btnOpenLogDir">打开目录</button>
+            <button type="button" class="btn btn-danger" id="btnClearLogs">清空</button>
+          </div>
+        </div>
+        <div id="logBox" class="card-sub hidden">
+          <pre id="logPre" class="log-pre">加载日志中…</pre>
+        </div>
+      </div>
+
+      <div class="card card-pad" style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+        <div class="field-row">
+          <span>底层硬件驱动</span>
+          <span id="aboutDriverPill" class="pill neutral">检测中…</span>
+        </div>
+        <div class="field-row">
+          <span>当前版本</span>
+          <span id="aboutVerText" style="color:var(--text);font-weight:500;">--</span>
+        </div>
+        <div class="field-row">
+          <span>窗口架构</span>
+          <span id="aboutArchText" style="color:var(--text);">按需 WebView2 + Win11 Mica（关窗即释放内存）</span>
+        </div>
+        <div class="field-row">
+          <span>开源协议</span>
+          <span style="color:var(--text);">MIT License · ThinkBook Tools</span>
+        </div>
+      </div>
+    </section>
+  </main>
+  </div>
+</div>
+
+<!-- Battery Health ContentDialog -->
+<div id="batteryModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <h2 style="margin:0;font-size:16px;font-weight:600;">完整电池健康报告</h2>
+        <span id="modalHealthPill" class="pill success">--</span>
+      </div>
+      <div id="modalDetailGrid" class="detail-grid"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-accent" id="btnCloseBatteryModal">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  const hasWebView = !!(window.chrome && window.chrome.webview);
+  let rpcSeq = 1;
+  const pending = new Map();
+  let appState = null;
+  let currentPage = 'power';
+
+  const remDraft = {
+    id: '',
+    repeat: 'none',
+    weekdays: []
+  };
+
+  const CHARGE_LABELS = { conservation: '养护模式', normal: '常规模式', rapid: '智能快充', unknown: '未知状态' };
+  const PERF_LABELS = { quiet: '节能模式', balanced: '智能模式', performance: '性能模式', none: '未知状态' };
+  const PERF_SHORT = { quiet: '节能', balanced: '智能', performance: '性能', none: '未知' };
+  const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
+  const TB_META = {
+    net: { title: '网速', desc: '↑↓ 实时收发速率（紧凑格式如 12K / 128M）' },
+    perf: { title: '性能', desc: 'CPU · 内存占用率（60% / 85% 分级着色）' },
+    battery: { title: '电量', desc: '电池充放电功率 + 预计剩余 / 充满时间' }
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ---------- Toast ----------
+  let toastTimer = null;
+  function showToast(msg, isErr) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.toggle('err', !!isErr);
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  // ---------- RPC ----------
+  function callRPC(method, params) {
+    if (!hasWebView) {
+      return Promise.reject(new Error('WebView2 桥接不可用'));
+    }
+    const id = rpcSeq++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      window.chrome.webview.postMessage({ id, method, params: params || {} });
+    });
+  }
+
+  if (hasWebView) {
+    window.chrome.webview.addEventListener('message', (ev) => {
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (typeof msg.id === 'number' && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.ok) p.resolve(msg.data);
+        else p.reject(new Error(msg.error || '操作失败'));
+        return;
+      }
+      if (msg.event === 'stateChanged' && msg.data) {
+        applyState(msg.data, false);
+      } else if (msg.event === 'themeChanged' && msg.data) {
+        applyTheme(msg.data.theme, msg.data.activeBackdrop);
+        if (appState) {
+          if (msg.data.themeMode) appState.themeMode = msg.data.themeMode;
+          appState.theme = msg.data.theme;
+          if (msg.data.backdrop) appState.backdrop = msg.data.backdrop;
+          if (msg.data.activeBackdrop) appState.activeBackdrop = msg.data.activeBackdrop;
+          if (typeof msg.data.isComposition === 'boolean') appState.isComposition = msg.data.isComposition;
+          renderSystemPage(appState);
+        }
+      } else if (msg.event === 'navigate' && msg.data && msg.data.page) {
+        navigateTo(msg.data.page);
+      }
+    });
+  }
+
+  // ---------- Theme & Navigation ----------
+  function applyTheme(theme, activeBackdrop) {
+    document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+    if (activeBackdrop) {
+      document.documentElement.setAttribute('data-backdrop', activeBackdrop);
+    }
+  }
+
+  function navigateTo(page) {
+    closeOpenCombo(false);
+    const valid = ['power', 'scene', 'taskbar', 'reminder', 'system'];
+    if (!valid.includes(page)) page = 'power';
+    currentPage = page;
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
+    document.querySelectorAll('#navList .nav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.page === page);
+    });
+    const host = document.querySelector('.content-host');
+    if (host) host.scrollTop = 0;
+  }
+
+  document.querySelectorAll('#navList .nav-item').forEach(btn => {
+    btn.addEventListener('click', () => navigateTo(btn.dataset.page));
+  });
+
+  // ---------- Render All State ----------
+  function applyState(st, useInitialPage) {
+    appState = st;
+    applyTheme(st.theme, st.activeBackdrop || 'solid');
+    if (useInitialPage && st.initialPage) {
+      navigateTo(st.initialPage);
+    }
+
+    // Sidebar summary
+    document.getElementById('appVerPill').textContent = st.version || 'dev';
+    const plugStr = st.power.pluggedIn ? '已插电' : '电池';
+    const pctStr = st.power.percent >= 0 ? (st.power.percent + '%') : '--%';
+    document.getElementById('navDeviceSub').textContent =
+      `${plugStr} · ${pctStr} · ${PERF_SHORT[st.perf.mode] || '未知'}`;
+    document.getElementById('navRemCount').textContent = String((st.reminders || []).length);
+    document.getElementById('navUpdateDot').classList.toggle('hidden', !(st.system.update && st.system.update.latestTag));
+
+    renderPowerPage(st);
+    renderScenePage(st);
+    renderTaskbarPage(st);
+    renderReminderList(st.reminders || []);
+    renderSystemPage(st);
+    syncAllWinUISelects();
+  }
+
+  function renderPowerPage(st) {
+    const errBar = document.getElementById('driverErrorBar');
+    if (st.charge.error) {
+      errBar.textContent = '硬件通信提示：' + st.charge.error + '（请确认系统已安装 Lenovo ACPI Virtual Power Controller 驱动）';
+      errBar.classList.remove('hidden');
+    } else {
+      errBar.classList.add('hidden');
+    }
+
+    // Battery Ring
+    const pct = st.power.percent >= 0 ? Math.max(0, Math.min(100, st.power.percent)) : 0;
+    const circ = 163.36;
+    document.getElementById('heroBatRing').style.strokeDashoffset = String(circ * (1 - pct / 100));
+    document.getElementById('heroBatPct').textContent = st.power.percent >= 0 ? (pct + '%') : '--%';
+
+    const h = st.health || {};
+    const rateW = h.hasRate ? (h.rateMW / 1000) : null;
+    const titleEl = document.getElementById('heroPowerTitle');
+    const pillEl = document.getElementById('heroPowerPill');
+    pillEl.className = 'pill';
+    if (st.power.pluggedIn) {
+      if (rateW !== null && rateW > 0.4) {
+        titleEl.textContent = `正在充电（+${rateW.toFixed(1)}W）`;
+        pillEl.textContent = '充电中';
+        pillEl.classList.add('success');
+      } else if (st.charge.conservation) {
+        titleEl.textContent = '已接通电源（养护限充）';
+        pillEl.textContent = '养护停充';
+        pillEl.classList.add('accent');
+      } else {
+        titleEl.textContent = '已接通电源';
+        pillEl.textContent = pct >= 99 ? '已充满' : '电源供电';
+        pillEl.classList.add('neutral');
+      }
+    } else {
+      if (rateW !== null && rateW < -0.4) {
+        titleEl.textContent = `使用电池放电（${rateW.toFixed(1)}W）`;
+      } else {
+        titleEl.textContent = '使用电池供电';
+      }
+      pillEl.textContent = pct <= 20 ? '低电量' : '电池模式';
+      pillEl.classList.add(pct <= 20 ? 'danger' : 'warn');
+    }
+
+    const metrics = [];
+    metrics.push(`<span>健康度 <strong>${h.healthPercent > 0 ? h.healthPercent.toFixed(1) + '%' : '--'}</strong></span>`);
+    metrics.push(`<span>循环 <strong>${h.hasCycleCount ? h.cycleCount + ' 次' : '--'}</strong></span>`);
+    metrics.push(`<span>温度 <strong>${h.hasTemp ? h.tempC.toFixed(1) + ' °C' : '--'}</strong></span>`);
+    if (h.fullChargedCapacityMWh > 0) {
+      const curWh = (h.currentCapacityMWh / 1000).toFixed(1);
+      const fullWh = (h.fullChargedCapacityMWh / 1000).toFixed(1);
+      metrics.push(`<span>容量 <strong>${curWh} / ${fullWh} Wh</strong></span>`);
+    }
+    document.getElementById('heroMetrics').innerHTML = metrics.join('');
+
+    // Charge Mode
+    document.getElementById('chargeBadge').textContent = CHARGE_LABELS[st.charge.mode] || '未知';
+    document.querySelectorAll('#chargeGrid .choice').forEach(btn => {
+      btn.classList.toggle('selected', btn.dataset.charge === st.charge.mode);
+      if (btn.dataset.charge === 'rapid') {
+        btn.disabled = !st.charge.error && !st.charge.rapidSupported;
+      } else {
+        btn.disabled = !!st.charge.error;
+      }
+    });
+
+    // Perf Mode
+    document.getElementById('perfBadge').textContent = PERF_LABELS[st.perf.mode] || '未知';
+    document.querySelectorAll('#perfGrid .choice').forEach(btn => {
+      btn.classList.toggle('selected', btn.dataset.perf === st.perf.mode);
+      btn.disabled = !!st.perf.error;
+    });
+
+    // USB
+    const usbToggle = document.getElementById('usbToggle');
+    const usbText = document.getElementById('usbText');
+    if (st.usb.error) {
+      usbToggle.disabled = true;
+      usbToggle.setAttribute('aria-checked', 'false');
+      usbText.textContent = '不可用';
+    } else if (!st.usb.supported) {
+      usbToggle.disabled = true;
+      usbToggle.setAttribute('aria-checked', 'false');
+      usbText.textContent = '不支持';
+    } else {
+      usbToggle.disabled = false;
+      usbToggle.setAttribute('aria-checked', String(st.usb.enabled));
+      usbText.textContent = st.usb.enabled ? '已开启' : '已关闭';
+    }
+
+    // Flip to Boot
+    const flipUacPill = document.getElementById('flipUacPill');
+    const flipToggle = document.getElementById('flipToggle');
+    const flipText = document.getElementById('flipText');
+    const flipUacBtn = document.getElementById('flipUacBtn');
+    if (st.flip.needAdmin) {
+      flipUacPill.classList.remove('hidden');
+      flipToggle.classList.add('hidden');
+      flipText.classList.add('hidden');
+      flipUacBtn.classList.remove('hidden');
+    } else if (st.flip.error) {
+      flipUacPill.classList.add('hidden');
+      flipToggle.classList.remove('hidden');
+      flipText.classList.remove('hidden');
+      flipUacBtn.classList.add('hidden');
+      flipToggle.disabled = true;
+      flipToggle.setAttribute('aria-checked', 'false');
+      flipText.textContent = '不可用';
+    } else {
+      flipUacPill.classList.add('hidden');
+      flipToggle.classList.remove('hidden');
+      flipText.classList.remove('hidden');
+      flipUacBtn.classList.add('hidden');
+      flipToggle.disabled = false;
+      flipToggle.setAttribute('aria-checked', String(st.flip.enabled));
+      flipText.textContent = st.flip.enabled ? '已开启' : '已关闭';
+    }
+
+    // Display Refresh Rate
+    const disp = st.display || {};
+    const hzSel = document.getElementById('quickHzSel');
+    const dispSub = document.getElementById('dispSub');
+    if (disp.error || !disp.availableHz || disp.availableHz.length === 0) {
+      dispSub.textContent = disp.error ? ('刷新率读取失败：' + disp.error) : '未检测到内置屏可选刷新率';
+      hzSel.innerHTML = `<option value="0">${disp.currentHz ? disp.currentHz + ' Hz' : '不可用'}</option>`;
+      hzSel.disabled = true;
+    } else {
+      dispSub.textContent = `${disp.width}×${disp.height} · 当前 ${disp.currentHz} Hz${disp.dynamicRefreshEnabled ? '（动态刷新率已开启）' : ''} · 仅作用于内置屏`;
+      hzSel.disabled = false;
+      hzSel.innerHTML = disp.availableHz.map(hz => `<option value="${hz}" ${hz === disp.currentHz ? 'selected' : ''}>${hz} Hz</option>`).join('');
+    }
+  }
+
+  function renderScenePage(st) {
+    const sc = st.autoScene;
+    document.getElementById('sceneEnToggle').setAttribute('aria-checked', String(sc.enabled));
+    document.getElementById('sceneEnText').textContent = sc.enabled ? '已开启' : '已关闭';
+    document.getElementById('sceneBody').classList.toggle('muted-block', !sc.enabled);
+
+    document.getElementById('acSummary').textContent = sc.acSummary || '不切换';
+    document.getElementById('dcSummary').textContent = sc.dcSummary || '不切换';
+    document.getElementById('acPerfSel').value = sc.acPerf || 'none';
+    document.getElementById('dcPerfSel').value = sc.dcPerf || 'none';
+
+    const avail = (st.display && st.display.availableHz && st.display.availableHz.length) ? st.display.availableHz : [60, 120];
+    const fillHz = (sel, val) => {
+      const opts = ['<option value="0">不切换</option>'];
+      const seen = new Set([0]);
+      for (const hz of avail) {
+        if (!seen.has(hz)) {
+          seen.add(hz);
+          opts.push(`<option value="${hz}">${hz} Hz</option>`);
+        }
+      }
+      if (val > 0 && !seen.has(val)) {
+        opts.push(`<option value="${val}">${val} Hz</option>`);
+      }
+      sel.innerHTML = opts.join('');
+      sel.value = String(val || 0);
+    };
+    fillHz(document.getElementById('acHzSel'), sc.acHz);
+    fillHz(document.getElementById('dcHzSel'), sc.dcHz);
+
+    document.getElementById('dynHzToggle').setAttribute('aria-checked', String(sc.autoDynamicHz));
+    document.getElementById('dynHzText').textContent = sc.autoDynamicHz ? '已开启' : '已关闭';
+    syncAllWinUISelects();
+  }
+
+  function renderTaskbarPage(st) {
+    const tb = st.taskbar;
+    document.getElementById('tbVerticalWarn').classList.toggle('hidden', !tb.hasVerticalTaskbar);
+    document.getElementById('tbEnToggle').setAttribute('aria-checked', String(tb.enabled));
+    document.getElementById('tbEnText').textContent = tb.enabled ? '已开启' : '已关闭';
+    document.getElementById('tbDisplayModeSel').value = tb.displayMode || 'primary';
+
+    const secSel = document.getElementById('tbSecondarySel');
+    const secondaries = (tb.displays || []).filter(d => !d.isPrimary);
+    secSel.classList.toggle('hidden', tb.displayMode !== 'secondary');
+    if (secondaries.length === 0) {
+      secSel.innerHTML = '<option value="0">未检测到副显示器（将临时回退主屏）</option>';
+    } else {
+      secSel.innerHTML = secondaries.map(d =>
+        `<option value="${d.secondaryIdx}" ${d.secondaryIdx === tb.secondaryIndex ? 'selected' : ''}>${esc(d.label)}</option>`
+      ).join('');
+    }
+
+    const order = (tb.order && tb.order.length === 3) ? tb.order : ['net', 'perf', 'battery'];
+    const showMap = { net: tb.showNet, perf: tb.showPerf, battery: tb.showBattery };
+    const listEl = document.getElementById('tbItemsList');
+    listEl.innerHTML = order.map((key, idx) => {
+      const m = TB_META[key] || { title: key, desc: '' };
+      const on = !!showMap[key];
+      const extra = key === 'battery' ? `
+        <div class="card-sub" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div style="font-size:12px;color:var(--text-sec);">
+            <strong style="color:var(--text);">自动隐藏</strong>：仅在充放电功率 ≥ 0.5W 时自动展开（2 秒显示 / 5 秒隐藏防抖）
+          </div>
+          <button type="button" class="toggle" role="switch" aria-checked="${tb.batteryAutoHide}" data-tb-autohide="1"></button>
+        </div>` : '';
+      return `
+        <div class="card" style="overflow:hidden;">
+          <div class="card-row">
+            <div class="item-left">
+              <div class="order-btns">
+                <button type="button" class="btn btn-icon" data-tb-move="${idx}:-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="btn btn-icon" data-tb-move="${idx}:1" ${idx === order.length - 1 ? 'disabled' : ''}>↓</button>
+              </div>
+              <div style="min-width:0;">
+                <div class="card-title">
+                  <span>${esc(m.title)}</span>
+                  <span class="pill neutral">第 ${idx + 1} 列</span>
+                </div>
+                <div class="card-subtitle">${esc(m.desc)}</div>
+              </div>
+            </div>
+            <button type="button" class="toggle" role="switch" aria-checked="${on}" data-tb-item="${key}"></button>
+          </div>
+          ${extra}
+        </div>`;
+    }).join('');
+
+    renderTaskbarSim(st);
+    syncAllWinUISelects();
+  }
+
+  function renderTaskbarSim(st) {
+    const now = new Date();
+    document.getElementById('simClockTime').textContent =
+      String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    document.getElementById('simClockDate').textContent =
+      `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()}`;
+
+    const pane = document.getElementById('tbLivePane');
+    const tb = st.taskbar;
+    if (!tb.enabled) {
+      pane.innerHTML = '<span style="color:var(--text-ter);">任务栏监控已关闭</span>';
+      return;
+    }
+    const order = (tb.order && tb.order.length === 3) ? tb.order : ['net', 'perf', 'battery'];
+    const showMap = { net: tb.showNet, perf: tb.showPerf, battery: tb.showBattery };
+    const h = st.health || {};
+    const rateW = h.hasRate ? (h.rateMW / 1000) : 0;
+    const isZero = Math.abs(rateW) < 0.5;
+    const cols = [];
+    for (const key of order) {
+      if (!showMap[key]) continue;
+      if (key === 'net') {
+        cols.push(`<div class="tb-col"><div class="tb-line"><span style="color:var(--text-sec)">↑ :</span><span>42K</span></div><div class="tb-line"><span style="color:var(--text-sec)">↓ :</span><span>1.8M</span></div></div>`);
+      } else if (key === 'perf') {
+        cols.push(`<div class="tb-col"><div class="tb-line"><span style="color:var(--text-sec)">CPU :</span><span>21%</span></div><div class="tb-line"><span style="color:var(--text-sec)">内存 :</span><span>54%</span></div></div>`);
+      } else if (key === 'battery') {
+        if (tb.batteryAutoHide && isZero) continue;
+        const pStr = rateW >= 0 ? `+${rateW.toFixed(1)}W` : `${rateW.toFixed(1)}W`;
+        const pCol = isZero ? 'var(--text)' : (rateW > 0 ? 'var(--success)' : 'var(--warn)');
+        const rLbl = st.power.pluggedIn ? (isZero ? '状态' : '充满') : '剩余';
+        const rVal = st.power.pluggedIn ? (isZero ? (st.charge.conservation ? '已停充' : '已充满') : '45m') : '5h12m';
+        cols.push(`<div class="tb-col"><div class="tb-line"><span style="color:var(--text-sec)">功率 :</span><span style="color:${pCol}">${pStr}</span></div><div class="tb-line"><span style="color:var(--text-sec)">${rLbl} :</span><span>${rVal}</span></div></div>`);
+      }
+    }
+    if (!cols.length) {
+      pane.innerHTML = `<span style="color:var(--text-ter);">${tb.batteryAutoHide && isZero ? '当前静置 0.0W，电量列自动收起' : '未勾选显示列'}</span>`;
+    } else {
+      pane.innerHTML = cols.join('');
+    }
+  }
+
+  function renderWeekdayDraft() {
+    const mode = remDraft.repeat;
+    const locked = mode !== 'custom';
+    const row = document.getElementById('remWeekdayRow');
+    let html = WEEK_NAMES.map((name, i) => {
+      const day = i + 1;
+      const active = mode === 'daily' || (mode === 'custom' && remDraft.weekdays.includes(day));
+      return `<button type="button" class="day-btn ${active ? 'active' : ''} ${locked ? 'locked' : ''}" data-day="${day}" ${locked ? 'disabled' : ''}>${name}</button>`;
+    }).join('');
+    if (locked) {
+      html += `<span style="font-size:12px;color:var(--text-ter);margin-left:4px;">${mode === 'daily' ? '每天固定全选' : '不重复无需勾选星期'}</span>`;
+    }
+    row.innerHTML = html;
+  }
+
+  function renderReminderList(list) {
+    document.getElementById('navRemCount').textContent = String(list.length);
+    document.getElementById('remTotalHint').textContent = `${list.length} 条`;
+    const container = document.getElementById('remList');
+    if (!list.length) {
+      container.innerHTML = '<div class="card card-pad" style="text-align:center;font-size:12.5px;color:var(--text-sec);">暂无定时提醒，可在上方新建一条。</div>';
+      return;
+    }
+    container.innerHTML = list.map(r => `
+      <div class="card hoverable card-row">
+        <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+          <div class="rem-time">${esc(r.time)}</div>
+          <div style="min-width:0;">
+            <div style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.text)}</div>
+            <div style="font-size:12px;color:var(--text-sec);margin-top:2px;">
+              ${esc(r.summary)}${r.nextFire ? ' · 下次 ' + esc(r.nextFire) : ''}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn btn-sm" data-rem-edit="${esc(r.id)}">编辑</button>
+          <button type="button" class="btn btn-sm btn-danger" data-rem-del="${esc(r.id)}">删除</button>
+        </div>
+      </div>`).join('');
+  }
+
+  function renderSystemPage(st) {
+    const sys = st.system;
+    document.getElementById('themeModeSel').value = st.themeMode || 'system';
+    document.getElementById('backdropSel').value = st.backdrop || 'acrylic';
+    document.getElementById('autostartToggle').setAttribute('aria-checked', String(sys.autostart));
+    document.getElementById('autostartText').textContent = sys.autostart ? '已开启' : '已关闭';
+    document.getElementById('logPathSub').textContent = `1 MB × 3 自动轮转 · ${sys.logPath}`;
+    document.getElementById('logLevelSel').value = sys.logLevel || 'info';
+    document.getElementById('aboutVerText').textContent = st.version || 'dev';
+    const archMap = {
+      acrylic: 'DirectComposition + Win11 亚克力（关窗即释放内存）',
+      mica: 'DirectComposition + Win11 云母 Mica（关窗即释放内存）',
+      solid: st.isComposition ? 'DirectComposition + 纯色模式（关窗即释放内存）' : 'WebView2 标准纯色模式（关窗即释放内存）'
+    };
+    document.getElementById('aboutArchText').textContent = archMap[st.activeBackdrop] || archMap.solid;
+
+    const drvPill = document.getElementById('aboutDriverPill');
+    drvPill.className = 'pill ' + (sys.driverOk ? 'success' : 'danger');
+    drvPill.textContent = sys.driverOk ? 'AcpiVpc.sys (\\\\.\\EnergyDrv) 正常' : '驱动未连接或异常';
+
+    const bar = document.getElementById('updateInfoBar');
+    if (sys.update && sys.update.latestTag) {
+      bar.classList.remove('hidden');
+      document.getElementById('updateInfoText').innerHTML =
+        `检测到新版本 <strong>${esc(sys.update.latestTag)}</strong>（当前 ${esc(st.version)}），仅提供跳转下载，不自动安装。`;
+    } else {
+      bar.classList.add('hidden');
+    }
+    syncAllWinUISelects();
+  }
+
+  // ---------- Actions & Event Listeners ----------
+  async function reloadState(showFeedback) {
+    try {
+      const st = await callRPC('getState');
+      applyState(st, false);
+      if (showFeedback) showToast('已刷新硬件与配置状态');
+    } catch (e) {
+      showToast('刷新失败：' + e.message, true);
+    }
+  }
+
+  document.getElementById('btnRefreshAll').addEventListener('click', () => reloadState(true));
+
+  // Charge mode clicks
+  document.getElementById('chargeGrid').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('.choice');
+    if (!btn || btn.disabled) return;
+    const mode = btn.dataset.charge;
+    try {
+      const res = await callRPC('setChargeMode', { mode });
+      await reloadState(false);
+      showToast(res.matched ? ('已切换至：' + CHARGE_LABELS[mode]) : '已发送指令，硬件回读模式未变化', !res.matched);
+    } catch (e) {
+      showToast('充电模式切换失败：' + e.message, true);
+    }
+  });
+
+  // Perf mode clicks
+  document.getElementById('perfGrid').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('.choice');
+    if (!btn || btn.disabled) return;
+    const mode = btn.dataset.perf;
+    try {
+      const res = await callRPC('setPerfMode', { mode });
+      await reloadState(false);
+      showToast(res.matched ? ('已切换至：' + PERF_LABELS[mode]) : '已发送指令，系统回读模式未变化', !res.matched);
+    } catch (e) {
+      showToast('性能模式切换失败：' + e.message, true);
+    }
+  });
+
+  // USB Toggle
+  document.getElementById('usbToggle').addEventListener('click', async function () {
+    if (this.disabled || !appState) return;
+    const next = !appState.usb.enabled;
+    try {
+      await callRPC('setUSBCharging', { enabled: next });
+      await reloadState(false);
+      showToast('关机 USB 供电已' + (next ? '开启' : '关闭'));
+    } catch (e) {
+      showToast('关机 USB 供电切换失败：' + e.message, true);
+    }
+  });
+
+  // Flip to Boot
+  async function handleFlip(next) {
+    try {
+      const res = await callRPC('toggleFlipToBoot', { enabled: next });
+      if (res.elevated) {
+        showToast('已拉起 UAC 提权确认窗口，请在弹窗中完成切换');
+      } else {
+        await reloadState(false);
+        showToast('开盖开机已' + (res.enabled ? '开启' : '关闭'));
+      }
+    } catch (e) {
+      showToast('开盖开机操作失败：' + e.message, true);
+    }
+  }
+  document.getElementById('flipToggle').addEventListener('click', function () {
+    if (this.disabled || !appState) return;
+    handleFlip(!appState.flip.enabled);
+  });
+  document.getElementById('flipUacBtn').addEventListener('click', () => handleFlip(true));
+
+  // Display Hz
+  document.getElementById('quickHzSel').addEventListener('change', async function () {
+    const hz = Number(this.value);
+    if (!hz) return;
+    try {
+      const res = await callRPC('setDisplayHz', { hz });
+      await reloadState(false);
+      showToast(`内置屏刷新率已切换为 ${res.currentHz} Hz`);
+    } catch (e) {
+      showToast('刷新率切换失败：' + e.message, true);
+      reloadState(false);
+    }
+  });
+
+  // Battery Health Modal
+  document.getElementById('btnOpenBatteryReport').addEventListener('click', () => {
+    if (!appState) return;
+    const h = appState.health || {};
+    document.getElementById('modalHealthPill').textContent =
+      h.healthPercent > 0 ? (`健康度 ${h.healthPercent.toFixed(1)}%`) : '电池详情';
+    const cells = [
+      ['设计容量', h.designCapacityMWh ? `${h.designCapacityMWh.toLocaleString()} mWh` : '--'],
+      ['满充容量', h.fullChargedCapacityMWh ? `${h.fullChargedCapacityMWh.toLocaleString()} mWh` : '--'],
+      ['当前电量', h.currentCapacityMWh ? `${h.currentCapacityMWh.toLocaleString()} mWh` : '--'],
+      ['实时电压', h.voltageMV ? `${(h.voltageMV / 1000).toFixed(2)} V` : '--'],
+      ['充放电功率', h.hasRate ? `${(h.rateMW / 1000 >= 0 ? '+' : '')}${(h.rateMW / 1000).toFixed(2)} W` : '--'],
+      ['电池温度', h.hasTemp ? `${h.tempC.toFixed(1)} °C` : '--'],
+      ['循环次数', h.hasCycleCount ? `${h.cycleCount} 次` : '--'],
+      ['化学类型', h.chemistry || '--'],
+      ['电芯厂商', h.manufacturer || '--'],
+      ['序列号', h.serial || '--'],
+      ['出厂日期', h.manufactureDate || '--'],
+      ['首次使用日期', h.firstUseDate || '--']
+    ];
+    document.getElementById('modalDetailGrid').innerHTML = cells.map(([k, v]) =>
+      `<div class="card detail-cell"><div class="detail-k">${esc(k)}</div><div class="detail-v">${esc(v)}</div></div>`
+    ).join('');
+    document.getElementById('batteryModal').classList.add('open');
+  });
+  document.getElementById('btnCloseBatteryModal').addEventListener('click', () => {
+    document.getElementById('batteryModal').classList.remove('open');
+  });
+  document.getElementById('batteryModal').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) e.currentTarget.classList.remove('open');
+  });
+
+  // Auto Scene Save
+  async function saveAutoScene(patch, tip) {
+    if (!appState) return;
+    const sc = Object.assign({}, appState.autoScene, patch);
+    try {
+      const res = await callRPC('saveAutoScene', {
+        enabled: sc.enabled,
+        acPerf: sc.acPerf,
+        dcPerf: sc.dcPerf,
+        acHz: Number(sc.acHz) || 0,
+        dcHz: Number(sc.dcHz) || 0,
+        autoDynamicHz: !!sc.autoDynamicHz
+      });
+      appState.autoScene = Object.assign(sc, res);
+      renderScenePage(appState);
+      if (tip) showToast(tip);
+    } catch (e) {
+      showToast('保存插拔电联动失败：' + e.message, true);
+    }
+  }
+  document.getElementById('sceneEnToggle').addEventListener('click', () => {
+    if (!appState) return;
+    const next = !appState.autoScene.enabled;
+    saveAutoScene({ enabled: next }, '插拔电自动联动已' + (next ? '开启' : '关闭'));
+  });
+  document.getElementById('acPerfSel').addEventListener('change', e => saveAutoScene({ acPerf: e.target.value }, '已保存插电性能策略'));
+  document.getElementById('acHzSel').addEventListener('change', e => saveAutoScene({ acHz: Number(e.target.value) }, '已保存插电刷新率策略'));
+  document.getElementById('dcPerfSel').addEventListener('change', e => saveAutoScene({ dcPerf: e.target.value }, '已保存离电性能策略'));
+  document.getElementById('dcHzSel').addEventListener('change', e => saveAutoScene({ dcHz: Number(e.target.value) }, '已保存离电刷新率策略'));
+  document.getElementById('dynHzToggle').addEventListener('click', () => {
+    if (!appState) return;
+    const next = !appState.autoScene.autoDynamicHz;
+    saveAutoScene({ autoDynamicHz: next }, '动态刷新率联动已' + (next ? '开启' : '关闭'));
+  });
+  document.getElementById('btnApplySceneNow').addEventListener('click', async () => {
+    try {
+      const res = await callRPC('applyAutoSceneNow');
+      await reloadState(false);
+      showToast(res.summary || '已应用当前电源策略');
+    } catch (e) {
+      showToast('应用策略失败：' + e.message, true);
+    }
+  });
+
+  // Taskbar Monitor Save
+  async function saveTaskbar(patch, tip) {
+    if (!appState) return;
+    const tb = Object.assign({}, appState.taskbar, patch);
+    try {
+      await callRPC('saveTaskbarConfig', {
+        enabled: !!tb.enabled,
+        displayMode: tb.displayMode,
+        secondaryIndex: Number(tb.secondaryIndex) || 0,
+        showNet: !!tb.showNet,
+        showPerf: !!tb.showPerf,
+        showBattery: !!tb.showBattery,
+        batteryAutoHide: !!tb.batteryAutoHide,
+        order: tb.order
+      });
+      appState.taskbar = tb;
+      renderTaskbarPage(appState);
+      if (tip) showToast(tip);
+    } catch (e) {
+      showToast('保存任务栏设置失败：' + e.message, true);
+    }
+  }
+  document.getElementById('tbEnToggle').addEventListener('click', () => {
+    if (!appState) return;
+    const next = !appState.taskbar.enabled;
+    saveTaskbar({ enabled: next }, '任务栏监控已' + (next ? '开启' : '关闭'));
+  });
+  document.getElementById('tbDisplayModeSel').addEventListener('change', (e) => {
+    saveTaskbar({ displayMode: e.target.value }, '已更新任务栏显示位置');
+  });
+  document.getElementById('tbSecondarySel').addEventListener('change', (e) => {
+    saveTaskbar({ secondaryIndex: Number(e.target.value) }, '已更新目标副显示器');
+  });
+  document.getElementById('tbItemsList').addEventListener('click', (ev) => {
+    if (!appState) return;
+    const moveBtn = ev.target.closest('[data-tb-move]');
+    if (moveBtn && !moveBtn.disabled) {
+      const [idxStr, deltaStr] = moveBtn.dataset.tbMove.split(':');
+      const idx = Number(idxStr), nextIdx = idx + Number(deltaStr);
+      const ord = [...appState.taskbar.order];
+      if (nextIdx >= 0 && nextIdx < ord.length) {
+        [ord[idx], ord[nextIdx]] = [ord[nextIdx], ord[idx]];
+        saveTaskbar({ order: ord }, '已更新任务栏列顺序');
+      }
+      return;
+    }
+    const itemToggle = ev.target.closest('[data-tb-item]');
+    if (itemToggle) {
+      const k = itemToggle.dataset.tbItem;
+      const patch = {};
+      if (k === 'net') patch.showNet = !appState.taskbar.showNet;
+      if (k === 'perf') patch.showPerf = !appState.taskbar.showPerf;
+      if (k === 'battery') patch.showBattery = !appState.taskbar.showBattery;
+      saveTaskbar(patch);
+      return;
+    }
+    const autoHideBtn = ev.target.closest('[data-tb-autohide]');
+    if (autoHideBtn) {
+      const next = !appState.taskbar.batteryAutoHide;
+      saveTaskbar({ batteryAutoHide: next }, '电量列自动隐藏已' + (next ? '开启' : '关闭'));
+    }
+  });
+
+  // Reminders
+  const remTextInput = document.getElementById('remTextInput');
+  remTextInput.addEventListener('input', () => {
+    document.getElementById('remCharCount').textContent = `${[...remTextInput.value].length} / 20`;
+  });
+
+  function resetReminderForm() {
+    remDraft.id = '';
+    remDraft.repeat = 'none';
+    remDraft.weekdays = [];
+    document.getElementById('remFormTitle').textContent = '新建提醒';
+    document.getElementById('btnSaveReminder').textContent = '添加提醒';
+    document.getElementById('btnCancelEditRem').classList.add('hidden');
+    remTextInput.value = '';
+    document.getElementById('remCharCount').textContent = '0 / 20';
+    document.querySelectorAll('#remRepeatRow .seg-btn').forEach(b => b.classList.toggle('selected', b.dataset.repeat === 'none'));
+    renderWeekdayDraft();
+  }
+
+  document.getElementById('btnCancelEditRem').addEventListener('click', resetReminderForm);
+
+  document.getElementById('remRepeatRow').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.seg-btn');
+    if (!btn) return;
+    remDraft.repeat = btn.dataset.repeat;
+    if (remDraft.repeat === 'custom' && remDraft.weekdays.length === 0) {
+      remDraft.weekdays = [1, 2, 3, 4, 5];
+    }
+    document.querySelectorAll('#remRepeatRow .seg-btn').forEach(b => b.classList.toggle('selected', b === btn));
+    renderWeekdayDraft();
+  });
+
+  document.getElementById('remWeekdayRow').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.day-btn');
+    if (!btn || btn.disabled) return;
+    const day = Number(btn.dataset.day);
+    const i = remDraft.weekdays.indexOf(day);
+    if (i >= 0) remDraft.weekdays.splice(i, 1);
+    else remDraft.weekdays.push(day);
+    renderWeekdayDraft();
+  });
+
+  document.getElementById('btnSaveReminder').addEventListener('click', async () => {
+    const time = document.getElementById('remTimeInput').value;
+    const text = remTextInput.value.trim();
+    if (!time) { showToast('请选择提醒时间', true); return; }
+    if (!text) { showToast('请输入提醒内容', true); return; }
+    try {
+      const list = await callRPC('saveReminder', {
+        id: remDraft.id,
+        time,
+        text,
+        repeat: remDraft.repeat,
+        weekdays: remDraft.weekdays
+      });
+      if (appState) appState.reminders = list;
+      renderReminderList(list);
+      showToast(remDraft.id ? '已更新定时提醒' : '已添加定时提醒');
+      resetReminderForm();
+    } catch (e) {
+      showToast('保存提醒失败：' + e.message, true);
+    }
+  });
+
+  document.getElementById('remList').addEventListener('click', async (ev) => {
+    const editBtn = ev.target.closest('[data-rem-edit]');
+    if (editBtn && appState) {
+      const item = (appState.reminders || []).find(r => r.id === editBtn.dataset.remEdit);
+      if (!item) return;
+      remDraft.id = item.id;
+      remDraft.repeat = item.repeat || 'none';
+      remDraft.weekdays = Array.isArray(item.weekdays) ? [...item.weekdays] : [];
+      document.getElementById('remTimeInput').value = item.time;
+      remTextInput.value = item.text;
+      document.getElementById('remCharCount').textContent = `${[...item.text].length} / 20`;
+      document.getElementById('remFormTitle').textContent = '编辑提醒';
+      document.getElementById('btnSaveReminder').textContent = '保存修改';
+      document.getElementById('btnCancelEditRem').classList.remove('hidden');
+      document.querySelectorAll('#remRepeatRow .seg-btn').forEach(b => b.classList.toggle('selected', b.dataset.repeat === remDraft.repeat));
+      renderWeekdayDraft();
+      return;
+    }
+    const delBtn = ev.target.closest('[data-rem-del]');
+    if (delBtn) {
+      try {
+        const list = await callRPC('deleteReminder', { id: delBtn.dataset.remDel });
+        if (appState) appState.reminders = list;
+        renderReminderList(list);
+        if (remDraft.id === delBtn.dataset.remDel) resetReminderForm();
+        showToast('已删除定时提醒');
+      } catch (e) {
+        showToast('删除提醒失败：' + e.message, true);
+      }
+    }
+  });
+
+  // System page
+  document.getElementById('themeModeSel').addEventListener('change', async (e) => {
+    const themeMode = e.target.value;
+    try {
+      const res = await callRPC('setWindowTheme', { themeMode });
+      if (appState) {
+        appState.themeMode = res.themeMode;
+        appState.theme = res.theme;
+        appState.activeBackdrop = res.activeBackdrop || appState.activeBackdrop;
+        applyTheme(appState.theme, appState.activeBackdrop);
+        renderSystemPage(appState);
+      }
+      const names = { system: '跟随系统', light: '浅色', dark: '深色' };
+      showToast('应用主题已切换为：' + (names[res.themeMode] || res.themeMode));
+    } catch (err) {
+      showToast('切换应用主题失败：' + err.message, true);
+    }
+  });
+
+  document.getElementById('backdropSel').addEventListener('change', async (e) => {
+    const mode = e.target.value;
+    try {
+      const res = await callRPC('setWindowBackdrop', { backdrop: mode });
+      if (appState) {
+        appState.backdrop = res.backdrop;
+        appState.activeBackdrop = res.activeBackdrop;
+        appState.isComposition = !!res.isComposition;
+        applyTheme(appState.theme, appState.activeBackdrop);
+        renderSystemPage(appState);
+      }
+      const names = { acrylic: '亚克力（Acrylic）', mica: '云母（Mica）', solid: '纯色' };
+      if (mode !== 'solid' && res.activeBackdrop === 'solid') {
+        showToast('当前环境不支持透明合成，已保持纯色模式', true);
+      } else {
+        showToast('窗口材质已切换为：' + (names[res.activeBackdrop] || res.activeBackdrop));
+      }
+    } catch (err) {
+      showToast('切换窗口材质失败：' + err.message, true);
+    }
+  });
+
+  document.getElementById('autostartToggle').addEventListener('click', async () => {
+    if (!appState) return;
+    const next = !appState.system.autostart;
+    try {
+      const res = await callRPC('setAutostart', { enabled: next });
+      appState.system.autostart = !!res.enabled;
+      renderSystemPage(appState);
+      showToast(res.enabled ? '已开启开机自动启动' : '已取消开机自动启动');
+    } catch (e) {
+      showToast('开机自启设置失败：' + e.message, true);
+    }
+  });
+
+  document.getElementById('btnCheckUpdate').addEventListener('click', async function () {
+    this.disabled = true;
+    this.textContent = '检查中…';
+    try {
+      const res = await callRPC('checkUpdate');
+      if (res.hasNew) {
+        if (appState) {
+          appState.system.update = { latestTag: res.latestTag, latestURL: res.latestURL };
+          renderSystemPage(appState);
+          document.getElementById('navUpdateDot').classList.remove('hidden');
+        }
+        showToast('发现新版本 ' + res.latestTag);
+      } else {
+        showToast(res.message || '当前已是最新版本');
+      }
+    } catch (e) {
+      showToast('检查更新失败：' + e.message, true);
+    } finally {
+      this.disabled = false;
+      this.textContent = '立即检查更新';
+    }
+  });
+
+  document.getElementById('btnOpenUpdateURL').addEventListener('click', async () => {
+    if (!appState || !appState.system.update || !appState.system.update.latestURL) return;
+    try {
+      await callRPC('openUpdateURL', { url: appState.system.update.latestURL });
+    } catch (e) {
+      showToast('打开下载页失败：' + e.message, true);
+    }
+  });
+
+  document.getElementById('logLevelSel').addEventListener('change', async (e) => {
+    try {
+      const res = await callRPC('setLogLevel', { level: e.target.value });
+      showToast('日志级别已设为 ' + res.level.toUpperCase());
+    } catch (err) {
+      showToast('修改日志级别失败：' + err.message, true);
+    }
+  });
+
+  let logOpen = false;
+  document.getElementById('btnToggleLog').addEventListener('click', async function () {
+    logOpen = !logOpen;
+    const box = document.getElementById('logBox');
+    box.classList.toggle('hidden', !logOpen);
+    this.textContent = logOpen ? '收起日志' : '查看日志';
+    if (logOpen) {
+      const pre = document.getElementById('logPre');
+      pre.textContent = '正在读取最近日志…';
+      try {
+        const res = await callRPC('readLogTail', { lines: 80 });
+        pre.textContent = (res.lines && res.lines.length) ? res.lines.join('\n') : '（当前日志文件为空）';
+        pre.scrollTop = pre.scrollHeight;
+      } catch (e) {
+        pre.textContent = '读取日志失败：' + e.message;
+      }
+    }
+  });
+
+  document.getElementById('btnOpenLogDir').addEventListener('click', () => callRPC('openLogDir').catch(() => {}));
+
+  document.getElementById('btnClearLogs').addEventListener('click', async () => {
+    try {
+      await callRPC('clearLogs');
+      document.getElementById('logPre').textContent = '（日志已清空）';
+      showToast('已清空历史日志');
+    } catch (e) {
+      showToast('清空日志失败：' + e.message, true);
+    }
+  });
+
+  // ---------- WinUI 3 Custom ComboBox Enhancement ----------
+  const comboRegistry = new Map();
+  let openCombo = null; // { sel, btn, popup, focusIdx }
+
+  function closeOpenCombo(restoreFocus) {
+    if (!openCombo) return;
+    const { btn, popup } = openCombo;
+    btn.setAttribute('aria-expanded', 'false');
+    popup.remove();
+    openCombo = null;
+    if (restoreFocus) btn.focus();
+  }
+
+  function syncWinUISelect(sel) {
+    const btn = comboRegistry.get(sel);
+    if (!btn) return;
+    const selectedOpt = sel.options[sel.selectedIndex] || sel.options[0];
+    btn.querySelector('.w-combo-text').textContent = selectedOpt ? selectedOpt.textContent : '--';
+    btn.disabled = !!sel.disabled;
+    btn.classList.toggle('hidden', sel.classList.contains('hidden'));
+  }
+
+  function syncAllWinUISelects() {
+    comboRegistry.forEach((_, sel) => syncWinUISelect(sel));
+  }
+
+  function openComboPopup(sel, btn) {
+    if (btn.disabled || sel.options.length === 0) return;
+    if (openCombo && openCombo.sel === sel) {
+      closeOpenCombo(false);
+      return;
+    }
+    closeOpenCombo(false);
+
+    const popup = document.createElement('div');
+    popup.className = 'w-combo-popup';
+    popup.setAttribute('role', 'listbox');
+
+    const opts = Array.from(sel.options);
+    let focusIdx = Math.max(0, sel.selectedIndex);
+
+    opts.forEach((opt, idx) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'w-combo-opt' + (idx === sel.selectedIndex ? ' selected' : '');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', idx === sel.selectedIndex ? 'true' : 'false');
+      item.textContent = opt.textContent;
+      item.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const changed = sel.value !== opt.value;
+        sel.value = opt.value;
+        syncWinUISelect(sel);
+        closeOpenCombo(true);
+        if (changed) {
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+      popup.appendChild(item);
+    });
+
+    document.body.appendChild(popup);
+
+    const rect = btn.getBoundingClientRect();
+    const minW = Math.max(rect.width, 132);
+    popup.style.minWidth = minW + 'px';
+
+    const pRect = popup.getBoundingClientRect();
+    const gap = 4;
+    const spaceBelow = window.innerHeight - rect.bottom - 10;
+    const spaceAbove = rect.top - 10;
+    let top = rect.bottom + gap;
+    let flipUp = false;
+    if (pRect.height > spaceBelow && spaceAbove > spaceBelow) {
+      flipUp = true;
+      top = Math.max(8, rect.top - gap - Math.min(pRect.height, 260));
+    }
+    let left = rect.left;
+    if (left + pRect.width > window.innerWidth - 10) {
+      left = Math.max(8, window.innerWidth - pRect.width - 10);
+    }
+    popup.style.left = left + 'px';
+    popup.style.top = top + 'px';
+    if (flipUp) popup.classList.add('flip-up');
+
+    btn.setAttribute('aria-expanded', 'true');
+    openCombo = { sel, btn, popup, focusIdx };
+    requestAnimationFrame(() => {
+      if (openCombo && openCombo.popup === popup) {
+        popup.classList.add('open');
+        const activeEl = popup.children[focusIdx];
+        if (activeEl) activeEl.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  function enhanceAllWinUISelects() {
+    document.querySelectorAll('select.select').forEach((sel) => {
+      if (comboRegistry.has(sel)) return;
+      sel.classList.add('w-combo-native');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'w-combo';
+      btn.setAttribute('aria-haspopup', 'listbox');
+      btn.setAttribute('aria-expanded', 'false');
+      if (sel.style.minWidth) btn.style.minWidth = sel.style.minWidth;
+      btn.innerHTML = `<span class="w-combo-text">--</span><svg class="w-combo-chevron" viewBox="0 0 12 12" fill="none"><path d="M2.2 4.2L6 8l3.8-3.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openComboPopup(sel, btn);
+      });
+      btn.addEventListener('keydown', (ev) => {
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openComboPopup(sel, btn);
+        }
+      });
+      sel.parentNode.insertBefore(btn, sel.nextSibling);
+      comboRegistry.set(sel, btn);
+      syncWinUISelect(sel);
+    });
+  }
+
+  document.addEventListener('click', (ev) => {
+    if (!openCombo) return;
+    if (!openCombo.popup.contains(ev.target) && !openCombo.btn.contains(ev.target)) {
+      closeOpenCombo(false);
+    }
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (!openCombo) return;
+    const items = Array.from(openCombo.popup.children);
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closeOpenCombo(true);
+    } else if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      openCombo.focusIdx = (openCombo.focusIdx + 1) % items.length;
+      items.forEach((el, i) => el.classList.toggle('focused', i === openCombo.focusIdx));
+      if (items[openCombo.focusIdx]) items[openCombo.focusIdx].scrollIntoView({ block: 'nearest' });
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      openCombo.focusIdx = (openCombo.focusIdx - 1 + items.length) % items.length;
+      items.forEach((el, i) => el.classList.toggle('focused', i === openCombo.focusIdx));
+      if (items[openCombo.focusIdx]) items[openCombo.focusIdx].scrollIntoView({ block: 'nearest' });
+    } else if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      if (items[openCombo.focusIdx]) items[openCombo.focusIdx].click();
+    }
+  });
+  window.addEventListener('resize', () => closeOpenCombo(false));
+  window.addEventListener('blur', () => closeOpenCombo(false));
+  const contentHost = document.querySelector('.content-host');
+  if (contentHost) {
+    contentHost.addEventListener('scroll', () => closeOpenCombo(false), { passive: true });
+  }
+
+  // ---------- Bootstrap ----------
+  enhanceAllWinUISelects();
+  renderWeekdayDraft();
+  async function boot() {
+    if (!hasWebView) return;
+    try {
+      const st = await callRPC('getState');
+      applyState(st, true);
+    } catch (e) {
+      showToast('初始化状态失败：' + e.message, true);
+    } finally {
+      window.chrome.webview.postMessage({ type: 'ready' });
+    }
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
