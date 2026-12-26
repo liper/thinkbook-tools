@@ -145,7 +145,7 @@ type Config struct {
 	Order           [itemKindCount]ItemKind // 显示顺序：索引 0 对应任务栏最左列，依次向右
 }
 
-// DefaultConfig 返回默认配置：默认关闭，开启后默认显示在主显示器，网速、性能在左中，电量信息默认关闭。
+// DefaultConfig 返回默认配置：默认关闭，开启后默认显示在主显示器，网速、性能在左中，电量默认关闭且开启后静置自动隐藏。
 func DefaultConfig() Config {
 	return Config{
 		Enabled:         false,
@@ -154,7 +154,7 @@ func DefaultConfig() Config {
 		ShowNet:         true,
 		ShowPerf:        true,
 		ShowBattery:     false,
-		BatteryAutoHide: false,
+		BatteryAutoHide: true,
 		Order:           defaultItemOrder(),
 	}
 }
@@ -300,9 +300,8 @@ func LoadConfig() Config {
 	if v, ok := key.GetDWORD("ShowBattery"); ok {
 		cfg.ShowBattery = v != 0
 	}
-	if v, ok := key.GetDWORD("BatteryAutoHide"); ok {
-		cfg.BatteryAutoHide = v != 0
-	}
+	// 电量列默认开启静置自动隐藏（不再由独立开关关闭）
+	cfg.BatteryAutoHide = true
 	if v, ok := key.GetDWORD("ItemOrder"); ok {
 		if order, valid := decodeItemOrder(v); valid {
 			cfg.Order = order

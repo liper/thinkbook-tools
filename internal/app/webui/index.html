@@ -6,6 +6,7 @@
 <title>ThinkBook Tools</title>
 <style>
   :root {
+    color-scheme: light;
     --bg-base: #f3f3f3;
     --mica-glow-1: rgba(0, 103, 192, 0.065);
     --mica-glow-2: rgba(96, 165, 250, 0.05);
@@ -53,6 +54,7 @@
   }
 
   html[data-theme="dark"] {
+    color-scheme: dark;
     --bg-base: #202020;
     --mica-glow-1: rgba(96, 205, 255, 0.065);
     --mica-glow-2: rgba(120, 110, 255, 0.05);
@@ -150,20 +152,136 @@
     --card-hover: rgba(255, 255, 255, 0.095);
   }
 
-  .app-shell {
+  .app-frame {
     display: flex;
+    flex-direction: column;
     height: 100vh;
     width: 100vw;
+    overflow: hidden;
+  }
+
+  /* Integrated Win11 Titlebar */
+  .titlebar {
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding-left: 10px;
+    user-select: none;
+  }
+  .sidebar-toggle-btn {
+    width: 40px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 100ms ease, transform 80ms ease, opacity 120ms ease;
+  }
+  .sidebar-toggle-btn:hover { background: var(--nav-hover); }
+  .sidebar-toggle-btn:active {
+    background: var(--nav-active);
+    transform: scale(0.95);
+  }
+  .sidebar-toggle-btn:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: -1.5px;
+  }
+  .titlebar-drag {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    transition: opacity 120ms ease;
+  }
+  .titlebar-icon {
+    width: 20px;
+    height: 20px;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .titlebar-text {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .titlebar-dev-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    letter-spacing: 0.03em;
+    flex-shrink: 0;
+  }
+  .win-controls {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    flex-shrink: 0;
+  }
+  .win-btn {
+    width: 46px;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 90ms ease, color 90ms ease, opacity 120ms ease;
+  }
+  .win-btn:hover { background: var(--nav-hover); }
+  .win-btn:active { background: var(--nav-active); }
+  .win-btn.win-close:hover {
+    background: #c42b1c;
+    color: #ffffff;
+  }
+  .win-btn.win-close:active {
+    background: #b22416;
+    color: #ffffff;
+  }
+  html[data-win-active="false"] .titlebar-drag,
+  html[data-win-active="false"] .sidebar-toggle-btn,
+  html[data-win-active="false"] .win-btn {
+    opacity: 0.58;
+  }
+
+  .app-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    width: 100%;
   }
 
   /* Left NavigationView */
   .sidebar {
     width: 232px;
     flex-shrink: 0;
-    padding: 12px 10px 14px;
+    padding: 4px 10px 14px;
     display: flex;
     flex-direction: column;
     gap: 6px;
+    overflow: hidden;
+    transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .brand-card {
     display: flex;
@@ -174,25 +292,34 @@
     background: var(--card-sub);
     border: 1px solid var(--card-border);
     margin-bottom: 4px;
+    overflow: hidden;
+    transition: padding 180ms cubic-bezier(0.2, 0.8, 0.2, 1), gap 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .brand-icon {
     width: 32px;
     height: 32px;
     border-radius: 7px;
-    background: linear-gradient(145deg, #1e293b, #0f172a);
-    border: 1px solid rgba(96, 205, 255, 0.35);
+    background: var(--accent-soft);
+    border: 1px solid var(--card-border);
+    color: var(--text);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    transition: background-color 150ms ease, border-color 150ms ease;
   }
-  .brand-meta { min-width: 0; flex: 1; }
+  .brand-meta {
+    min-width: 0;
+    flex: 1;
+    transition: opacity 120ms ease;
+  }
   .brand-title {
     font-size: 13px;
     font-weight: 600;
     display: flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
   }
   .ver-pill {
     font-size: 11px;
@@ -225,7 +352,7 @@
     align-items: center;
     gap: 11px;
     width: 100%;
-    padding: 9px 12px;
+    padding: 9px 10px;
     border: none;
     border-radius: 5px;
     background: transparent;
@@ -234,7 +361,17 @@
     font-size: 13.5px;
     cursor: pointer;
     text-align: left;
-    transition: background-color 100ms ease;
+    overflow: hidden;
+    white-space: nowrap;
+    transition: background-color 100ms ease, gap 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+  .nav-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: opacity 120ms ease;
   }
   .nav-item:hover { background: var(--nav-hover); }
   .nav-item.active {
@@ -260,6 +397,8 @@
     background: var(--nav-active);
     color: var(--text-sec);
     font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    transition: opacity 120ms ease;
   }
   .nav-badge.accent {
     background: var(--accent-soft);
@@ -268,6 +407,95 @@
   }
   .nav-spacer { flex: 1; }
   .nav-sep { height: 1px; background: var(--divider); margin: 4px 6px; }
+
+  /* Collapsed NavigationView */
+  html[data-sidebar="collapsed"] .sidebar {
+    width: 60px;
+  }
+  html[data-sidebar="collapsed"] .brand-card {
+    padding: 3px;
+    gap: 0;
+  }
+  html[data-sidebar="collapsed"] .brand-icon {
+    background: transparent;
+    border-color: transparent;
+  }
+  html[data-sidebar="collapsed"] .brand-meta {
+    opacity: 0;
+    width: 0;
+    flex: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  html[data-sidebar="collapsed"] .nav-item {
+    gap: 0;
+  }
+  html[data-sidebar="collapsed"] .nav-label {
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  html[data-sidebar="collapsed"] #navRemCount[data-empty="1"] {
+    display: none;
+  }
+  html[data-sidebar="collapsed"] #navRemCount:not([data-empty="1"]) {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    margin-left: 0;
+    padding: 1px 4px;
+    min-width: 14px;
+    font-size: 9.5px;
+    line-height: 1.2;
+    text-align: center;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  html[data-sidebar="collapsed"] #navUpdateDot:not(.hidden) {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    margin-left: 0;
+    font-size: 0;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  html[data-sidebar="collapsed"] .nav-sep {
+    margin: 4px 4px;
+  }
+
+  /* WinUI 3 Sidebar Tooltip */
+  .w-tooltip {
+    position: fixed;
+    z-index: 90;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text);
+    background: var(--flyout-bg);
+    border: 1px solid var(--flyout-border);
+    box-shadow: var(--flyout-shadow);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 110ms ease, transform 110ms ease;
+  }
+  .w-tooltip.pos-bottom {
+    transform: translateY(-4px);
+  }
+  .w-tooltip.show {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
 
   /* Right Content Frame */
   .content-shell {
@@ -300,7 +528,7 @@
   }
   .content-host::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.5); }
 
-  .page { max-width: 760px; display: none; flex-direction: column; gap: 18px; }
+  .page { width: 100%; display: none; flex-direction: column; gap: 18px; }
   .page.active { display: flex; }
 
   .page-header {
@@ -510,6 +738,14 @@
   .select:focus, .input:focus { border-bottom-color: var(--accent); }
   .select option { background: var(--dialog-bg); color: var(--text); }
   .input { user-select: text; }
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.82;
+    transition: opacity 100ms ease;
+  }
+  input[type="time"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+  }
 
   /* WinUI 3 Custom ComboBox */
   select.select.w-combo-native { display: none !important; }
@@ -854,19 +1090,55 @@
 
   @media (max-width: 740px) {
     .sidebar { width: 186px; }
+    html[data-sidebar="collapsed"] .sidebar { width: 60px; }
     .content-host { padding: 10px 18px 20px; }
     .choice-grid, .grid-2, .rem-form-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body>
+<div class="app-frame">
+  <!-- Integrated Win11 Titlebar -->
+  <header class="titlebar" id="titlebar">
+    <button type="button" class="sidebar-toggle-btn" id="btnSidebarToggle" aria-controls="sidebar" aria-expanded="true" aria-label="收起侧栏" data-tip="收起侧栏" data-tip-always="1" data-tip-pos="bottom">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+        <path d="M2.8 5.2h14.4M2.8 10h14.4M2.8 14.8h14.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <div class="titlebar-drag" id="titlebarDrag">
+      <span class="titlebar-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+          <path d="M3.5 5.3C3.5 4.3 4.3 3.5 5.3 3.5h9.4c1 0 1.8.8 1.8 1.8v8H3.5v-8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M1.8 16h16.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M7.6 6.8h4.8M10 6.8v3.9" stroke="var(--accent)" stroke-width="1.55" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="titlebar-text">ThinkBook Tools</span>
+      <span id="titlebarDevPill" class="titlebar-dev-pill hidden">DEV</span>
+    </div>
+    <div class="win-controls">
+      <button type="button" class="win-btn" id="btnWinMin" aria-label="最小化" title="最小化">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 5h8" stroke="currentColor" stroke-width="1.1"/></svg>
+      </button>
+      <button type="button" class="win-btn" id="btnWinMax" aria-label="最大化" title="最大化">
+        <svg id="iconWinMax" width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="1.5" y="1.5" width="7" height="7" rx="0.8" stroke="currentColor" stroke-width="1.1"/></svg>
+        <svg id="iconWinRestore" class="hidden" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M3.2 1.5h4.5a.8.8 0 0 1 .8.8v4.5" stroke="currentColor" stroke-width="1.05"/><rect x="1.5" y="3.2" width="5.3" height="5.3" rx="0.7" stroke="currentColor" stroke-width="1.05"/></svg>
+      </button>
+      <button type="button" class="win-btn win-close" id="btnWinClose" aria-label="关闭" title="关闭">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
 <div class="app-shell">
   <!-- Left NavigationView -->
-  <aside class="sidebar">
-    <div class="brand-card">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-card" id="brandCard" data-tip="ThinkBook">
       <div class="brand-icon">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-          <path d="M9.4 1.5L3.6 9h4.1l-1.1 5.5L12.4 7H8.3l1.1-5.5z" fill="#38bdf8"/>
+        <svg width="22" height="22" viewBox="0 0 20 20" fill="none">
+          <path d="M3.5 5.3C3.5 4.3 4.3 3.5 5.3 3.5h9.4c1 0 1.8.8 1.8 1.8v8H3.5v-8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M1.8 16h16.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M7.6 6.8h4.8M10 6.8v3.9" stroke="var(--accent)" stroke-width="1.55" stroke-linecap="round"/>
         </svg>
       </div>
       <div class="brand-meta">
@@ -879,28 +1151,28 @@
     </div>
 
     <nav class="nav-list" id="navList">
-      <button type="button" class="nav-item active" data-page="power">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><rect x="2" y="5.5" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M17.5 8.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4.5" y="8" width="7" height="4" rx="0.8" fill="currentColor"/></svg>
-        <span>电源与硬件</span>
+      <button type="button" class="nav-item active" data-page="power" data-tip="电源与硬件" aria-label="电源与硬件">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2" y="5.5" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M17.5 8.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4.5" y="8" width="7" height="4" rx="0.8" fill="currentColor"/></svg>
+        <span class="nav-label">电源与硬件</span>
       </button>
-      <button type="button" class="nav-item" data-page="scene">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M11 2.5L5.5 10.5H10L9 17.5L14.5 9.5H10L11 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
-        <span>插拔电联动</span>
+      <button type="button" class="nav-item" data-page="scene" data-tip="插拔电联动" aria-label="插拔电联动">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M11 2.5L5.5 10.5H10L9 17.5L14.5 9.5H10L11 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span class="nav-label">插拔电联动</span>
       </button>
-      <button type="button" class="nav-item" data-page="taskbar">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><rect x="2.5" y="3.5" width="15" height="13" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 12.5h15" stroke="currentColor" stroke-width="1.5"/><path d="M11.5 14.5h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <span>任务栏监控</span>
+      <button type="button" class="nav-item" data-page="taskbar" data-tip="任务栏监控" aria-label="任务栏监控">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2.5" y="3.5" width="15" height="13" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 12.5h15" stroke="currentColor" stroke-width="1.5"/><path d="M11.5 14.5h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="nav-label">任务栏监控</span>
       </button>
-      <button type="button" class="nav-item" data-page="reminder">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M10 7.5v3.8l2.5 1.5M7 2.8h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-        <span>定时提醒</span>
-        <span id="navRemCount" class="nav-badge">0</span>
+      <button type="button" class="nav-item" data-page="reminder" data-tip="定时提醒" aria-label="定时提醒">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M10 7.5v3.8l2.5 1.5M7 2.8h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="nav-label">定时提醒</span>
+        <span id="navRemCount" class="nav-badge" data-empty="1">0</span>
       </button>
       <div class="nav-spacer"></div>
       <div class="nav-sep"></div>
-      <button type="button" class="nav-item" data-page="system">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="2.7" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-        <span>系统与关于</span>
+      <button type="button" class="nav-item" data-page="system" data-tip="系统与关于" aria-label="系统与关于">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="2.7" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="nav-label">系统与关于</span>
         <span id="navUpdateDot" class="nav-badge accent hidden">新</span>
       </button>
     </nav>
@@ -1375,6 +1647,7 @@
   </main>
   </div>
 </div>
+</div>
 
 <!-- Battery Health ContentDialog -->
 <div id="batteryModal" class="modal-backdrop">
@@ -1394,6 +1667,7 @@
 
 <!-- Toast -->
 <div id="toast" class="toast"></div>
+<div id="sidebarTooltip" class="w-tooltip" role="tooltip"></div>
 
 <script>
 (function () {
@@ -1416,7 +1690,7 @@
   const TB_META = {
     net: { title: '网速', desc: '↑↓ 实时收发速率（紧凑格式如 12K / 128M）' },
     perf: { title: '性能', desc: 'CPU · 内存占用率（60% / 85% 分级着色）' },
-    battery: { title: '电量', desc: '电池充放电功率 + 预计剩余 / 充满时间' }
+    battery: { title: '电量', desc: '电池充放电功率 + 预计剩余 / 充满时间；静置无充放电时自动隐藏（仅在功率 ≥ 0.5W 时自动展开，2 秒显示 / 5 秒隐藏防抖）' }
   };
 
   function esc(s) {
@@ -1475,11 +1749,150 @@
         }
       } else if (msg.event === 'navigate' && msg.data && msg.data.page) {
         navigateTo(msg.data.page);
+      } else if (msg.event === 'windowStateChanged' && msg.data) {
+        applyWindowChromeState(msg.data);
       }
     });
   }
 
+  // ---------- Window Chrome ----------
+  function applyWindowChromeState(data) {
+    if (!data) return;
+    if (typeof data.maximized === 'boolean') {
+      document.documentElement.setAttribute('data-maximized', data.maximized ? 'true' : 'false');
+      const maxBtn = document.getElementById('btnWinMax');
+      const iconMax = document.getElementById('iconWinMax');
+      const iconRes = document.getElementById('iconWinRestore');
+      if (iconMax && iconRes) {
+        iconMax.classList.toggle('hidden', data.maximized);
+        iconRes.classList.toggle('hidden', !data.maximized);
+      }
+      if (maxBtn) {
+        const lbl = data.maximized ? '向下还原' : '最大化';
+        maxBtn.setAttribute('aria-label', lbl);
+        maxBtn.title = lbl;
+      }
+    }
+    if (typeof data.active === 'boolean') {
+      document.documentElement.setAttribute('data-win-active', data.active ? 'true' : 'false');
+    }
+  }
+
+  document.getElementById('btnWinMin').addEventListener('click', () => {
+    callRPC('windowMinimize').catch(() => {});
+  });
+  document.getElementById('btnWinMax').addEventListener('click', () => {
+    callRPC('windowToggleMaximize').catch(() => {});
+  });
+  document.getElementById('btnWinClose').addEventListener('click', () => {
+    callRPC('windowClose').catch(() => {});
+  });
+  const titlebarDragEl = document.getElementById('titlebarDrag');
+  titlebarDragEl.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0 || !hasWebView) return;
+    if (appState && appState.isComposition) return; // 合成模式由原生 WM_NCHITTEST(HTCAPTION) 接管
+    callRPC('windowStartDrag').catch(() => {});
+  });
+  titlebarDragEl.addEventListener('dblclick', () => {
+    if (!hasWebView) return;
+    if (appState && appState.isComposition) return;
+    callRPC('windowToggleMaximize').catch(() => {});
+  });
+
   // ---------- Theme & Navigation ----------
+  let sidebarCollapsed = document.documentElement.getAttribute('data-sidebar') === 'collapsed';
+  let sidebarSaving = false;
+
+  function applySidebarCollapsed(collapsed) {
+    const next = !!collapsed;
+    const changed = next !== sidebarCollapsed;
+    sidebarCollapsed = next;
+    document.documentElement.setAttribute('data-sidebar', sidebarCollapsed ? 'collapsed' : 'expanded');
+    const btn = document.getElementById('btnSidebarToggle');
+    if (btn) {
+      const label = sidebarCollapsed ? '展开侧栏' : '收起侧栏';
+      btn.setAttribute('aria-expanded', String(!sidebarCollapsed));
+      btn.setAttribute('aria-label', label);
+      btn.dataset.tip = label;
+    }
+    if (changed) hideSidebarTooltip();
+  }
+
+  // ---------- Sidebar Tooltip ----------
+  const sidebarTooltipEl = document.getElementById('sidebarTooltip');
+  let tooltipTimer = null;
+  let tooltipAnchor = null;
+
+  function hideSidebarTooltip() {
+    clearTimeout(tooltipTimer);
+    tooltipTimer = null;
+    tooltipAnchor = null;
+    if (sidebarTooltipEl) sidebarTooltipEl.classList.remove('show');
+  }
+
+  function showSidebarTooltip(anchor, immediate) {
+    if (!sidebarTooltipEl || !anchor) return;
+    const always = anchor.dataset.tipAlways === '1';
+    if (!always && !sidebarCollapsed) {
+      hideSidebarTooltip();
+      return;
+    }
+    const text = anchor.dataset.tip;
+    if (!text) return;
+    tooltipAnchor = anchor;
+    clearTimeout(tooltipTimer);
+    const display = () => {
+      if (tooltipAnchor !== anchor) return;
+      if (!always && !sidebarCollapsed) return;
+      sidebarTooltipEl.textContent = anchor.dataset.tip || '';
+      const rect = anchor.getBoundingClientRect();
+      const posBottom = anchor.dataset.tipPos === 'bottom';
+      sidebarTooltipEl.classList.toggle('pos-bottom', posBottom);
+      if (posBottom) {
+        const tipW = sidebarTooltipEl.offsetWidth || 64;
+        const left = Math.max(8, Math.min(window.innerWidth - tipW - 8, rect.left));
+        sidebarTooltipEl.style.left = Math.round(left) + 'px';
+        sidebarTooltipEl.style.top = Math.round(rect.bottom + 6) + 'px';
+      } else {
+        sidebarTooltipEl.style.left = Math.round(rect.right + 10) + 'px';
+        const tipH = sidebarTooltipEl.offsetHeight || 28;
+        const top = Math.max(8, Math.min(window.innerHeight - tipH - 8, rect.top + (rect.height - tipH) / 2));
+        sidebarTooltipEl.style.top = Math.round(top) + 'px';
+      }
+      sidebarTooltipEl.classList.add('show');
+    };
+    if (immediate) display();
+    else tooltipTimer = setTimeout(display, 140);
+  }
+
+  document.querySelectorAll('[data-tip]').forEach((el) => {
+    el.addEventListener('mouseenter', () => showSidebarTooltip(el, false));
+    el.addEventListener('mouseleave', hideSidebarTooltip);
+    el.addEventListener('focus', () => {
+      if (el.matches(':focus-visible')) showSidebarTooltip(el, true);
+    });
+    el.addEventListener('blur', hideSidebarTooltip);
+    el.addEventListener('click', hideSidebarTooltip);
+  });
+
+  document.getElementById('btnSidebarToggle').addEventListener('click', async () => {
+    closeOpenCombo(false);
+    const next = !sidebarCollapsed;
+    applySidebarCollapsed(next);
+    if (appState) appState.sidebarCollapsed = next;
+    if (!hasWebView) return;
+    sidebarSaving = true;
+    try {
+      await callRPC('setSidebarCollapsed', { collapsed: next });
+    } catch (e) {
+      showToast('保存侧栏状态失败：' + e.message, true);
+    } finally {
+      sidebarSaving = false;
+    }
+  });
+
+  applySidebarCollapsed(sidebarCollapsed);
+
   function applyTheme(theme, activeBackdrop) {
     document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
     if (activeBackdrop) {
@@ -1498,6 +1911,9 @@
     });
     const host = document.querySelector('.content-host');
     if (host) host.scrollTop = 0;
+    if (hasWebView) {
+      window.chrome.webview.postMessage({ type: 'pageChanged', page });
+    }
   }
 
   document.querySelectorAll('#navList .nav-item').forEach(btn => {
@@ -1508,18 +1924,37 @@
   function applyState(st, useInitialPage) {
     appState = st;
     applyTheme(st.theme, st.activeBackdrop || 'solid');
+    applyWindowChromeState({ maximized: !!st.maximized });
+    const devPill = document.getElementById('titlebarDevPill');
+    if (devPill) devPill.classList.toggle('hidden', !st.devMode);
+    if (!sidebarSaving && typeof st.sidebarCollapsed === 'boolean') {
+      applySidebarCollapsed(st.sidebarCollapsed);
+    }
     if (useInitialPage && st.initialPage) {
       navigateTo(st.initialPage);
     }
 
     // Sidebar summary
-    document.getElementById('appVerPill').textContent = st.version || 'dev';
+    const verText = st.version || 'dev';
+    document.getElementById('appVerPill').textContent = verText;
     const plugStr = st.power.pluggedIn ? '已插电' : '电池';
     const pctStr = st.power.percent >= 0 ? (st.power.percent + '%') : '--%';
-    document.getElementById('navDeviceSub').textContent =
-      `${plugStr} · ${pctStr} · ${PERF_SHORT[st.perf.mode] || '未知'}`;
-    document.getElementById('navRemCount').textContent = String((st.reminders || []).length);
-    document.getElementById('navUpdateDot').classList.toggle('hidden', !(st.system.update && st.system.update.latestTag));
+    const subText = `${plugStr} · ${pctStr} · ${PERF_SHORT[st.perf.mode] || '未知'}`;
+    document.getElementById('navDeviceSub').textContent = subText;
+    const brandCard = document.getElementById('brandCard');
+    if (brandCard) brandCard.dataset.tip = `ThinkBook ${verText} · ${subText}`;
+
+    const remLen = (st.reminders || []).length;
+    const remBadge = document.getElementById('navRemCount');
+    remBadge.textContent = String(remLen);
+    remBadge.dataset.empty = remLen === 0 ? '1' : '0';
+    const remNav = document.querySelector('#navList .nav-item[data-page="reminder"]');
+    if (remNav) remNav.dataset.tip = remLen > 0 ? `定时提醒（${remLen}）` : '定时提醒';
+
+    const hasUpdate = !!(st.system.update && st.system.update.latestTag);
+    document.getElementById('navUpdateDot').classList.toggle('hidden', !hasUpdate);
+    const sysNav = document.querySelector('#navList .nav-item[data-page="system"]');
+    if (sysNav) sysNav.dataset.tip = hasUpdate ? `系统与关于（新版本 ${st.system.update.latestTag}）` : '系统与关于';
 
     renderPowerPage(st);
     renderScenePage(st);
@@ -1721,13 +2156,6 @@
     listEl.innerHTML = order.map((key, idx) => {
       const m = TB_META[key] || { title: key, desc: '' };
       const on = !!showMap[key];
-      const extra = key === 'battery' ? `
-        <div class="card-sub" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-          <div style="font-size:12px;color:var(--text-sec);">
-            <strong style="color:var(--text);">自动隐藏</strong>：仅在充放电功率 ≥ 0.5W 时自动展开（2 秒显示 / 5 秒隐藏防抖）
-          </div>
-          <button type="button" class="toggle" role="switch" aria-checked="${tb.batteryAutoHide}" data-tb-autohide="1"></button>
-        </div>` : '';
       return `
         <div class="card" style="overflow:hidden;">
           <div class="card-row">
@@ -1746,7 +2174,6 @@
             </div>
             <button type="button" class="toggle" role="switch" aria-checked="${on}" data-tb-item="${key}"></button>
           </div>
-          ${extra}
         </div>`;
     }).join('');
 
@@ -1780,7 +2207,7 @@
       } else if (key === 'perf') {
         cols.push(`<div class="tb-col"><div class="tb-line"><span style="color:var(--text-sec)">CPU :</span><span>21%</span></div><div class="tb-line"><span style="color:var(--text-sec)">内存 :</span><span>54%</span></div></div>`);
       } else if (key === 'battery') {
-        if (tb.batteryAutoHide && isZero) continue;
+        if (isZero) continue;
         const pStr = rateW >= 0 ? `+${rateW.toFixed(1)}W` : `${rateW.toFixed(1)}W`;
         const pCol = isZero ? 'var(--text)' : (rateW > 0 ? 'var(--success)' : 'var(--warn)');
         const rLbl = st.power.pluggedIn ? (isZero ? '状态' : '充满') : '剩余';
@@ -1789,7 +2216,7 @@
       }
     }
     if (!cols.length) {
-      pane.innerHTML = `<span style="color:var(--text-ter);">${tb.batteryAutoHide && isZero ? '当前静置 0.0W，电量列自动收起' : '未勾选显示列'}</span>`;
+      pane.innerHTML = `<span style="color:var(--text-ter);">${tb.showBattery && isZero ? '当前静置 0.0W，电量列自动隐藏' : '未勾选显示列'}</span>`;
     } else {
       pane.innerHTML = cols.join('');
     }
@@ -1811,7 +2238,11 @@
   }
 
   function renderReminderList(list) {
-    document.getElementById('navRemCount').textContent = String(list.length);
+    const remBadge = document.getElementById('navRemCount');
+    remBadge.textContent = String(list.length);
+    remBadge.dataset.empty = list.length === 0 ? '1' : '0';
+    const remNav = document.querySelector('#navList .nav-item[data-page="reminder"]');
+    if (remNav) remNav.dataset.tip = list.length > 0 ? `定时提醒（${list.length}）` : '定时提醒';
     document.getElementById('remTotalHint').textContent = `${list.length} 条`;
     const container = document.getElementById('remList');
     if (!list.length) {
@@ -2043,7 +2474,7 @@
         showNet: !!tb.showNet,
         showPerf: !!tb.showPerf,
         showBattery: !!tb.showBattery,
-        batteryAutoHide: !!tb.batteryAutoHide,
+        batteryAutoHide: true,
         order: tb.order
       });
       appState.taskbar = tb;
@@ -2086,11 +2517,6 @@
       if (k === 'battery') patch.showBattery = !appState.taskbar.showBattery;
       saveTaskbar(patch);
       return;
-    }
-    const autoHideBtn = ev.target.closest('[data-tb-autohide]');
-    if (autoHideBtn) {
-      const next = !appState.taskbar.batteryAutoHide;
-      saveTaskbar({ batteryAutoHide: next }, '电量列自动隐藏已' + (next ? '开启' : '关闭'));
     }
   });
 
@@ -2254,6 +2680,8 @@
           appState.system.update = { latestTag: res.latestTag, latestURL: res.latestURL };
           renderSystemPage(appState);
           document.getElementById('navUpdateDot').classList.remove('hidden');
+          const sysNav = document.querySelector('#navList .nav-item[data-page="system"]');
+          if (sysNav) sysNav.dataset.tip = `系统与关于（新版本 ${res.latestTag}）`;
         }
         showToast('发现新版本 ' + res.latestTag);
       } else {
@@ -2466,8 +2894,8 @@
       if (items[openCombo.focusIdx]) items[openCombo.focusIdx].click();
     }
   });
-  window.addEventListener('resize', () => closeOpenCombo(false));
-  window.addEventListener('blur', () => closeOpenCombo(false));
+  window.addEventListener('resize', () => { closeOpenCombo(false); hideSidebarTooltip(); });
+  window.addEventListener('blur', () => { closeOpenCombo(false); hideSidebarTooltip(); });
   const contentHost = document.querySelector('.content-host');
   if (contentHost) {
     contentHost.addEventListener('scroll', () => closeOpenCombo(false), { passive: true });

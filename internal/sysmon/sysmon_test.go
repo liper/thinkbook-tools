@@ -461,10 +461,14 @@ func TestLiveWindowsSampling(t *testing.T) {
 
 func TestVisibleItemsForSnapshotBatteryAutoHide(t *testing.T) {
 	cfg := DefaultConfig()
+	if !cfg.BatteryAutoHide {
+		t.Fatalf("DefaultConfig().BatteryAutoHide 应默认开启")
+	}
 	cfg.ShowBattery = true
 	cfg.Order = [3]ItemKind{ItemBattery, ItemNetSpeed, ItemPerf}
 
-	// 未开启自动展示：功率为 0 也照常显示电量
+	// 显式关闭自动展示：功率为 0 也照常显示电量
+	cfg.BatteryAutoHide = false
 	zeroSnap := Snapshot{HasBatteryRate: true, BatteryRateMW: 0}
 	if got := cfg.VisibleItemsForSnapshot(zeroSnap); len(got) != 3 || got[0] != ItemBattery {
 		t.Fatalf("关闭自动展示时 0W 应仍显示电量, got %v", got)

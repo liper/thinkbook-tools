@@ -939,16 +939,11 @@ func (a *trayApp) showContextMenu() {
 	appendMenuItem(hMenu, usbFlags, menuIDUSBCharging, usbLabel)
 
 	appendMenuItem(hMenu, mfSeparator, 0, "")
-	appendMenuItem(hMenu, mfString, menuIDRefresh, "刷新状态")
-	updateText, updateFlags := a.updateMenuText()
-	appendMenuItem(hMenu, updateFlags, menuIDCheckUpdate, updateText)
-
 	autoFlags := uint32(mfString)
 	if autostart.IsEnabled() {
 		autoFlags |= mfChecked
 	}
 	appendMenuItem(hMenu, autoFlags, menuIDAutoStart, "开机自启")
-	appendMenuItem(hMenu, mfString, menuIDOpenLogs, "打开日志目录")
 
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 	appendMenuItem(hMenu, mfString, menuIDExit, "退出")
@@ -986,9 +981,6 @@ func (a *trayApp) showContextMenu() {
 		a.switchPerfMode(hw.PerfPerformance)
 	case menuIDUSBCharging:
 		a.toggleUSBCharging()
-	case menuIDRefresh:
-		a.refreshState()
-		a.updateTrayIcon("", "", 0)
 	case menuIDAutoStart:
 		next := !autostart.IsEnabled()
 		if err := autostart.SetEnabled(next); err != nil {
@@ -997,14 +989,6 @@ func (a *trayApp) showContextMenu() {
 			a.updateTrayIcon("ThinkBook Tools", "已开启开机自动启动", niifInfo|niifNoSound)
 		} else {
 			a.updateTrayIcon("ThinkBook Tools", "已取消开机自动启动", niifInfo|niifNoSound)
-		}
-	case menuIDOpenLogs:
-		openLogDir()
-	case menuIDCheckUpdate:
-		if a.updateRelease.URL != "" {
-			a.openUpdateRelease()
-		} else {
-			a.checkUpdateAsync(true)
 		}
 	case menuIDExit:
 		applog.Infof("tray", "exit requested from context menu")

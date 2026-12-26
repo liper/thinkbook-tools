@@ -23,6 +23,8 @@ func TestWebUIEmbedAvailable(t *testing.T) {
 		"page-taskbar",
 		"page-reminder",
 		"page-system",
+		"btnSidebarToggle",
+		"data-sidebar",
 		"window.chrome.webview",
 	} {
 		if !strings.Contains(html, marker) {
@@ -97,6 +99,7 @@ func TestSettingsRPCGetStateAndValidation(t *testing.T) {
 		backdropPref:   "acrylic",
 		activeBackdrop: "acrylic",
 	}
+	sw.sidebarCollapsed.Store(true)
 
 	data, err := sw.handleRPC(rpcRequest{ID: 1, Method: "getState"})
 	if err != nil {
@@ -110,8 +113,8 @@ func TestSettingsRPCGetStateAndValidation(t *testing.T) {
 	if err := json.Unmarshal(b, &parsed); err != nil {
 		t.Fatalf("unmarshal getState failed: %v", err)
 	}
-	if parsed.InitialPage != "taskbar" || !parsed.MicaSupported || parsed.ThemeMode != "dark" || parsed.Theme != "dark" {
-		t.Fatalf("unexpected state header: page=%q mica=%v themeMode=%q theme=%q", parsed.InitialPage, parsed.MicaSupported, parsed.ThemeMode, parsed.Theme)
+	if parsed.InitialPage != "taskbar" || !parsed.MicaSupported || parsed.ThemeMode != "dark" || parsed.Theme != "dark" || !parsed.SidebarCollapsed {
+		t.Fatalf("unexpected state header: page=%q mica=%v themeMode=%q theme=%q collapsed=%v", parsed.InitialPage, parsed.MicaSupported, parsed.ThemeMode, parsed.Theme, parsed.SidebarCollapsed)
 	}
 	if len(parsed.Taskbar.Order) != 3 {
 		t.Fatalf("expected 3 taskbar order items, got %v", parsed.Taskbar.Order)
@@ -157,5 +160,55 @@ func TestWindowSizeDIPHelpers(t *testing.T) {
 	}
 	if resolveEffectiveTheme("light") != "light" || resolveEffectiveTheme("dark") != "dark" {
 		t.Fatalf("resolveEffectiveTheme explicit mode failed")
+	}
+}
+
+func TestDevUIHelpers(t *testing.T) {
+	t.Setenv(devUIEnvVar, "")
+	if got := resolveDevUIPath(); got != "" {
+		t.Fatalf("resolveDevUIPath empty = %q, want empty", got)
+	}
+	if got := currentSettingsWindowClassName(); got != settingsWindowClassName {
+		t.Fatalf("release class name = %q, want %q", got, settingsWindowClassName)
+	}
+
+	t.Setenv(devUIEnvVar, "1")
+	if got := resolveDevUIPath(); !strings.HasSuffix(strings.ReplaceAll(got, "\\", "/"), devDefaultUIFile) {
+		t.Fatalf("resolveDevUIPath(1) = %q, want suffix %q", got, devDefaultUIFile)
+	}
+	if got := currentSettingsWindowClassName(); got != settingsWindowClassName+"Dev" {
+		t.Fatalf("dev class name = %q, want %q", got, settingsWindowClassName+"Dev")
+	}
+
+	rendered := prepareSettingsHTML(`<!DOCTYPE html><html lang="zh-CN"><body></body></html>`, "dark", "acrylic", true)
+	want := `<html lang="zh-CN" data-theme="dark" data-backdrop="acrylic" data-sidebar="collapsed">`
+	if !strings.Contains(rendered, want) {
+		t.Fatalf("prepareSettingsHTML = %q, missing %q", rendered, want)
+	}
+
+	sw := &settingsWindow{initialPage: "power"}
+	sw.onWebMessage(`{"type":"pageChanged","page":"taskbar"}`)
+	if sw.initialPage != "taskbar" {
+		t.Fatalf("pageChanged did not update initialPage: got %q, want taskbar", sw.initialPage)
+	}
+	if webviewUserDataDir(true) == webviewUserDataDir(false) {
+		t.Fatalf("dev WebView2 user data dir should be isolated from release dir")
+	}
+
+	// 验证自定义标题栏命中区域（96 DPI）：最左侧按钮与右侧三键为 HTCLIENT，中间为 HTCAPTION，顶边为缩放边。
+	if got := hitTestSettingsTitlebar(30, 20, 1000, 96, false); got != htClient {
+		t.Fatalf("left toggle hit = %d, want htClient(%d)", got, htClient)
+	}
+	if got := hitTestSettingsTitlebar(300, 20, 1000, 96, false); got != htCaption {
+		t.Fatalf("middle titlebar hit = %d, want htCaption(%d)", got, htCaption)
+	}
+	if got := hitTestSettingsTitlebar(980, 20, 1000, 96, false); got != htClient {
+		t.Fatalf("right close hit = %d, want htClient(%d)", got, htClient)
+	}
+	if got := hitTestSettingsTitlebar(300, 2, 1000, 96, false); got != htTop {
+		t.Fatalf("top resize hit = %d, want htTop(%d)", got, htTop)
+	}
+	if got := hitTestSettingsTitlebar(300, 2, 1000, 96, true); got != htCaption {
+		t.Fatalf("maximized top hit = %d, want htCaption(%d)", got, htCaption)
 	}
 }

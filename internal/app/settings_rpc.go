@@ -23,6 +23,7 @@ import (
 type rpcRequest struct {
 	ID     int64           `json:"id"`
 	Type   string          `json:"type,omitempty"`
+	Page   string          `json:"page,omitempty"`
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
 }
@@ -40,25 +41,28 @@ type rpcEvent struct {
 }
 
 type uiStateSnapshot struct {
-	Version        string           `json:"version"`
-	ThemeMode      string           `json:"themeMode"`
-	Theme          string           `json:"theme"`
-	MicaSupported  bool             `json:"micaSupported"`
-	Backdrop       string           `json:"backdrop"`
-	ActiveBackdrop string           `json:"activeBackdrop"`
-	IsComposition  bool             `json:"isComposition"`
-	InitialPage    string           `json:"initialPage"`
-	Power          uiPowerState     `json:"power"`
-	Charge         uiChargeState    `json:"charge"`
-	Perf           uiPerfState      `json:"perf"`
-	USB            uiUSBState       `json:"usb"`
-	Flip           uiFlipState      `json:"flip"`
-	Display        uiDisplayState   `json:"display"`
-	Health         uiHealthState    `json:"health"`
-	AutoScene      uiAutoSceneState `json:"autoScene"`
-	Taskbar        uiTaskbarState   `json:"taskbar"`
-	Reminders      []uiReminderItem `json:"reminders"`
-	System         uiSystemState    `json:"system"`
+	Version          string           `json:"version"`
+	ThemeMode        string           `json:"themeMode"`
+	Theme            string           `json:"theme"`
+	MicaSupported    bool             `json:"micaSupported"`
+	Backdrop         string           `json:"backdrop"`
+	ActiveBackdrop   string           `json:"activeBackdrop"`
+	IsComposition    bool             `json:"isComposition"`
+	InitialPage      string           `json:"initialPage"`
+	SidebarCollapsed bool             `json:"sidebarCollapsed"`
+	DevMode          bool             `json:"devMode"`
+	Maximized        bool             `json:"maximized"`
+	Power            uiPowerState     `json:"power"`
+	Charge           uiChargeState    `json:"charge"`
+	Perf             uiPerfState      `json:"perf"`
+	USB              uiUSBState       `json:"usb"`
+	Flip             uiFlipState      `json:"flip"`
+	Display          uiDisplayState   `json:"display"`
+	Health           uiHealthState    `json:"health"`
+	AutoScene        uiAutoSceneState `json:"autoScene"`
+	Taskbar          uiTaskbarState   `json:"taskbar"`
+	Reminders        []uiReminderItem `json:"reminders"`
+	System           uiSystemState    `json:"system"`
 }
 
 type uiPowerState struct {
@@ -280,16 +284,19 @@ func keyToItemKind(s string) (sysmon.ItemKind, bool) {
 	}
 }
 
-func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activeBackdrop string, isComposition bool, initialPage string, upd uiUpdateState) uiStateSnapshot {
+func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activeBackdrop string, isComposition bool, initialPage string, sidebarCollapsed, devMode, maximized bool, upd uiUpdateState) uiStateSnapshot {
 	snap := uiStateSnapshot{
-		Version:        appVersion,
-		ThemeMode:      normalizeThemeMode(themeMode),
-		Theme:          theme,
-		MicaSupported:  micaSupported,
-		Backdrop:       normalizeBackdropMode(backdrop),
-		ActiveBackdrop: activeBackdrop,
-		IsComposition:  isComposition,
-		InitialPage:    initialPage,
+		Version:          appVersion,
+		ThemeMode:        normalizeThemeMode(themeMode),
+		Theme:            theme,
+		MicaSupported:    micaSupported,
+		Backdrop:         normalizeBackdropMode(backdrop),
+		ActiveBackdrop:   activeBackdrop,
+		IsComposition:    isComposition,
+		InitialPage:      initialPage,
+		SidebarCollapsed: sidebarCollapsed,
+		DevMode:          devMode,
+		Maximized:        maximized,
 	}
 
 	pwr := hw.GetSystemPowerInfo()
@@ -469,7 +476,57 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 	switch req.Method {
 	case "getState":
 		isComp := w.wv != nil && w.wv.IsComposition()
-		return collectUIState(w.themePref, w.currentTheme(), w.micaSupported, w.backdropPref, w.activeBackdrop, isComp, w.initialPage, w.getUpdateState()), nil
+		return collectUIState(w.themePref, w.currentTheme(), w.micaSupported, w.backdropPref, w.activeBackdrop, isComp, w.initialPage, w.sidebarCollapsed.Load(), w.devUIPath != "", isWindowZoomed(w.hwnd), w.getUpdateState()), nil
+
+	case "windowMinimize":
+		w.postUI(func() {
+			if w.hwnd != 0 {
+				procShowWindow.Call(w.hwnd, swMinimize)
+			}
+		})
+		return map[string]any{"ok": true}, nil
+
+	case "windowToggleMaximize":
+		w.postUI(func() {
+			if w.hwnd == 0 {
+				return
+			}
+			if isWindowZoomed(w.hwnd) {
+				procShowWindow.Call(w.hwnd, swRestore)
+			} else {
+				procShowWindow.Call(w.hwnd, swMaximize)
+			}
+		})
+		return map[string]any{"ok": true}, nil
+
+	case "windowClose":
+		w.postUI(func() {
+			if w.hwnd != 0 {
+				procPostMessageW.Call(w.hwnd, wmClose, 0, 0)
+			}
+		})
+		return map[string]any{"ok": true}, nil
+
+	case "windowStartDrag":
+		w.postUI(func() {
+			if w.hwnd != 0 {
+				procReleaseCapture.Call()
+				procSendMessageW.Call(w.hwnd, wmNcLButtonDown, htCaption, 0)
+			}
+		})
+		return map[string]any{"ok": true}, nil
+
+	case "setSidebarCollapsed":
+		var p struct {
+			Collapsed bool `json:"collapsed"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if err := w.setSidebarCollapsed(p.Collapsed); err != nil {
+			return nil, err
+		}
+		return map[string]any{"collapsed": p.Collapsed}, nil
 
 	case "setWindowTheme":
 		var p struct {
@@ -682,7 +739,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		cfg.ShowNet = p.ShowNet
 		cfg.ShowPerf = p.ShowPerf
 		cfg.ShowBattery = p.ShowBattery
-		cfg.BatteryAutoHide = p.BatteryAutoHide
+		cfg.BatteryAutoHide = true
 		if len(p.Order) == 3 {
 			var ord [3]sysmon.ItemKind
 			valid := true

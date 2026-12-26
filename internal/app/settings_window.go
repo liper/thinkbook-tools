@@ -13,7 +13,9 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"thinkbook-tools/internal/applog"
@@ -22,17 +24,85 @@ import (
 	"thinkbook-tools/internal/winreg"
 )
 
+const (
+	devUIEnvVar       = "THINKBOOK_DEV_UI"
+	devDefaultUIFile  = "internal/app/webui/index.html"
+	devWatchInterval  = 200 * time.Millisecond
+	devReloadDebounce = 80 * time.Millisecond
+)
+
+// resolveDevUIPath 解析开发模式热重载 HTML 路径。
+// 设置 THINKBOOK_DEV_UI=1/true 自动指向工作区 internal/app/webui/index.html，
+// 或直接指定任意本地 index.html 路径；未设置时返回空字符串（使用内置 embed 资源）。
+func resolveDevUIPath() string {
+	raw := strings.TrimSpace(os.Getenv(devUIEnvVar))
+	if raw == "" || raw == "0" || strings.EqualFold(raw, "false") {
+		return ""
+	}
+	if raw == "1" || strings.EqualFold(raw, "true") {
+		if abs, err := filepath.Abs(filepath.FromSlash(devDefaultUIFile)); err == nil {
+			return abs
+		}
+		return filepath.FromSlash(devDefaultUIFile)
+	}
+	if abs, err := filepath.Abs(raw); err == nil {
+		return abs
+	}
+	return raw
+}
+
+func readSettingsHTML(devUIPath string) (string, error) {
+	if devUIPath != "" {
+		b, err := os.ReadFile(devUIPath)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+	b, err := webuiFS.ReadFile("webui/index.html")
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func prepareSettingsHTML(raw, theme, backdrop string, sidebarCollapsed bool) string {
+	sidebar := "expanded"
+	if sidebarCollapsed {
+		sidebar = "collapsed"
+	}
+	if backdrop == "" {
+		backdrop = "solid"
+	}
+	attrs := fmt.Sprintf(`<html lang="zh-CN" data-theme="%s" data-backdrop="%s" data-sidebar="%s">`, theme, backdrop, sidebar)
+	return strings.Replace(raw, `<html lang="zh-CN">`, attrs, 1)
+}
+
 //go:embed webui/index.html
 var webuiFS embed.FS
 
 const (
-	wsOverlappedWindow = 0x00CF0000
-	wsClipChildren     = 0x02000000
+	wsCaption      = 0x00C00000
+	wsThickFrame   = 0x00040000
+	wsMinimizeBox  = 0x00020000
+	wsMaximizeBox  = 0x00010000
+	wsClipChildren = 0x02000000
+	wsExAppWindow  = 0x00040000
+
+	// 保留 WS_CAPTION 以避免无标题栏厚边框在 Win11 下出现顶部白条，
+	// 仅去掉 WS_SYSMENU 以阻止 DWM 在透明亚克力/云母底层透出原生三键重影；
+	// 保留 WS_THICKFRAME / WS_MINIMIZEBOX / WS_MAXIMIZEBOX 支持缩放、Aero Snap 与窗口动画。
+	settingsWindowStyle = wsCaption | wsThickFrame | wsMinimizeBox | wsMaximizeBox | wsClipChildren
 
 	wmSize          = 0x0005
 	wmMove          = 0x0003
 	wmGetMinMaxInfo = 0x0024
 	wmSetIcon       = 0x0080
+	wmNcCalcSize    = 0x0083
+	wmNcHitTest     = 0x0084
+	wmNcLButtonDown = 0x00A1
+	wmSysKeyDown    = 0x0104
+	vkF4            = 0x73
 	wmLButtonUpMsg  = 0x0202
 	wmRButtonUpMsg  = 0x0205
 	wmRButtonDblClk = 0x0206
@@ -44,7 +114,25 @@ const (
 	iconSmall = 0
 	iconBig   = 1
 
-	dwmsbtMainWindow = 2 // Windows 11 Mica
+	swMaximize = 3
+	swMinimize = 6
+
+	sizeMaximized = 2
+
+	swpFrameChanged = 0x0020
+
+	smCxSizeFrame    = 32
+	smCySizeFrame    = 33
+	smCxPaddedBorder = 92
+
+	htCaption  = 2
+	htTop      = 12
+	htTopLeft  = 13
+	htTopRight = 14
+
+	dwmwaWindowCornerPreference = 33
+	dwmwcpRound                 = 2
+	dwmsbtMainWindow            = 2 // Windows 11 Mica
 
 	blackBrushIndex = 4 // BLACK_BRUSH
 
@@ -55,19 +143,83 @@ const (
 	timerSettingsShowFallbackID = 101
 	timerSettingsPollID         = 102
 
-	settingsDefaultWidthDIP   = 1000
-	settingsDefaultHeightDIP  = 680
-	settingsMinWidthDIP       = 700
-	settingsMinHeightDIP      = 520
-	settingsMaxSavedWidthDIP  = 3840
-	settingsMaxSavedHeightDIP = 2160
+	settingsDefaultWidthDIP      = 1000
+	settingsDefaultHeightDIP     = 680
+	settingsMinWidthDIP          = 700
+	settingsMinHeightDIP         = 520
+	settingsMaxSavedWidthDIP     = 3840
+	settingsMaxSavedHeightDIP    = 2160
+	settingsTitlebarHeightDIP    = 40
+	settingsTitlebarLeftSafeDIP  = 54
+	settingsTitlebarRightSafeDIP = 138
+	settingsTopResizeDIP         = 5
+	settingsTopCornerResizeDIP   = 8
 )
 
 var (
 	procGetClientRect      = modUser32.NewProc("GetClientRect")
 	procGetWindowPlacement = modUser32.NewProc("GetWindowPlacement")
+	procIsZoomed           = modUser32.NewProc("IsZoomed")
 	procGetStockObject     = modGdi32.NewProc("GetStockObject")
 )
+
+type ncCalcSizeParams struct {
+	Rgrc  [3]rect
+	Lppos uintptr
+}
+
+func settingsFrameThickness(dpi int) (int32, int32) {
+	if dpi <= 0 {
+		dpi = 96
+	}
+	var cx, cy, pad int32
+	if procGetSystemMetricsForDpi.Find() == nil {
+		v, _, _ := procGetSystemMetricsForDpi.Call(smCxSizeFrame, uintptr(dpi))
+		cx = int32(v)
+		v, _, _ = procGetSystemMetricsForDpi.Call(smCySizeFrame, uintptr(dpi))
+		cy = int32(v)
+		v, _, _ = procGetSystemMetricsForDpi.Call(smCxPaddedBorder, uintptr(dpi))
+		pad = int32(v)
+	} else {
+		v, _, _ := procGetSystemMetrics.Call(smCxSizeFrame)
+		cx = int32(v)
+		v, _, _ = procGetSystemMetrics.Call(smCySizeFrame)
+		cy = int32(v)
+		v, _, _ = procGetSystemMetrics.Call(smCxPaddedBorder)
+		pad = int32(v)
+	}
+	return cx + pad, cy + pad
+}
+
+func isWindowZoomed(hwnd uintptr) bool {
+	if hwnd == 0 || procIsZoomed.Find() != nil {
+		return false
+	}
+	ret, _, _ := procIsZoomed.Call(hwnd)
+	return ret != 0
+}
+
+func hitTestSettingsTitlebar(clientX, clientY, clientW int32, dpi int, maximized bool) uintptr {
+	if !maximized && clientY >= 0 && clientY < scaleDIP(settingsTopResizeDIP, dpi) {
+		cornerW := scaleDIP(settingsTopCornerResizeDIP, dpi)
+		if clientX < cornerW {
+			return htTopLeft
+		}
+		if clientX >= clientW-cornerW {
+			return htTopRight
+		}
+		return htTop
+	}
+	if clientY >= 0 && clientY < scaleDIP(settingsTitlebarHeightDIP, dpi) {
+		leftSafe := scaleDIP(settingsTitlebarLeftSafeDIP, dpi)
+		rightSafe := scaleDIP(settingsTitlebarRightSafeDIP, dpi)
+		if clientX < leftSafe || clientX >= clientW-rightSafe {
+			return htClient
+		}
+		return htCaption
+	}
+	return htClient
+}
 
 type windowPlacement struct {
 	Length           uint32
@@ -217,6 +369,31 @@ func saveWindowBackdrop(mode string) error {
 	return key.SetStringValue("Backdrop", mode)
 }
 
+func loadSidebarCollapsed() bool {
+	key, err := winreg.Open(winreg.CurrentUser, uiRegPath, false)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	if v, ok := key.GetDWORD("SidebarCollapsed"); ok {
+		return v != 0
+	}
+	return false
+}
+
+func saveSidebarCollapsed(collapsed bool) error {
+	key, err := winreg.Create(winreg.CurrentUser, uiRegPath, true)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	var v uint32
+	if collapsed {
+		v = 1
+	}
+	return key.SetDWORD("SidebarCollapsed", v)
+}
+
 type minMaxInfo struct {
 	Reserved     point
 	MaxSize      point
@@ -233,17 +410,22 @@ type settingsTrackMouseEvent struct {
 }
 
 type settingsWindow struct {
-	hwnd           uintptr
-	dpi            int
-	themePref      string // 用户偏好：system / light / dark
-	backdropPref   string // 用户偏好：acrylic / mica / solid
-	activeBackdrop string // 实际生效：acrylic / mica / solid
-	micaSupported  bool   // 系统是否支持 Win11 DWM SystemBackdrop
-	shown          bool
-	sizeSaved      bool
-	initialPage    string
-	trackingMouse  bool
-	curCursor      uintptr
+	hwnd             uintptr
+	dpi              int
+	themePref        string // 用户偏好：system / light / dark
+	backdropPref     string // 用户偏好：acrylic / mica / solid
+	activeBackdrop   string // 实际生效：acrylic / mica / solid
+	micaSupported    bool   // 系统是否支持 Win11 DWM SystemBackdrop
+	shown            bool
+	sizeSaved        bool
+	initialPage      string
+	sidebarCollapsed atomic.Bool
+	trackingMouse    bool
+	curCursor        uintptr
+
+	devUIPath   string
+	devStopCh   chan struct{}
+	devStopOnce sync.Once
 
 	wv *webview2.WebView
 
@@ -323,6 +505,8 @@ func (w *settingsWindow) applyWindowBackdropAndTheme() {
 	active := "solid"
 	if procDwmSetWindowAttribute.Find() == nil {
 		procDwmSetWindowAttribute.Call(w.hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&dark)), 4)
+		cornerPref := uint32(dwmwcpRound)
+		procDwmSetWindowAttribute.Call(w.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&cornerPref)), 4)
 
 		if pref != "solid" && (compReady || w.wv == nil) {
 			var dwmType uint32 = dwmsbtTransientWindow // Acrylic (3)
@@ -346,8 +530,9 @@ func (w *settingsWindow) applyWindowBackdropAndTheme() {
 			none := uint32(dwmsbtNone)
 			procDwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&none)), 4)
 			if procDwmExtendFrameIntoClientArea.Find() == nil {
-				zero := dwmMargins{}
-				procDwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&zero)))
+				// 保留 1px 顶部 DWM 帧扩展，使纯色无边框模式下仍具备原生圆角与窗口阴影。
+				margins := dwmMargins{Top: 1}
+				procDwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&margins)))
 			}
 		}
 	}
@@ -416,6 +601,87 @@ func (w *settingsWindow) setBackdropMode(mode string) (string, error) {
 		done <- w.activeBackdrop
 	})
 	return <-done, nil
+}
+
+func (w *settingsWindow) setSidebarCollapsed(collapsed bool) error {
+	if err := saveSidebarCollapsed(collapsed); err != nil {
+		return err
+	}
+	w.sidebarCollapsed.Store(collapsed)
+	return nil
+}
+
+func (w *settingsWindow) stopDevWatcher() {
+	w.devStopOnce.Do(func() {
+		if w.devStopCh != nil {
+			close(w.devStopCh)
+		}
+	})
+}
+
+func (w *settingsWindow) startDevUIWatcher() {
+	if w.devUIPath == "" {
+		return
+	}
+	w.devStopCh = make(chan struct{})
+	path := w.devUIPath
+	stopCh := w.devStopCh
+
+	go func() {
+		defer recoverAndLogPanic("settings-dev-watcher")
+		var lastMod time.Time
+		var lastSize int64 = -1
+		if st, err := os.Stat(path); err == nil {
+			lastMod = st.ModTime()
+			lastSize = st.Size()
+		}
+
+		ticker := time.NewTicker(devWatchInterval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				st, err := os.Stat(path)
+				if err != nil {
+					continue
+				}
+				if st.ModTime().Equal(lastMod) && st.Size() == lastSize {
+					continue
+				}
+				// 防抖：等待编辑器完成写入/原子替换
+				select {
+				case <-stopCh:
+					return
+				case <-time.After(devReloadDebounce):
+				}
+				if st2, err2 := os.Stat(path); err2 == nil {
+					st = st2
+				}
+				rawBytes, err := os.ReadFile(path)
+				if err != nil || len(rawBytes) == 0 {
+					continue
+				}
+				lastMod = st.ModTime()
+				lastSize = st.Size()
+				rawHTML := string(rawBytes)
+				applog.Infof("ui", "dev hot-reload: %s (%d bytes)", path, len(rawBytes))
+				fmt.Printf("[dev %s] WebUI 热重载 (%d bytes)\n", time.Now().Format("15:04:05"), len(rawBytes))
+				w.postUI(func() {
+					if w.wv == nil || !w.wv.IsReady() {
+						return
+					}
+					rendered := prepareSettingsHTML(rawHTML, w.currentTheme(), w.activeBackdrop, w.sidebarCollapsed.Load())
+					if err := w.wv.NavigateToString(rendered); err != nil {
+						applog.Warnf("ui", "dev hot-reload failed: %v", err)
+						fmt.Fprintf(os.Stderr, "[dev] WebUI 热重载失败: %v\n", err)
+					}
+				})
+			}
+		}
+	}()
 }
 
 func (w *settingsWindow) forwardMouseMessage(hwnd uintptr, message uint32, wParam, lParam uintptr) bool {
@@ -537,10 +803,13 @@ func (w *settingsWindow) pushStateAsync() {
 	activeBackdrop := w.activeBackdrop
 	isComp := w.wv != nil && w.wv.IsComposition()
 	page := w.initialPage
+	sidebarCollapsed := w.sidebarCollapsed.Load()
+	devMode := w.devUIPath != ""
+	maximized := isWindowZoomed(w.hwnd)
 	upd := w.getUpdateState()
 	go func() {
 		defer recoverAndLogPanic("settings-push-state")
-		snap := collectUIState(themeMode, theme, mica, backdrop, activeBackdrop, isComp, page, upd)
+		snap := collectUIState(themeMode, theme, mica, backdrop, activeBackdrop, isComp, page, sidebarCollapsed, devMode, maximized, upd)
 		w.postUI(func() {
 			w.sendJSON(rpcEvent{Event: "stateChanged", Data: snap})
 		})
@@ -555,6 +824,10 @@ func (w *settingsWindow) onWebMessage(raw string) {
 	}
 	if req.Type == "ready" {
 		w.revealWindow()
+		return
+	}
+	if req.Type == "pageChanged" && req.Page != "" {
+		w.initialPage = pageIDToName(pageNameToID(req.Page))
 		return
 	}
 	if req.Method == "" {
@@ -573,12 +846,16 @@ func (w *settingsWindow) onWebMessage(raw string) {
 	}(req)
 }
 
-func webviewUserDataDir() string {
+func webviewUserDataDir(devMode bool) string {
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
 		base = os.TempDir()
 	}
-	dir := filepath.Join(base, "ThinkBookTools", "WebView2")
+	sub := "WebView2"
+	if devMode {
+		sub = "WebView2Dev"
+	}
+	dir := filepath.Join(base, "ThinkBookTools", sub)
 	_ = os.MkdirAll(dir, 0o755)
 	return dir
 }
@@ -625,8 +902,53 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 			w.drainUI()
 			return 0
 
+		case wmNcCalcSize:
+			if wParam != 0 && lParam != 0 {
+				params := (*ncCalcSizeParams)(*(*unsafe.Pointer)(unsafe.Pointer(&lParam)))
+				if isWindowZoomed(hwnd) {
+					if procMonitorFromWindow.Find() == nil {
+						if hMon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest); hMon != 0 {
+							var mi monitorInfo
+							mi.CbSize = uint32(unsafe.Sizeof(mi))
+							if ret, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); ret != 0 {
+								params.Rgrc[0] = mi.RcWork
+								return 0
+							}
+						}
+					}
+					padX, padY := settingsFrameThickness(w.dpi)
+					params.Rgrc[0].Left += padX
+					params.Rgrc[0].Right -= padX
+					params.Rgrc[0].Top += padY
+					params.Rgrc[0].Bottom -= padY
+					return 0
+				}
+				padX, padY := settingsFrameThickness(w.dpi)
+				params.Rgrc[0].Left += padX
+				params.Rgrc[0].Right -= padX
+				params.Rgrc[0].Bottom -= padY
+				return 0
+			}
+
+		case wmNcHitTest:
+			defHit, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+			if defHit != htClient {
+				return defHit
+			}
+			pt := point{
+				X: int32(int16(lParam & 0xFFFF)),
+				Y: int32(int16((lParam >> 16) & 0xFFFF)),
+			}
+			procScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+			var rc rect
+			procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+			return hitTestSettingsTitlebar(pt.X, pt.Y, rc.Right-rc.Left, w.dpi, isWindowZoomed(hwnd))
+
 		case wmSize:
 			w.syncWebViewBounds()
+			w.sendJSON(rpcEvent{Event: "windowStateChanged", Data: map[string]any{
+				"maximized": wParam == sizeMaximized || isWindowZoomed(hwnd),
+			}})
 			return 0
 
 		case wmMove:
@@ -640,6 +962,18 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 				mmi := (*minMaxInfo)(*(*unsafe.Pointer)(unsafe.Pointer(&lParam)))
 				mmi.MinTrackSize.X = scaleDIP(settingsMinWidthDIP, w.dpi)
 				mmi.MinTrackSize.Y = scaleDIP(settingsMinHeightDIP, w.dpi)
+				if procMonitorFromWindow.Find() == nil {
+					if hMon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest); hMon != 0 {
+						var mi monitorInfo
+						mi.CbSize = uint32(unsafe.Sizeof(mi))
+						if ret, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); ret != 0 {
+							mmi.MaxPosition.X = mi.RcWork.Left - mi.RcMonitor.Left
+							mmi.MaxPosition.Y = mi.RcWork.Top - mi.RcMonitor.Top
+							mmi.MaxSize.X = mi.RcWork.Right - mi.RcWork.Left
+							mmi.MaxSize.Y = mi.RcWork.Bottom - mi.RcWork.Top
+						}
+					}
+				}
 				return 0
 			}
 
@@ -681,9 +1015,13 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 			}
 
 		case wmActivate:
-			if uint16(wParam&0xFFFF) != waInactive && w.wv != nil && w.wv.IsComposition() {
+			active := uint16(wParam&0xFFFF) != waInactive
+			if active && w.wv != nil && w.wv.IsComposition() {
 				w.wv.MoveFocus()
 			}
+			w.sendJSON(rpcEvent{Event: "windowStateChanged", Data: map[string]any{
+				"active": active,
+			}})
 
 		case wmSetCursor:
 			if w.wv != nil && w.wv.IsComposition() && uint16(lParam&0xFFFF) == htClient {
@@ -724,11 +1062,18 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 				return 0
 			}
 
+		case wmSysKeyDown:
+			if wParam == vkF4 {
+				procPostMessageW.Call(hwnd, wmClose, 0, 0)
+				return 0
+			}
+
 		case wmClose:
 			w.persistCurrentWindowSize()
 
 		case wmDestroy:
 			w.persistCurrentWindowSize()
+			w.stopDevWatcher()
 			procKillTimer.Call(hwnd, timerSettingsShowFallbackID)
 			procKillTimer.Call(hwnd, timerSettingsPollID)
 			if w.wv != nil {
@@ -772,15 +1117,15 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 	}
 	defer uninitCOM()
 
-	htmlBytes, err := webuiFS.ReadFile("webui/index.html")
+	devUIPath := resolveDevUIPath()
+	htmlContent, err := readSettingsHTML(devUIPath)
 	if err != nil {
-		showMessageBox("ThinkBook Tools", "加载内置界面资源失败：\n"+err.Error(), mbOK|mbIconError)
+		showMessageBox("ThinkBook Tools", "加载界面资源失败：\n"+err.Error(), mbOK|mbIconError)
 		return 1
 	}
-	htmlContent := string(htmlBytes)
 	savedThemeMode := loadWindowThemeMode()
 	initTheme := resolveEffectiveTheme(savedThemeMode)
-	htmlContent = strings.Replace(htmlContent, `<html lang="zh-CN">`, `<html lang="zh-CN" data-theme="`+initTheme+`">`, 1)
+	savedSidebarCollapsed := loadSidebarCollapsed()
 
 	work, dpi := settingsWorkAreaAndDPI()
 	initWDIP, initHDIP := loadSavedWindowSizeDIP()
@@ -801,8 +1146,12 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 	defer DestroyIconHandle(smallIcon)
 
 	hInst, _, _ := procGetModuleHandleW.Call(0)
-	clsName, _ := syscall.UTF16PtrFromString(settingsWindowClassName)
-	title, _ := syscall.UTF16PtrFromString("ThinkBook Tools")
+	clsName, _ := syscall.UTF16PtrFromString(currentSettingsWindowClassName())
+	titleText := "ThinkBook Tools"
+	if devUIPath != "" {
+		titleText = "ThinkBook Tools [DEV]"
+	}
+	title, _ := syscall.UTF16PtrFromString(titleText)
 	cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
 
 	blackBrush, _, _ := procGetStockObject.Call(blackBrushIndex)
@@ -830,15 +1179,20 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		backdropPref:   loadWindowBackdrop(),
 		activeBackdrop: "solid",
 		initialPage:    page,
+		devUIPath:      devUIPath,
 	}
+	sw.sidebarCollapsed.Store(savedSidebarCollapsed)
 	activeSettingsWin = sw
-	defer func() { activeSettingsWin = nil }()
+	defer func() {
+		sw.stopDevWatcher()
+		activeSettingsWin = nil
+	}()
 
 	hwnd, _, err := procCreateWindowExW.Call(
-		0,
+		uintptr(wsExAppWindow),
 		uintptr(unsafe.Pointer(clsName)),
 		uintptr(unsafe.Pointer(title)),
-		uintptr(wsOverlappedWindow|wsClipChildren),
+		uintptr(settingsWindowStyle),
 		uintptr(posX), uintptr(posY), uintptr(winW), uintptr(winH),
 		0, 0, hInst, 0,
 	)
@@ -849,15 +1203,16 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 	sw.hwnd = hwnd
 	procSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigIcon)
 	procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallIcon)
+	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, uintptr(swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate))
 
 	sw.applyWindowBackdropAndTheme()
 
 	var clientRC rect
 	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&clientRC)))
 
-	devTools := os.Getenv("THINKBOOK_WEBVIEW2_DEVTOOLS") == "1"
+	devTools := os.Getenv("THINKBOOK_WEBVIEW2_DEVTOOLS") == "1" || devUIPath != ""
 	wv, err := webview2.CreateAsync(hwnd, webview2.Options{
-		UserDataFolder:     webviewUserDataDir(),
+		UserDataFolder:     webviewUserDataDir(devUIPath != ""),
 		InitialBounds:      webview2.Rect{Left: clientRC.Left, Top: clientRC.Top, Right: clientRC.Right, Bottom: clientRC.Bottom},
 		UseComposition:     true,
 		TransparentBg:      false,
@@ -876,12 +1231,14 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 			}
 			sw.applyWindowBackdropAndTheme()
 			sw.syncWebViewBounds()
-			renderedHTML := strings.Replace(htmlContent, `data-theme="`+initTheme+`"`, `data-theme="`+initTheme+`" data-backdrop="`+sw.activeBackdrop+`"`, 1)
+			renderedHTML := prepareSettingsHTML(htmlContent, initTheme, sw.activeBackdrop, savedSidebarCollapsed)
 			if navErr := w.NavigateToString(renderedHTML); navErr != nil {
 				applog.Warnf("ui", "NavigateToString failed: %v", navErr)
 				showMessageBox("ThinkBook Tools", "加载界面失败：\n"+navErr.Error(), mbOK|mbIconError)
 				procDestroyWindow.Call(hwnd)
+				return
 			}
+			sw.startDevUIWatcher()
 		},
 		OnError: func(e error) {
 			applog.Warnf("ui", "WebView2 init error: %v", e)

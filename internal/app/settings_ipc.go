@@ -110,13 +110,20 @@ func notifyTrayReload(mask uintptr) {
 	}
 }
 
+func currentSettingsWindowClassName() string {
+	if resolveDevUIPath() != "" {
+		return settingsWindowClassName + "Dev"
+	}
+	return settingsWindowClassName
+}
+
 // notifySettingsWindowReload 通知已打开的独立设置窗口刷新实时状态。
 func notifySettingsWindowReload(mask uintptr) {
 	ensureIPCMessages()
 	if ipcReloadMsg == 0 {
 		return
 	}
-	if hwnd := findWindowByClass(settingsWindowClassName); hwnd != 0 {
+	if hwnd := findWindowByClass(currentSettingsWindowClassName()); hwnd != 0 {
 		procPostMessageW.Call(hwnd, uintptr(ipcReloadMsg), mask, 0)
 	}
 }
@@ -124,7 +131,7 @@ func notifySettingsWindowReload(mask uintptr) {
 // focusExistingSettingsWindow 若独立设置窗口已打开，则将其恢复置顶并跳转到目标页。
 func focusExistingSettingsWindow(page string) bool {
 	ensureIPCMessages()
-	hwnd := findWindowByClass(settingsWindowClassName)
+	hwnd := findWindowByClass(currentSettingsWindowClassName())
 	if hwnd == 0 {
 		return false
 	}
@@ -142,7 +149,7 @@ func focusExistingSettingsWindow(page string) bool {
 
 // closeSettingsWindow 通知已打开的独立设置窗口优雅关闭（托盘退出时调用）。
 func closeSettingsWindow() {
-	if hwnd := findWindowByClass(settingsWindowClassName); hwnd != 0 {
+	if hwnd := findWindowByClass(currentSettingsWindowClassName()); hwnd != 0 {
 		procPostMessageW.Call(hwnd, wmClose, 0, 0)
 	}
 }
