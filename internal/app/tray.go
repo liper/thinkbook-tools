@@ -221,6 +221,8 @@ type trayApp struct {
 	hwnd                   uintptr
 	taskbarCreatedID       uint32
 	appIcon                uintptr
+	appIconSize            int
+	appIconLight           bool
 	state                  hw.BatteryModeInfo
 	nightCharge            hw.NightChargeInfo
 	perf                   hw.PerfModeInfo
@@ -347,8 +349,11 @@ func runTray() (retErr error) {
 	if trayIconSize < 32 {
 		trayIconSize = 32
 	}
+	trayLight := isTaskbarLightTheme()
 	app := &trayApp{
-		appIcon: CreateAppIcon(trayIconSize),
+		appIcon:      CreateAppIconForTheme(trayIconSize, trayLight),
+		appIconSize:  trayIconSize,
+		appIconLight: trayLight,
 	}
 	defer DestroyIconHandle(app.appIcon)
 	globalTray = app
@@ -479,6 +484,8 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmSettingChange, wmDwmColorizationColorChanged:
 			applog.Debugf("tray", "theme/setting change message=0x%X", message)
+			app.ensureAppIconTheme()
+			app.updateTrayIcon("", "", 0)
 			if app.taskbarMon != nil {
 				app.taskbarMon.OnThemeChanged()
 			}
@@ -702,6 +709,25 @@ func (a *trayApp) currentIcon() uintptr {
 	return a.appIcon
 }
 
+// ensureAppIconTheme 在任务栏深浅色变化时重绘托盘图标（浅色底换深色描边）。
+func (a *trayApp) ensureAppIconTheme() {
+	light := isTaskbarLightTheme()
+	if light == a.appIconLight {
+		return
+	}
+	hIcon := CreateAppIconForTheme(a.appIconSize, light)
+	if hIcon == 0 {
+		return
+	}
+	old := a.appIcon
+	a.appIcon = hIcon
+	a.appIconLight = light
+	if old != 0 {
+		DestroyIconHandle(old)
+	}
+	applog.Infof("tray", "taskbar theme changed (light=%v), tray icon re-rendered", light)
+}
+
 func (a *trayApp) addTrayIcon() error {
 	var nid notifyIconData
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
@@ -720,6 +746,7 @@ func (a *trayApp) addTrayIcon() error {
 }
 
 func (a *trayApp) updateTrayIcon(balloonTitle, balloonText string, balloonFlags uint32) {
+	a.ensureAppIconTheme()
 	var nid notifyIconData
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
 	nid.HWnd = a.hwnd
@@ -816,7 +843,7 @@ func (a *trayApp) showContextMenu() {
 	)
 
 	iconSize := getSmallIconSizeForWindow(a.hwnd)
-	appBmp := CreateAppMenuBitmap(iconSize)
+	appBmp := CreateAppMenuBitmapForTheme(iconSize, !isWindowsAppsDarkTheme())
 	healthBmp := CreateBatteryHealthMenuBitmap(a.health.HealthPercent, a.healthErr == nil, iconSize)
 	chargeBmp := CreateChargeMenuBitmap(a.state.Mode, iconSize)
 	perfBmp := CreatePerfMenuBitmap(a.perf.Mode, iconSize)

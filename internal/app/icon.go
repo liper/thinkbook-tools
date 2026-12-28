@@ -154,6 +154,31 @@ func CreateAppMenuBitmap(size int) uintptr {
 	return createPARGBBitmap(size, drawAppIcon)
 }
 
+// CreateAppIconForTheme 按背景深浅创建应用主图标：light=true 使用深色描边，保证浅色任务栏可辨识。
+func CreateAppIconForTheme(size int, light bool) uintptr {
+	if size <= 0 {
+		size = 32
+	}
+	stroke := iconStrokeOnDark
+	if light {
+		stroke = iconStrokeOnLight
+	}
+	return createIconFromDrawer(size, func(img *image.NRGBA) {
+		drawAppIconWithStroke(img, stroke, rgba{})
+	})
+}
+
+// CreateAppMenuBitmapForTheme 按菜单背景深浅创建应用主图标位图。
+func CreateAppMenuBitmapForTheme(size int, light bool) uintptr {
+	stroke := iconStrokeOnDark
+	if light {
+		stroke = iconStrokeOnLight
+	}
+	return createPARGBBitmap(size, func(img *image.NRGBA) {
+		drawAppIconWithStroke(img, stroke, rgba{})
+	})
+}
+
 // CreateChargeMenuBitmap 创建菜单用的充电模式（电池）图标 32-bit PARGB 位图。
 func CreateChargeMenuBitmap(mode hw.ChargeMode, size int) uintptr {
 	return createPARGBBitmap(size, func(img *image.NRGBA) {
@@ -314,71 +339,52 @@ func pointInPolygon(px, py float64, poly [][2]float64) bool {
 	return inside
 }
 
-// ---------- 1. 应用主图标：ThinkBook 电源与性能控制徽章 ----------
+// ---------- 1. 应用主图标：ThinkBook 显示器 + 蓝色 T 徽标（透明背景，与标题栏图标原始样式一致） ----------
 
-var appBoltPoly = [][2]float64{
-	{0.555, 0.215},
-	{0.315, 0.545},
-	{0.475, 0.545},
-	{0.425, 0.785},
-	{0.685, 0.445},
-	{0.520, 0.445},
-}
+// 线稿配色：深色底用浅描边，浅色底用深板岩描边，T 字恒为天青蓝。
+var (
+	iconStrokeOnDark  = rgba{241, 245, 249, 255}
+	iconStrokeOnLight = rgba{30, 41, 59, 255}
+	iconAccentColor   = rgba{56, 189, 248, 255}
+	iconFileHalo      = rgba{15, 23, 42, 150} // 内嵌文件图标淡描边：深色底隐形，浅色底提供对比
+)
 
-func drawAppIcon(img *image.NRGBA) {
-	topBg := rgba{30, 41, 59, 255} // 深板岩蓝
-	botBg := rgba{15, 23, 42, 255} // 午夜蓝
-	rimLight := rgba{226, 232, 240, 235}
-	rimDark := rgba{71, 85, 105, 255}
-	ringColor := rgba{56, 189, 248, 225} // 亮天青能量环
-	boltTop := rgba{125, 211, 252, 255}
-	boltBot := rgba{59, 130, 246, 255}
-	redDot := rgba{239, 68, 68, 255} // Think 系列标志红点
-	redDotHalo := rgba{254, 202, 202, 220}
+func drawAppIconWithStroke(img *image.NRGBA, stroke, halo rgba) {
+	// 归一化几何取自 webui/index.html 标题栏 SVG（viewBox 0 0 20 20，坐标 /20）
+	scx, scy := 0.5, 0.42    // 屏幕中心
+	shx, shy := 0.325, 0.245 // 屏幕半宽/半高
+	sr := 0.09               // 屏幕圆角
+	hw := 0.045              // 线宽略粗于 UI，保证小尺寸可读
+	hwHalo := hw + 0.022
 
 	renderSupersampled(img, func(u, v float64) rgba {
-		// 圆角方形底座，深浅任务栏均具高对比度
-		dBox := sdRoundedBox(u, v, 0.5, 0.5, 0.44, 0.44, 0.14)
-		if dBox > 0.025 {
-			return rgba{}
-		}
+		dScreen := math.Abs(sdRoundedBox(u, v, scx, scy, shx, shy, sr))
+		dBase := sdSegment(u, v, 0.09, 0.80, 0.91, 0.80)
+		dTH := sdSegment(u, v, 0.38, 0.34, 0.62, 0.34)
+		dTV := sdSegment(u, v, 0.50, 0.34, 0.50, 0.535)
 
 		var out rgba
-		if dBox <= 0 {
-			// 外圈柔和浅描边
-			if dBox > -0.045 {
-				out = lerpColor(rimLight, rimDark, (u+v)*0.45)
-			} else {
-				out = lerpColor(topBg, botBg, v)
-			}
-
-			// 内圈微妙能量弧（右上方留缺口给 Think 红点）
-			distC := math.Hypot(u-0.5, v-0.5)
-			ang := math.Atan2(v-0.5, u-0.5) // [-pi, pi], 右上约 -pi/4
-			if math.Abs(distC-0.315) <= 0.024 {
-				// 跳过右上角红点区域 (-1.15 .. -0.35 rad)
-				if ang < -1.18 || ang > -0.32 {
-					out = blendOver(out, ringColor)
-				}
-			}
-
-			// 居中清晰闪电能量标
-			if pointInPolygon(u, v, appBoltPoly) {
-				out = lerpColor(boltTop, boltBot, (v-0.2)/0.6)
-			}
-
-			// 右上角 Think 经典红点
-			dDot := math.Hypot(u-0.755, v-0.245)
-			if dDot <= 0.078 {
-				if dDot <= 0.062 {
-					out = redDot
-				} else {
-					out = blendOver(out, redDotHalo)
-				}
-			}
+		// 淡描边仅围绕白色线稿（蓝色 T 在深浅底上本身可见）
+		if halo.A > 0 && (dScreen <= hwHalo || dBase <= hwHalo) {
+			out = blendOver(out, halo)
+		}
+		if dScreen <= hw || dBase <= hw {
+			out = blendOver(out, stroke)
+		}
+		if dTH <= hw || dTV <= hw {
+			out = blendOver(out, iconAccentColor)
 		}
 		return out
 	})
+}
+
+func drawAppIcon(img *image.NRGBA) {
+	drawAppIconWithStroke(img, iconStrokeOnDark, rgba{})
+}
+
+// drawAppIconFile 供内嵌 .exe 文件图标使用：附加淡色外缘使线稿在浅色资源管理器背景也可辨识。
+func drawAppIconFile(img *image.NRGBA) {
+	drawAppIconWithStroke(img, iconStrokeOnDark, iconFileHalo)
 }
 
 // ---------- 2. 充电模式图标（沿用原 32x32 电池图标风格，并支持高分屏任意尺寸清晰渲染） ----------

@@ -423,6 +423,10 @@ type settingsWindow struct {
 	trackingMouse    bool
 	curCursor        uintptr
 
+	titleBigIcon   uintptr // 标题栏图标（随窗口深浅主题重绘）
+	titleSmallIcon uintptr
+	titleIconLight bool
+
 	devUIPath   string
 	devStopCh   chan struct{}
 	devStopOnce sync.Once
@@ -496,6 +500,22 @@ func (w *settingsWindow) applyWindowBackdropAndTheme() {
 	var dark uint32
 	if darkTheme {
 		dark = 1
+	}
+
+	// 主题切换时同步重绘标题栏图标描边颜色
+	if wantLight := !darkTheme; w.titleBigIcon != 0 && w.titleIconLight != wantLight {
+		nb := CreateAppIconForTheme(int(scaleDIP(32, w.dpi)), wantLight)
+		ns := CreateAppIconForTheme(int(scaleDIP(16, w.dpi)), wantLight)
+		if nb != 0 && ns != 0 {
+			DestroyIconHandle(w.titleBigIcon)
+			DestroyIconHandle(w.titleSmallIcon)
+			w.titleBigIcon, w.titleSmallIcon, w.titleIconLight = nb, ns, wantLight
+			procSendMessageW.Call(w.hwnd, wmSetIcon, iconBig, nb)
+			procSendMessageW.Call(w.hwnd, wmSetIcon, iconSmall, ns)
+		} else {
+			DestroyIconHandle(nb)
+			DestroyIconHandle(ns)
+		}
 	}
 
 	pref := normalizeBackdropMode(w.backdropPref)
@@ -1140,10 +1160,9 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 	posX := work.Left + ((work.Right-work.Left)-winW)/2
 	posY := work.Top + ((work.Bottom-work.Top)-winH)/2
 
-	bigIcon := CreateAppIcon(int(scaleDIP(32, dpi)))
-	smallIcon := CreateAppIcon(int(scaleDIP(16, dpi)))
-	defer DestroyIconHandle(bigIcon)
-	defer DestroyIconHandle(smallIcon)
+	iconLight := initTheme != "dark"
+	bigIcon := CreateAppIconForTheme(int(scaleDIP(32, dpi)), iconLight)
+	smallIcon := CreateAppIconForTheme(int(scaleDIP(16, dpi)), iconLight)
 
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	clsName, _ := syscall.UTF16PtrFromString(currentSettingsWindowClassName())
@@ -1182,6 +1201,13 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		devUIPath:      devUIPath,
 	}
 	sw.sidebarCollapsed.Store(savedSidebarCollapsed)
+	sw.titleBigIcon = bigIcon
+	sw.titleSmallIcon = smallIcon
+	sw.titleIconLight = iconLight
+	defer func() {
+		DestroyIconHandle(sw.titleBigIcon)
+		DestroyIconHandle(sw.titleSmallIcon)
+	}()
 	activeSettingsWin = sw
 	defer func() {
 		sw.stopDevWatcher()

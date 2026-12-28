@@ -110,7 +110,7 @@ func buildAppIconSysoAMD64() ([]byte, error) {
 	iconPNGs := make([][]byte, n)
 	for i, sz := range sizes {
 		img := image.NewNRGBA(image.Rect(0, 0, sz, sz))
-		drawAppIcon(img)
+		drawAppIconFile(img)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
 			return nil, err
