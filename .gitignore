@@ -21,3 +21,6 @@ desktop.ini
 *.swp
 *.swo
 *.tmp
+
+# Local-only hardware feature guide (not for repo)
+docs/驱动功能扫描与开发指导.md
