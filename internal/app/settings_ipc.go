@@ -33,6 +33,7 @@ const (
 	pageIDTaskbar  uintptr = 2
 	pageIDReminder uintptr = 3
 	pageIDSystem   uintptr = 4
+	pageIDBios     uintptr = 5
 
 	swShow    = 5
 	swRestore = 9
@@ -62,6 +63,8 @@ func ensureIPCMessages() {
 
 func pageNameToID(page string) uintptr {
 	switch strings.ToLower(strings.TrimSpace(page)) {
+	case "bios", "firmware":
+		return pageIDBios
 	case "scene", "autoscene":
 		return pageIDScene
 	case "taskbar", "monitor":
@@ -77,6 +80,8 @@ func pageNameToID(page string) uintptr {
 
 func pageIDToName(id uintptr) string {
 	switch id {
+	case pageIDBios:
+		return "bios"
 	case pageIDScene:
 		return "scene"
 	case pageIDTaskbar:
@@ -117,14 +122,16 @@ func currentSettingsWindowClassName() string {
 	return settingsWindowClassName
 }
 
-// notifySettingsWindowReload 通知已打开的独立设置窗口刷新实时状态。
+// notifySettingsWindowReload 通知已打开的独立设置窗口刷新实时状态（同时兼容正式与开发模式窗口，方便 UAC 提权子进程通知）。
 func notifySettingsWindowReload(mask uintptr) {
 	ensureIPCMessages()
 	if ipcReloadMsg == 0 {
 		return
 	}
-	if hwnd := findWindowByClass(currentSettingsWindowClassName()); hwnd != 0 {
-		procPostMessageW.Call(hwnd, uintptr(ipcReloadMsg), mask, 0)
+	for _, cls := range []string{settingsWindowClassName, settingsWindowClassName + "Dev"} {
+		if hwnd := findWindowByClass(cls); hwnd != 0 {
+			procPostMessageW.Call(hwnd, uintptr(ipcReloadMsg), mask, 0)
+		}
 	}
 }
 

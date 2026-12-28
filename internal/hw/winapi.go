@@ -11,7 +11,11 @@ import (
 var (
 	modAdvapi32 = syscall.NewLazyDLL("advapi32.dll")
 	modKernel32 = syscall.NewLazyDLL("kernel32.dll")
+	modMscms    = syscall.NewLazyDLL("mscms.dll")
+	modOle32    = syscall.NewLazyDLL("ole32.dll")
+	modOleAut32 = syscall.NewLazyDLL("oleaut32.dll")
 	modPowrProf = syscall.NewLazyDLL("powrprof.dll")
+	modRpcrt4   = syscall.NewLazyDLL("rpcrt4.dll")
 	modSetupAPI = syscall.NewLazyDLL("setupapi.dll")
 	modShell32  = syscall.NewLazyDLL("shell32.dll")
 	modUser32   = syscall.NewLazyDLL("user32.dll")

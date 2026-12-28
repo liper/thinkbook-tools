@@ -14,6 +14,9 @@ const (
 	qdcOnlyActivePaths                = 0x00000002
 	qdcVirtualRefreshRateAware        = 0x00000040
 	displayConfigDeviceInfoGetSrcName = 1
+	displayConfigDeviceInfoGetTgtName = 2
+	displayConfigDeviceInfoGetAdvClr  = 9
+	displayConfigDeviceInfoSetAdvClr  = 10
 	displayConfigOutputTechInternal   = 0x80000000
 	displayConfigModeInfoTypeTarget   = 2
 	displayConfigPathSupportVirtMode  = 0x00000008
@@ -39,6 +42,7 @@ var (
 	procQueryDisplayConfig          = modUser32.NewProc("QueryDisplayConfig")
 	procSetDisplayConfig            = modUser32.NewProc("SetDisplayConfig")
 	procDisplayConfigGetDeviceInfo  = modUser32.NewProc("DisplayConfigGetDeviceInfo")
+	procDisplayConfigSetDeviceInfo  = modUser32.NewProc("DisplayConfigSetDeviceInfo")
 	procEnumDisplayDevicesW         = modUser32.NewProc("EnumDisplayDevicesW")
 	procEnumDisplaySettingsW        = modUser32.NewProc("EnumDisplaySettingsW")
 	procChangeDisplaySettingsExW    = modUser32.NewProc("ChangeDisplaySettingsExW")
@@ -88,6 +92,29 @@ type displayConfigDeviceInfoHeader struct {
 type displayConfigSourceDeviceName struct {
 	Header            displayConfigDeviceInfoHeader
 	ViewGdiDeviceName [32]uint16
+}
+
+type displayConfigTargetDeviceName struct {
+	Header                        displayConfigDeviceInfoHeader
+	Flags                         uint32
+	OutputTechnology              uint32
+	EdidManufactureID             uint16
+	EdidProductCodeID             uint16
+	ConnectorInstance             uint32
+	MonitorFriendlyDeviceName     [64]uint16
+	MonitorDevicePath             [128]uint16
+}
+
+type displayConfigGetAdvancedColorInfo struct {
+	Header              displayConfigDeviceInfoHeader
+	Value               uint32
+	ColorEncoding       uint32
+	BitsPerColorChannel uint32
+}
+
+type displayConfigSetAdvancedColorState struct {
+	Header              displayConfigDeviceInfoHeader
+	EnableAdvancedColor uint32
 }
 
 type displayDeviceW struct {
@@ -143,6 +170,9 @@ type DisplayRefreshInfo struct {
 	AvailableHz           []uint32
 	LowHz                 uint32
 	HighHz                uint32
+	HDRSupported          bool
+	HDREnabled            bool
+	BitsPerColor          uint32
 }
 
 func (d DisplayRefreshInfo) SupportsMultiHz() bool {
@@ -264,7 +294,52 @@ func findInternalPathIndex(paths []displayConfigPathInfo) (idx int, isInternal b
 	return -1, false
 }
 
-func findInternalDisplayCCD() (devName string, isInternal bool, dynamicOn bool, physicalHz uint32) {
+func getPathTargetDevicePath(p displayConfigPathInfo) (monitorPath string, friendlyName string) {
+	if procDisplayConfigGetDeviceInfo.Find() != nil {
+		return "", ""
+	}
+	var tgt displayConfigTargetDeviceName
+	tgt.Header.Type = displayConfigDeviceInfoGetTgtName
+	tgt.Header.Size = uint32(unsafe.Sizeof(tgt))
+	tgt.Header.AdapterID = p.TargetInfo.AdapterID
+	tgt.Header.ID = p.TargetInfo.ID
+	if rc, _, _ := procDisplayConfigGetDeviceInfo.Call(uintptr(unsafe.Pointer(&tgt))); rc == 0 {
+		return syscall.UTF16ToString(tgt.MonitorDevicePath[:]), syscall.UTF16ToString(tgt.MonitorFriendlyDeviceName[:])
+	}
+	return "", ""
+}
+
+func getPathAdvancedColorInfo(p displayConfigPathInfo) (hdrSupported, hdrEnabled bool, bpc uint32) {
+	if procDisplayConfigGetDeviceInfo.Find() != nil {
+		return false, false, 0
+	}
+	var ac displayConfigGetAdvancedColorInfo
+	ac.Header.Type = displayConfigDeviceInfoGetAdvClr
+	ac.Header.Size = uint32(unsafe.Sizeof(ac))
+	ac.Header.AdapterID = p.TargetInfo.AdapterID
+	ac.Header.ID = p.TargetInfo.ID
+	if rc, _, _ := procDisplayConfigGetDeviceInfo.Call(uintptr(unsafe.Pointer(&ac))); rc == 0 {
+		return (ac.Value & 1) != 0, (ac.Value & 2) != 0, ac.BitsPerColorChannel
+	}
+	return false, false, 0
+}
+
+func findInternalMonitorTarget() (adapterID luid, sourceID uint32, targetID uint32, gdiDevName string, devicePath string, friendlyName string, isInternal bool, ok bool) {
+	paths, _, err := queryActiveDisplayCCD(qdcOnlyActivePaths)
+	if err != nil {
+		return luid{}, 0, 0, "", "", "", false, false
+	}
+	idx, internal := findInternalPathIndex(paths)
+	if idx < 0 {
+		return luid{}, 0, 0, "", "", "", false, false
+	}
+	p := paths[idx]
+	srcName := getPathSourceDeviceName(p)
+	mPath, fName := getPathTargetDevicePath(p)
+	return p.TargetInfo.AdapterID, p.SourceInfo.ID, p.TargetInfo.ID, srcName, mPath, fName, internal, true
+}
+
+func findInternalDisplayCCD() (devName string, isInternal bool, dynamicOn bool, physicalHz uint32, hdrSupported bool, hdrEnabled bool, bpc uint32) {
 	paths, modes, err := queryActiveDisplayCCD(qdcOnlyActivePaths | qdcVirtualRefreshRateAware)
 	if err != nil {
 		// Win10 不支持 QDC_VIRTUAL_REFRESH_RATE_AWARE 时回退基础查询
@@ -286,7 +361,8 @@ func findInternalDisplayCCD() (devName string, isInternal bool, dynamicOn bool, 
 				if phys == 0 {
 					phys = roundRationalHz(p.TargetInfo.RefreshRateNum, p.TargetInfo.RefreshRateDen)
 				}
-				return name, internal, dyn, phys
+				hSup, hOn, bits := getPathAdvancedColorInfo(p)
+				return name, internal, dyn, phys, hSup, hOn, bits
 			}
 		}
 	}
@@ -303,10 +379,10 @@ func findInternalDisplayCCD() (devName string, isInternal bool, dynamicOn bool, 
 			continue
 		}
 		if dd.StateFlags&displayDevicePrimaryDevice != 0 {
-			return syscall.UTF16ToString(dd.DeviceName[:]), false, false, 0
+			return syscall.UTF16ToString(dd.DeviceName[:]), false, false, 0, false, false, 0
 		}
 	}
-	return "", false, false, 0
+	return "", false, false, 0, false, false, 0
 }
 
 func pickLowHighHz(freqs []uint32) (low, high uint32) {
@@ -335,9 +411,9 @@ func pickLowHighHz(freqs []uint32) (low, high uint32) {
 	return low, high
 }
 
-// GetInternalDisplayRefresh 查询笔记本内置屏（回退主屏）的当前、可用刷新率及 Windows 11 动态刷新率状态。
+// GetInternalDisplayRefresh 查询笔记本内置屏（回退主屏）的当前、可用刷新率、动态刷新率及 HDR 状态。
 func GetInternalDisplayRefresh() (DisplayRefreshInfo, error) {
-	devName, isInternal, dynamicOn, physicalHz := findInternalDisplayCCD()
+	devName, isInternal, dynamicOn, physicalHz, hdrSup, hdrOn, bpc := findInternalDisplayCCD()
 	if devName == "" {
 		return DisplayRefreshInfo{}, fmt.Errorf("未找到活动显示器")
 	}
@@ -396,7 +472,51 @@ func GetInternalDisplayRefresh() (DisplayRefreshInfo, error) {
 		AvailableHz:           freqs,
 		LowHz:                 low,
 		HighHz:                high,
+		HDRSupported:          hdrSup,
+		HDREnabled:            hdrOn,
+		BitsPerColor:          bpc,
 	}, nil
+}
+
+// SetInternalDisplayHDR 开关笔记本内置屏（回退主屏）的 Windows DisplayHDR 高级色彩状态（免管理员权限）。
+func SetInternalDisplayHDR(enable bool) (DisplayRefreshInfo, error) {
+	info, err := GetInternalDisplayRefresh()
+	if err != nil {
+		return info, err
+	}
+	if !info.HDRSupported {
+		return info, fmt.Errorf("当前内置屏不支持 DisplayHDR")
+	}
+	if info.HDREnabled == enable {
+		return info, nil
+	}
+	if procDisplayConfigSetDeviceInfo.Find() != nil {
+		return info, fmt.Errorf("当前系统不支持 DisplayConfigSetDeviceInfo API")
+	}
+
+	adapterID, _, targetID, _, _, _, _, ok := findInternalMonitorTarget()
+	if !ok {
+		return info, fmt.Errorf("未找到活动内置屏目标路径")
+	}
+
+	var req displayConfigSetAdvancedColorState
+	req.Header.Type = displayConfigDeviceInfoSetAdvClr
+	req.Header.Size = uint32(unsafe.Sizeof(req))
+	req.Header.AdapterID = adapterID
+	req.Header.ID = targetID
+	if enable {
+		req.EnableAdvancedColor = 1
+	}
+
+	rc, _, _ := procDisplayConfigSetDeviceInfo.Call(uintptr(unsafe.Pointer(&req)))
+	if rc != 0 {
+		action := "关闭"
+		if enable {
+			action = "开启"
+		}
+		return info, fmt.Errorf("%s DisplayHDR 失败 (code=%d)", action, rc)
+	}
+	return GetInternalDisplayRefresh()
 }
 
 // SetInternalDisplayRefresh 切换内置屏固定刷新率（仅修改 DisplayFrequency，不改变分辨率与缩放）。

@@ -1277,6 +1277,19 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		}
 	}
 
+	// 订阅 \\.\EnergyDrv 硬件事件（Fn+Space / Fn+Esc / F4 等），按键变化时毫秒级刷新界面
+	if vpcWatcher, vpcErr := hw.StartVPCEventWatcher(func(ev hw.VPCEvent) {
+		applog.Debugf("ui", "vpc hardware event mask=0x%08X", ev.Mask)
+		// 短暂等待 EC/系统完成状态写入后再推送最新快照
+		time.AfterFunc(120*time.Millisecond, func() {
+			if activeSettingsWin == sw {
+				sw.pushStateAsync()
+			}
+		})
+	}); vpcErr == nil {
+		defer vpcWatcher.Stop()
+	}
+
 	// 兜底显示定时器（600ms 内若前端未主动发 ready 也显示窗口）+ 5 秒静默状态轮询。
 	procSetTimer.Call(hwnd, timerSettingsShowFallbackID, 600, 0)
 	procSetTimer.Call(hwnd, timerSettingsPollID, 5000, 0)

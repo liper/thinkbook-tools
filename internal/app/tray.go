@@ -94,6 +94,12 @@ const (
 	menuIDOpenLogs        = 1018
 	menuIDCheckUpdate     = 1019
 	menuIDOpenUI          = 1020
+	menuIDKblOff          = 1021
+	menuIDKblLow          = 1022
+	menuIDKblHigh         = 1023
+	menuIDKblAuto         = 1024
+	menuIDNightCharge     = 1025
+	menuIDDolbyToggle     = 1026
 
 	timerRefreshID = 1
 	refreshMs      = 15000
@@ -216,19 +222,27 @@ type trayApp struct {
 	taskbarCreatedID       uint32
 	appIcon                uintptr
 	state                  hw.BatteryModeInfo
+	nightCharge            hw.NightChargeInfo
 	perf                   hw.PerfModeInfo
 	usb                    hw.USBChargingInfo
+	backlight              hw.KeyboardBacklightInfo
+	dolby                  hw.DolbyStatusInfo
 	health                 hw.BatteryHealthInfo
 	flip                   hw.FlipToBootInfo
 	disp                   hw.DisplayRefreshInfo
 	autoScene              hw.AutoSceneConfig
 	power                  hw.SystemPowerInfo
 	lastErr                error
+	nightChargeErr         error
 	perfErr                error
 	usbErr                 error
+	backlightErr           error
+	dolbyErr               error
 	healthErr              error
 	flipErr                error
 	dispErr                error
+	vpcWatcher             *hw.VPCEventWatcher
+	lastOverTempNotify     time.Time
 	lastPowerKnown         bool
 	lastPluggedIn          bool
 	autoSceneRunning       bool
@@ -397,6 +411,8 @@ func runTray() (retErr error) {
 	app.startReminderLoop()
 	app.loadUpdateState()
 	app.startUpdateLoop()
+	app.startVPCEventWatcher()
+	defer app.stopVPCEventWatcher()
 
 	procSetTimer.Call(hwnd, timerRefreshID, refreshMs, 0)
 	defer procKillTimer.Call(hwnd, timerRefreshID)
@@ -641,11 +657,14 @@ func (a *trayApp) refreshState() {
 		applog.Throttledf("hw-battery-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetBatteryMode failed: %v", err)
 	}
 	a.syncTaskbarChargeTarget()
+	a.nightCharge, a.nightChargeErr = hw.GetNightCharge()
 	a.perf, a.perfErr = hw.GetPerformanceMode()
 	if a.perfErr != nil {
 		applog.Throttledf("hw-perf-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetPerformanceMode failed: %v", a.perfErr)
 	}
 	a.usb, a.usbErr = hw.GetUSBCharging()
+	a.backlight, a.backlightErr = hw.GetKeyboardBacklight()
+	a.dolby, a.dolbyErr = hw.GetDolbyStatus()
 	a.health, a.healthErr = hw.GetBatteryHealth()
 	a.flip, a.flipErr = hw.GetFlipToBoot()
 	a.disp, a.dispErr = hw.GetInternalDisplayRefresh()
@@ -925,6 +944,54 @@ func (a *trayApp) showContextMenu() {
 
 	appendMenuItem(hMenu, mfSeparator, 0, "")
 
+	if a.nightChargeErr == nil && a.nightCharge.Supported {
+		ncFlags := uint32(mfString)
+		if a.nightCharge.Enabled {
+			ncFlags |= mfChecked
+		}
+		appendMenuItem(hMenu, ncFlags, menuIDNightCharge, "夜间充电模式")
+	}
+
+	if a.dolbyErr == nil && a.dolby.Available {
+		dolbyFlags := uint32(mfString)
+		dolbyLabel := "杜比音效"
+		if a.dolby.Enabled {
+			dolbyFlags |= mfChecked
+			if a.dolby.ProfileLabel != "" {
+				dolbyLabel = fmt.Sprintf("杜比音效 · %s", a.dolby.ProfileLabel)
+			}
+		}
+		appendMenuItem(hMenu, dolbyFlags, menuIDDolbyToggle, dolbyLabel)
+	}
+
+	// 二级菜单：键盘背光（仅在支持时显示）
+	if a.backlightErr == nil && a.backlight.Supported {
+		hKblMenu, _, _ := procCreatePopupMenu.Call()
+		if hKblMenu != 0 {
+			addKbl := func(mode hw.BacklightMode, id uintptr, title string) {
+				flags := uint32(mfString)
+				if a.backlight.Mode == mode {
+					flags |= mfChecked
+				}
+				appendMenuItem(hKblMenu, flags, id, title)
+			}
+			addKbl(hw.BacklightOff, menuIDKblOff, "关闭")
+			if a.backlight.MaxLevel <= 1 {
+				addKbl(hw.BacklightLow, menuIDKblLow, "开启")
+			} else {
+				addKbl(hw.BacklightLow, menuIDKblLow, "低亮")
+				addKbl(hw.BacklightHigh, menuIDKblHigh, "高亮")
+			}
+			if a.backlight.AutoSupport {
+				addKbl(hw.BacklightAuto, menuIDKblAuto, "自动（感应环境光）")
+			}
+			kblTitle := fmt.Sprintf("键盘背光 · %s", a.backlight.Mode.Label())
+			if !appendMenuItemWithBitmap(hMenu, 0, kblTitle, 0, hKblMenu, 0) {
+				procDestroyMenu.Call(hKblMenu)
+			}
+		}
+	}
+
 	usbFlags := uint32(mfString)
 	usbLabel := "关机 USB 供电"
 	if a.usbErr != nil {
@@ -981,6 +1048,18 @@ func (a *trayApp) showContextMenu() {
 		a.switchPerfMode(hw.PerfPerformance)
 	case menuIDUSBCharging:
 		a.toggleUSBCharging()
+	case menuIDNightCharge:
+		a.toggleNightCharge()
+	case menuIDDolbyToggle:
+		a.toggleDolby()
+	case menuIDKblOff:
+		a.switchBacklight(hw.BacklightOff)
+	case menuIDKblLow:
+		a.switchBacklight(hw.BacklightLow)
+	case menuIDKblHigh:
+		a.switchBacklight(hw.BacklightHigh)
+	case menuIDKblAuto:
+		a.switchBacklight(hw.BacklightAuto)
 	case menuIDAutoStart:
 		next := !autostart.IsEnabled()
 		if err := autostart.SetEnabled(next); err != nil {
@@ -1145,6 +1224,98 @@ func (a *trayApp) toggleFlipToBoot() {
 		a.updateTrayIcon("ThinkBook Tools", "已开启：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
 	} else {
 		a.updateTrayIcon("ThinkBook Tools", "已关闭：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
+	}
+	notifySettingsWindowReload(reloadMaskHardware)
+}
+
+func (a *trayApp) startVPCEventWatcher() {
+	w, err := hw.StartVPCEventWatcher(func(ev hw.VPCEvent) {
+		applog.Debugf("vpc", "hardware event mask=0x%08X kbl=%v adapter=%v mic=%v overTemp=%v",
+			ev.Mask, ev.KeyboardLED, ev.Adapter, ev.Mic, ev.BatteryOverTemp)
+		time.AfterFunc(120*time.Millisecond, func() {
+			a.postMainUI(func() {
+				a.refreshState()
+				a.checkPowerTransition()
+				if ev.BatteryOverTemp && time.Since(a.lastOverTempNotify) >= 10*time.Minute {
+					a.lastOverTempNotify = time.Now()
+					a.updateTrayIcon("电池过温告警", "检测到电池温度过高，请检查散热或暂停高负载充电。", niifError)
+				} else {
+					a.updateTrayIcon("", "", 0)
+				}
+				notifySettingsWindowReload(reloadMaskHardware)
+			})
+		})
+	})
+	if err != nil {
+		applog.Debugf("vpc", "StartVPCEventWatcher unavailable, fallback to timer polling: %v", err)
+		return
+	}
+	a.vpcWatcher = w
+	applog.Infof("vpc", "hardware event watcher started")
+}
+
+func (a *trayApp) stopVPCEventWatcher() {
+	if a.vpcWatcher != nil {
+		a.vpcWatcher.Stop()
+		a.vpcWatcher = nil
+	}
+}
+
+func (a *trayApp) switchBacklight(target hw.BacklightMode) {
+	next, err := hw.SetKeyboardBacklight(target)
+	if err != nil {
+		a.backlightErr = err
+		a.updateTrayIcon("键盘背光切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.backlight = next
+	a.backlightErr = nil
+	a.updateTrayIcon("ThinkBook Tools", "键盘背光已切换至："+next.Mode.Label(), niifInfo|niifNoSound)
+	notifySettingsWindowReload(reloadMaskHardware)
+}
+
+func (a *trayApp) toggleNightCharge() {
+	if a.nightChargeErr != nil || !a.nightCharge.Supported {
+		return
+	}
+	target := !a.nightCharge.Enabled
+	next, err := hw.SetNightCharge(target)
+	if err != nil {
+		a.nightChargeErr = err
+		a.updateTrayIcon("夜间充电模式切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.nightCharge = next
+	a.nightChargeErr = nil
+	if next.Enabled != target {
+		a.updateTrayIcon("夜间充电模式未变更", fmt.Sprintf("硬件回读状态未变化（Raw=0x%08X）", next.StateRaw), niifError|niifNoSound)
+		return
+	}
+	if next.Enabled {
+		a.updateTrayIcon("ThinkBook Tools", "已开启：夜间充电模式（过夜电池保护）", niifInfo|niifNoSound)
+	} else {
+		a.updateTrayIcon("ThinkBook Tools", "已关闭：夜间充电模式", niifInfo|niifNoSound)
+	}
+	notifySettingsWindowReload(reloadMaskHardware)
+}
+
+func (a *trayApp) toggleDolby() {
+	if a.dolbyErr != nil || !a.dolby.Available {
+		return
+	}
+	target := !a.dolby.Enabled
+	next, err := hw.SetDolbyEnabled(target)
+	if err != nil {
+		a.dolbyErr = err
+		a.updateTrayIcon("杜比音效切换失败", err.Error(), niifError|niifNoSound)
+		return
+	}
+	a.dolby = next
+	a.dolbyErr = nil
+	if next.Enabled {
+		a.updateTrayIcon("ThinkBook Tools", fmt.Sprintf("已开启杜比音效（%s）", next.ProfileLabel), niifInfo|niifNoSound)
+	} else {
+		a.updateTrayIcon("ThinkBook Tools", "已关闭杜比音效", niifInfo|niifNoSound)
 	}
 	notifySettingsWindowReload(reloadMaskHardware)
 }

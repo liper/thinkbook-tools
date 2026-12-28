@@ -701,6 +701,8 @@
     gap: 8px;
     margin-top: 12px;
   }
+  .choice-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .choice-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .choice {
     padding: 11px 12px;
     border-radius: 6px;
@@ -1118,14 +1120,14 @@
     </div>
     <div class="win-controls">
       <button type="button" class="win-btn" id="btnWinMin" aria-label="最小化" title="最小化">
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 5h8" stroke="currentColor" stroke-width="1.1"/></svg>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none"><path d="M1.2 6h9.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
       </button>
       <button type="button" class="win-btn" id="btnWinMax" aria-label="最大化" title="最大化">
-        <svg id="iconWinMax" width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="1.5" y="1.5" width="7" height="7" rx="0.8" stroke="currentColor" stroke-width="1.1"/></svg>
-        <svg id="iconWinRestore" class="hidden" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M3.2 1.5h4.5a.8.8 0 0 1 .8.8v4.5" stroke="currentColor" stroke-width="1.05"/><rect x="1.5" y="3.2" width="5.3" height="5.3" rx="0.7" stroke="currentColor" stroke-width="1.05"/></svg>
+        <svg id="iconWinMax" width="13" height="13" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="1.5" width="9" height="9" rx="1.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        <svg id="iconWinRestore" class="hidden" width="13" height="13" viewBox="0 0 12 12" fill="none"><path d="M3.6 1.5h5.7a1.2 1.2 0 0 1 1.2 1.2v5.7" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/><rect x="1.5" y="3.6" width="6.9" height="6.9" rx="1.1" stroke="currentColor" stroke-width="1.15"/></svg>
       </button>
       <button type="button" class="win-btn win-close" id="btnWinClose" aria-label="关闭" title="关闭">
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/></svg>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none"><path d="M1.6 1.6l8.8 8.8M10.4 1.6l-8.8 8.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
       </button>
     </div>
   </header>
@@ -1154,6 +1156,10 @@
       <button type="button" class="nav-item active" data-page="power" data-tip="电源与硬件" aria-label="电源与硬件">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2" y="5.5" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M17.5 8.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4.5" y="8" width="7" height="4" rx="0.8" fill="currentColor"/></svg>
         <span class="nav-label">电源与硬件</span>
+      </button>
+      <button type="button" class="nav-item" data-page="bios" data-tip="BIOS 固件" aria-label="BIOS 固件">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="5" y="5" width="10" height="10" rx="1.8" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="8" width="4" height="4" rx="0.6" fill="currentColor"/><path d="M8 2.2v2.4M12 2.2v2.4M8 15.4v2.4M12 15.4v2.4M2.2 8h2.4M2.2 12h2.4M15.4 8h2.4M15.4 12h2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span class="nav-label">BIOS 固件</span>
       </button>
       <button type="button" class="nav-item" data-page="scene" data-tip="插拔电联动" aria-label="插拔电联动">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M11 2.5L5.5 10.5H10L9 17.5L14.5 9.5H10L11 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
@@ -1251,6 +1257,20 @@
           </div>
         </div>
 
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">
+              <span>夜间充电模式（过夜电池保护）</span>
+              <span id="nightEffPill" class="pill success hidden">夜间控充生效中</span>
+            </div>
+            <div id="nightSub" class="card-subtitle">硬件 IOCTL 0x83102150 控制，夜间插电缓充并在起床前充满，减少满电久充损耗</div>
+          </div>
+          <div class="toggle-wrap">
+            <span id="nightText" class="toggle-label">--</span>
+            <button id="nightToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          </div>
+        </div>
+
         <div class="card card-pad">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div>
@@ -1276,9 +1296,110 @@
         </div>
       </div>
 
-      <!-- Firmware & Display Switches -->
+      <!-- Keyboard Backlight -->
       <div class="group">
-        <div class="group-label"><span>固件与显示控制</span></div>
+        <div class="group-label"><span>键盘背光</span></div>
+
+        <div class="card card-pad" id="kblCard">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="card-title">键盘背光</div>
+              <div id="kblSub" class="card-subtitle">硬件 IOCTL 0x83102144 实时切换，按 Fn+Space 也会同步更新</div>
+            </div>
+            <span id="kblBadge" class="pill accent">--</span>
+          </div>
+          <div class="choice-grid cols-4" id="kblGrid">
+            <button type="button" class="choice" data-kbl="off">
+              <div class="choice-title">关闭</div>
+              <div class="choice-sub">熄灭背光</div>
+            </button>
+            <button type="button" class="choice" data-kbl="low" id="kblLowBtn">
+              <div class="choice-title" id="kblLowTitle">低亮</div>
+              <div class="choice-sub">柔和夜光</div>
+            </button>
+            <button type="button" class="choice" data-kbl="high" id="kblHighBtn">
+              <div class="choice-title">高亮</div>
+              <div class="choice-sub">最大亮度</div>
+            </button>
+            <button type="button" class="choice" data-kbl="auto" id="kblAutoBtn">
+              <div class="choice-title">自动</div>
+              <div class="choice-sub">感应环境光</div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Display & Color -->
+      <div class="group">
+        <div class="group-label"><span>显示与色彩</span></div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">内置屏幕刷新率</div>
+            <div id="dispSub" class="card-subtitle">仅作用于笔记本内置屏，不影响外接显示器</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <select id="quickHzSel" class="select" style="min-width:96px;"></select>
+          </div>
+        </div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">
+              <span>DisplayHDR 高动态范围</span>
+              <span id="hdrBpcPill" class="pill neutral hidden">10-bit</span>
+            </div>
+            <div id="hdrSub" class="card-subtitle">通过 Windows CCD 高级色彩接口免管理员开关内置屏 HDR</div>
+          </div>
+          <div class="toggle-wrap">
+            <span id="hdrText" class="toggle-label">--</span>
+            <button id="hdrToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          </div>
+        </div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">原厂色彩配置（ICC 色域）</div>
+            <div id="colorSub" class="card-subtitle">直接调用 Windows WCS 接口切换出厂逐台校色文件，免管理员即时生效</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <select id="colorProfileSel" class="select" style="min-width:176px;"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Audio & Dolby -->
+      <div class="group">
+        <div class="group-label"><span>音效与杜比</span></div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">
+              <span>杜比全景声（Dolby Audio）</span>
+              <span id="dolbyVerPill" class="pill neutral hidden">DAX3</span>
+            </div>
+            <div id="dolbySub" class="card-subtitle">直连本地 Dolby DAX3 服务免管理员一键开关与切换模式，无需启动联想电脑管家</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
+            <select id="dolbyProfileSel" class="select" style="min-width:136px;">
+              <option value="dynamic">动态（自适应）</option>
+              <option value="movie">电影</option>
+              <option value="music">音乐</option>
+              <option value="game">游戏</option>
+              <option value="voice">语音</option>
+              <option value="custom">自定义</option>
+            </select>
+            <div class="toggle-wrap">
+              <span id="dolbyText" class="toggle-label">--</span>
+              <button id="dolbyToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Firmware Switches -->
+      <div class="group">
+        <div class="group-label"><span>固件电源开关</span></div>
 
         <div class="card hoverable card-row">
           <div>
@@ -1305,17 +1426,35 @@
             <button id="flipUacBtn" type="button" class="btn hidden">提权切换</button>
           </div>
         </div>
+      </div>
+    </section>
 
-        <div class="card hoverable card-row">
-          <div>
-            <div class="card-title">内置屏幕刷新率</div>
-            <div id="dispSub" class="card-subtitle">仅作用于笔记本内置屏，不影响外接显示器</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <select id="quickHzSel" class="select" style="min-width:96px;"></select>
-          </div>
+    <!-- ========== PAGE 1.5: 高级 BIOS 固件开关中心 ========== -->
+    <section id="page-bios" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">BIOS 固件开关中心</h1>
+          <p class="page-desc">直连主板 Lenovo BIOS WMI 接口安全切换白名单固件开关，写前自动备份、高危项已隐藏</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <span id="biosAdminPill" class="pill neutral">--</span>
+          <button type="button" class="btn btn-accent" id="btnBiosAction">提权读取 BIOS</button>
         </div>
       </div>
+
+      <div id="biosInfoBar" class="infobar"></div>
+
+      <div id="biosEmptyCard" class="card card-pad hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+          <div>
+            <div class="card-title">尚未读取主板 BIOS 配置</div>
+            <div id="biosEmptySub" class="card-subtitle">Windows 要求管理员权限访问 ROOT\WMI 固件接口。点击右侧按钮完成一次 UAC 授权后，即可在本页查看全部固件状态并按需切换开关。</div>
+          </div>
+          <button type="button" class="btn btn-accent" id="btnBiosEmptyRead">立即提权读取</button>
+        </div>
+      </div>
+
+      <div id="biosGroupsHost" style="display:flex;flex-direction:column;gap:14px;"></div>
     </section>
 
     <!-- ========== PAGE 2: 插拔电联动 ========== -->
@@ -1665,6 +1804,23 @@
   </div>
 </div>
 
+<!-- BIOS Confirm ContentDialog -->
+<div id="biosConfirmModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <h2 style="margin:0;font-size:16px;font-weight:600;">确认修改 BIOS 固件开关</h2>
+        <span class="pill warn">需重启生效</span>
+      </div>
+      <div id="biosConfirmBody" style="margin-top:12px;font-size:13px;line-height:1.6;color:var(--text-sec);"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="btnCancelBiosModal">取消</button>
+      <button type="button" class="btn btn-accent" id="btnConfirmBiosModal">确认写入 BIOS</button>
+    </div>
+  </div>
+</div>
+
 <!-- Toast -->
 <div id="toast" class="toast"></div>
 <div id="sidebarTooltip" class="w-tooltip" role="tooltip"></div>
@@ -1686,6 +1842,9 @@
   const CHARGE_LABELS = { conservation: '养护模式', normal: '常规模式', rapid: '智能快充', unknown: '未知状态' };
   const PERF_LABELS = { quiet: '节能模式', balanced: '智能模式', performance: '性能模式', none: '未知状态' };
   const PERF_SHORT = { quiet: '节能', balanced: '智能', performance: '性能', none: '未知' };
+  const KBL_LABELS = { off: '关闭', low: '低亮', high: '高亮', auto: '自动', unknown: '未知' };
+  const DOLBY_LABELS = { dynamic: '动态', movie: '电影', music: '音乐', game: '游戏', voice: '语音', custom: '自定义' };
+  let pendingBiosEdit = null;
   const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
   const TB_META = {
     net: { title: '网速', desc: '↑↓ 实时收发速率（紧凑格式如 12K / 128M）' },
@@ -1902,7 +2061,7 @@
 
   function navigateTo(page) {
     closeOpenCombo(false);
-    const valid = ['power', 'scene', 'taskbar', 'reminder', 'system'];
+    const valid = ['power', 'bios', 'scene', 'taskbar', 'reminder', 'system'];
     if (!valid.includes(page)) page = 'power';
     currentPage = page;
     document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
@@ -1957,6 +2116,7 @@
     if (sysNav) sysNav.dataset.tip = hasUpdate ? `系统与关于（新版本 ${st.system.update.latestTag}）` : '系统与关于';
 
     renderPowerPage(st);
+    renderBiosPage(st);
     renderScenePage(st);
     renderTaskbarPage(st);
     renderReminderList(st.reminders || []);
@@ -2030,6 +2190,33 @@
       }
     });
 
+    // Night Charge Mode
+    const nc = st.nightCharge || {};
+    const nightToggle = document.getElementById('nightToggle');
+    const nightText = document.getElementById('nightText');
+    const nightSub = document.getElementById('nightSub');
+    const nightEffPill = document.getElementById('nightEffPill');
+    nightEffPill.classList.toggle('hidden', !(nc.supported && nc.enabled && nc.effective));
+    if (nc.error) {
+      nightToggle.disabled = true;
+      nightToggle.setAttribute('aria-checked', 'false');
+      nightText.textContent = '不可用';
+      nightSub.textContent = '夜间充电模式读取失败：' + nc.error;
+    } else if (!nc.supported) {
+      nightToggle.disabled = true;
+      nightToggle.setAttribute('aria-checked', 'false');
+      nightText.textContent = '不支持';
+      nightSub.textContent = '当前固件未声明支持夜间充电模式';
+    } else {
+      nightToggle.disabled = false;
+      nightToggle.setAttribute('aria-checked', String(!!nc.enabled));
+      nightText.textContent = nc.enabled ? '已开启' : '已关闭';
+      const exHint = nc.conservationExclusive ? '（与养护模式互斥）' : '';
+      nightSub.textContent = nc.enabled
+        ? `已开启过夜电池保护，夜间插电自动暂缓充满以延长电芯寿命${exHint}`
+        : `硬件 IOCTL 0x83102150 控制，夜间插电缓充并在起床前充满，减少满电久充损耗${exHint}`;
+    }
+
     // Perf Mode
     document.getElementById('perfBadge').textContent = PERF_LABELS[st.perf.mode] || '未知';
     document.querySelectorAll('#perfGrid .choice').forEach(btn => {
@@ -2082,6 +2269,41 @@
       flipText.textContent = st.flip.enabled ? '已开启' : '已关闭';
     }
 
+    // Keyboard Backlight
+    const kbl = st.backlight || {};
+    const kblGrid = document.getElementById('kblGrid');
+    const kblBadge = document.getElementById('kblBadge');
+    const kblSub = document.getElementById('kblSub');
+    const kblHighBtn = document.getElementById('kblHighBtn');
+    const kblAutoBtn = document.getElementById('kblAutoBtn');
+    const kblLowTitle = document.getElementById('kblLowTitle');
+    if (kbl.error) {
+      kblBadge.textContent = '异常';
+      kblSub.textContent = '键盘背光读取失败：' + kbl.error;
+      kblGrid.querySelectorAll('.choice').forEach(b => { b.disabled = true; b.classList.remove('selected'); });
+    } else if (!kbl.supported) {
+      kblBadge.textContent = '不支持';
+      kblSub.textContent = '当前硬件未声明支持键盘背光控制';
+      kblGrid.querySelectorAll('.choice').forEach(b => { b.disabled = true; b.classList.remove('selected'); });
+    } else {
+      const oneLv = (kbl.maxLevel || 2) <= 1;
+      kblLowTitle.textContent = oneLv ? '开启' : '低亮';
+      kblHighBtn.classList.toggle('hidden', oneLv);
+      kblAutoBtn.classList.toggle('hidden', !kbl.autoSupport);
+      kblGrid.classList.remove('cols-2', 'cols-4');
+      if (oneLv) kblGrid.classList.add('cols-2');
+      else if (kbl.autoSupport) kblGrid.classList.add('cols-4');
+
+      kblBadge.textContent = kbl.disabledOff ? '已临时关闭' : (KBL_LABELS[kbl.mode] || '未知');
+      kblSub.textContent = kbl.autoSupport
+        ? '支持两档亮度与环境光自动调节（硬件 IOCTL 0x83102144，同步 Fn+Space）'
+        : '硬件 IOCTL 0x83102144 实时切换，按 Fn+Space 也会同步更新';
+      kblGrid.querySelectorAll('.choice').forEach(b => {
+        b.disabled = false;
+        b.classList.toggle('selected', b.dataset.kbl === kbl.mode);
+      });
+    }
+
     // Display Refresh Rate
     const disp = st.display || {};
     const hzSel = document.getElementById('quickHzSel');
@@ -2095,6 +2317,188 @@
       hzSel.disabled = false;
       hzSel.innerHTML = disp.availableHz.map(hz => `<option value="${hz}" ${hz === disp.currentHz ? 'selected' : ''}>${hz} Hz</option>`).join('');
     }
+
+    // Display HDR
+    const hdrToggle = document.getElementById('hdrToggle');
+    const hdrText = document.getElementById('hdrText');
+    const hdrSub = document.getElementById('hdrSub');
+    const hdrBpcPill = document.getElementById('hdrBpcPill');
+    if (disp.bitsPerColor > 0) {
+      hdrBpcPill.textContent = `${disp.bitsPerColor}-bit`;
+      hdrBpcPill.classList.remove('hidden');
+    } else {
+      hdrBpcPill.classList.add('hidden');
+    }
+    if (disp.error || !disp.hdrSupported) {
+      hdrToggle.disabled = true;
+      hdrToggle.setAttribute('aria-checked', 'false');
+      hdrText.textContent = '不支持';
+      hdrSub.textContent = disp.error ? ('显示信息读取失败：' + disp.error) : '当前内置屏未声明支持 Windows DisplayHDR';
+    } else {
+      hdrToggle.disabled = false;
+      hdrToggle.setAttribute('aria-checked', String(!!disp.hdrEnabled));
+      hdrText.textContent = disp.hdrEnabled ? '已开启' : '已关闭';
+      hdrSub.textContent = disp.hdrEnabled
+        ? '内置屏已启用 DisplayHDR 高动态范围输出（仅作用于内置屏）'
+        : '内置屏支持 DisplayHDR，开启后呈现更广亮暗动态范围（观影推荐，离电建议关闭省电）';
+    }
+
+    // Factory Color Profiles (WCS ICC)
+    const clr = st.color || {};
+    const clrSel = document.getElementById('colorProfileSel');
+    const clrSub = document.getElementById('colorSub');
+    const profiles = clr.profiles || [];
+    if (clr.error || !clr.available || profiles.length === 0) {
+      clrSub.textContent = clr.error ? ('色彩配置读取失败：' + clr.error) : '未检测到内置屏已关联的原厂 ICC 色彩配置文件';
+      clrSel.innerHTML = '<option value="">不可用</option>';
+      clrSel.disabled = true;
+    } else {
+      const monTitle = clr.monitorName ? `${clr.monitorName} · ` : '';
+      clrSub.textContent = `${monTitle}共检测到 ${profiles.length} 套校色配置（WCS 每用户配置，免管理员切换）`;
+      clrSel.disabled = false;
+      const activeLower = (clr.activeProfile || '').toLowerCase();
+      clrSel.innerHTML = profiles.map(p =>
+        `<option value="${esc(p.fileName)}" ${p.fileName.toLowerCase() === activeLower ? 'selected' : ''}>${esc(p.label)}</option>`
+      ).join('');
+    }
+
+    // Dolby Audio
+    const dolby = st.dolby || {};
+    const dolbyToggle = document.getElementById('dolbyToggle');
+    const dolbyText = document.getElementById('dolbyText');
+    const dolbySub = document.getElementById('dolbySub');
+    const dolbySel = document.getElementById('dolbyProfileSel');
+    const dolbyVerPill = document.getElementById('dolbyVerPill');
+    if (dolby.version) {
+      dolbyVerPill.textContent = 'DAX3 ' + dolby.version;
+      dolbyVerPill.classList.remove('hidden');
+    } else {
+      dolbyVerPill.classList.add('hidden');
+    }
+    if (dolby.error || !dolby.available) {
+      dolbyToggle.disabled = true;
+      dolbyToggle.setAttribute('aria-checked', 'false');
+      dolbyText.textContent = '不可用';
+      dolbySel.disabled = true;
+      dolbySub.textContent = dolby.error ? ('杜比音效不可用：' + dolby.error) : '未检测到运行中的 DolbyDAXAPI 服务';
+    } else {
+      dolbyToggle.disabled = false;
+      dolbyToggle.setAttribute('aria-checked', String(!!dolby.enabled));
+      dolbyText.textContent = dolby.enabled ? '已开启' : '已关闭';
+      dolbySel.disabled = !dolby.enabled;
+      if (dolby.profileKey && dolbySel.querySelector(`option[value="${dolby.profileKey}"]`)) {
+        dolbySel.value = dolby.profileKey;
+      }
+      dolbySub.textContent = dolby.enabled
+        ? `当前模式：${dolby.profileLabel || dolby.profileKey} · 直连 Dolby DAX3 服务，免管理员即时生效`
+        : '杜比音效当前已关闭，开启后可按场景一键切换动态/电影/音乐/游戏/语音/自定义音效';
+    }
+  }
+
+  function renderBiosPage(st) {
+    const bios = st.bios || { items: [], isAdmin: false, needAdmin: true };
+    const items = Array.isArray(bios.items) ? bios.items : [];
+    const editableItems = items.filter(it => it.editable);
+    const pill = document.getElementById('biosAdminPill');
+    const actBtn = document.getElementById('btnBiosAction');
+    const infoBar = document.getElementById('biosInfoBar');
+    const emptyCard = document.getElementById('biosEmptyCard');
+    const emptySub = document.getElementById('biosEmptySub');
+    const host = document.getElementById('biosGroupsHost');
+
+    pill.className = 'pill';
+    if (bios.isAdmin) {
+      pill.textContent = '管理员模式';
+      pill.classList.add('success');
+      actBtn.textContent = '刷新 BIOS 状态';
+      actBtn.classList.remove('btn-accent');
+    } else {
+      pill.textContent = bios.cachedAt ? ('快照 · ' + bios.cachedAt) : '需按需 UAC 提权';
+      pill.classList.add(bios.cachedAt ? 'accent' : 'warn');
+      actBtn.textContent = bios.cachedAt ? '重新提权读取' : '提权读取 BIOS';
+      actBtn.classList.add('btn-accent');
+    }
+
+    infoBar.className = 'infobar';
+    if (bios.error) {
+      infoBar.classList.add('danger');
+      infoBar.textContent = '读取 BIOS 固件设置失败：' + bios.error;
+    } else if (bios.isAdmin) {
+      infoBar.textContent = `安全防护已启用：仅展示 ${editableItems.length} 项白名单可安全切换的固件开关（安全启动/TPM/USB总控/虚拟化等高危项已隐藏）；写前自动备份至 %APPDATA%\\ThinkBookTools\\bios-backup.json，修改后需重启生效。`;
+    } else if (editableItems.length > 0) {
+      infoBar.textContent = `当前为普通权限模式，展示最近一次提权读取的 ${editableItems.length} 项可安全切换固件开关。点击任意开关将按需弹出 UAC 提权确认框完成写入并自动备份。`;
+    } else if (items.length > 0) {
+      infoBar.textContent = '当前机型 BIOS 中未匹配到白名单内的可编辑开关项。';
+    } else {
+      infoBar.classList.add('warn');
+      infoBar.textContent = 'Windows 安全策略限制主板 BIOS WMI（ROOT\\WMI）需要管理员权限读取。无需以管理员重启整套程序，按需提权读取一次即可缓存并管理全部安全开关。';
+    }
+
+    if (editableItems.length === 0) {
+      emptyCard.classList.remove('hidden');
+      if (bios.error) {
+        emptySub.textContent = '读取失败：' + bios.error;
+      } else if (items.length > 0) {
+        emptySub.textContent = '已读取主板 BIOS 项，但当前机型没有可安全切换的白名单开关。';
+      } else {
+        emptySub.textContent = 'Windows 要求管理员权限访问 ROOT\\WMI 固件接口。点击右侧按钮完成一次 UAC 授权后，即可在本页查看并切换白名单固件开关。';
+      }
+      host.innerHTML = '';
+      return;
+    }
+    emptyCard.classList.add('hidden');
+
+    const groupDefs = [
+      {
+        title: '键盘与电源固件开关',
+        hint: '白名单可编辑 · 重启生效',
+        filter: it => it.category === 'keyboard' || it.category === 'power'
+      },
+      {
+        title: '硬件隐私与外设接口',
+        hint: '固件级硬件开关 · 重启生效',
+        filter: it => it.category === 'privacy' || it.category === 'ports'
+      }
+    ];
+
+    const htmlParts = [];
+    for (const g of groupDefs) {
+      const list = editableItems.filter(g.filter);
+      if (list.length === 0) continue;
+      const rows = list.map(it => {
+        const desc = it.description || `原始固件键：${it.name}`;
+        const nextVal = it.enabled ? it.offValue : it.onValue;
+        const stateText = it.enabled ? (it.value === 'Enable' ? '已开启' : it.value) : (it.value === 'Disable' || it.value === 'Disabled' ? '已关闭' : it.value);
+        const uacTag = bios.isAdmin ? '' : '<span class="pill warn">UAC</span>';
+        return `
+          <div class="card hoverable card-row">
+            <div style="min-width:0;padding-right:12px;">
+              <div class="card-title">
+                <span>${esc(it.label)}</span>
+                <span class="pill neutral" style="font-family:'Cascadia Mono','Consolas',monospace;font-size:10.5px;">${esc(it.name)}</span>
+                ${uacTag}
+              </div>
+              <div class="card-subtitle">${esc(desc)}</div>
+            </div>
+            <div class="toggle-wrap">
+              <span class="toggle-label">${esc(stateText)}</span>
+              <button type="button" role="switch" aria-checked="${it.enabled ? 'true' : 'false'}" class="toggle"
+                data-bios-name="${esc(it.name)}"
+                data-bios-label="${esc(it.label)}"
+                data-bios-cur="${esc(it.value)}"
+                data-bios-next="${esc(nextVal)}"></button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      htmlParts.push(`
+        <div class="group">
+          <div class="group-label"><span>${esc(g.title)}</span><span>${esc(g.hint)}</span></div>
+          ${rows}
+        </div>
+      `);
+    }
+    host.innerHTML = htmlParts.join('');
   }
 
   function renderScenePage(st) {
@@ -2325,6 +2729,19 @@
     }
   });
 
+  // Night Charge Toggle
+  document.getElementById('nightToggle').addEventListener('click', async function () {
+    if (this.disabled || !appState || !appState.nightCharge) return;
+    const next = !appState.nightCharge.enabled;
+    try {
+      const res = await callRPC('setNightCharge', { enabled: next });
+      await reloadState(false);
+      showToast(res.matched ? ('夜间充电模式已' + (res.enabled ? '开启' : '关闭')) : '已发送夜间充电指令，硬件回读未变化', !res.matched);
+    } catch (e) {
+      showToast('夜间充电模式切换失败：' + e.message, true);
+    }
+  });
+
   // Perf mode clicks
   document.getElementById('perfGrid').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('.choice');
@@ -2372,6 +2789,20 @@
   });
   document.getElementById('flipUacBtn').addEventListener('click', () => handleFlip(true));
 
+  // Keyboard Backlight clicks
+  document.getElementById('kblGrid').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('.choice');
+    if (!btn || btn.disabled) return;
+    const mode = btn.dataset.kbl;
+    try {
+      const res = await callRPC('setBacklight', { mode });
+      await reloadState(false);
+      showToast(res.matched ? ('键盘背光已切换至：' + (KBL_LABELS[mode] || mode)) : '已发送背光指令，请查看键盘状态', !res.matched);
+    } catch (e) {
+      showToast('键盘背光切换失败：' + e.message, true);
+    }
+  });
+
   // Display Hz
   document.getElementById('quickHzSel').addEventListener('change', async function () {
     const hz = Number(this.value);
@@ -2384,6 +2815,149 @@
       showToast('刷新率切换失败：' + e.message, true);
       reloadState(false);
     }
+  });
+
+  // Display HDR Toggle
+  document.getElementById('hdrToggle').addEventListener('click', async function () {
+    if (this.disabled || !appState || !appState.display) return;
+    const next = !appState.display.hdrEnabled;
+    try {
+      const res = await callRPC('setDisplayHDR', { enabled: next });
+      await reloadState(false);
+      showToast('内置屏 DisplayHDR 已' + (res.hdrEnabled ? '开启' : '关闭'));
+    } catch (e) {
+      showToast('DisplayHDR 切换失败：' + e.message, true);
+      reloadState(false);
+    }
+  });
+
+  // Color Profile Select
+  document.getElementById('colorProfileSel').addEventListener('change', async function () {
+    const fileName = this.value;
+    if (!fileName) return;
+    const optText = this.options[this.selectedIndex] ? this.options[this.selectedIndex].textContent : fileName;
+    try {
+      await callRPC('setColorProfile', { fileName });
+      await reloadState(false);
+      showToast('色彩配置已切换至：' + optText);
+    } catch (e) {
+      showToast('色彩配置切换失败：' + e.message, true);
+      reloadState(false);
+    }
+  });
+
+  // Dolby Audio Toggle & Profile
+  document.getElementById('dolbyToggle').addEventListener('click', async function () {
+    if (this.disabled || !appState || !appState.dolby) return;
+    const next = !appState.dolby.enabled;
+    try {
+      const res = await callRPC('setDolbyEnabled', { enabled: next });
+      await reloadState(false);
+      showToast(res.enabled ? (`杜比音效已开启（${res.profileLabel || ''}）`) : '杜比音效已关闭');
+    } catch (e) {
+      showToast('杜比音效切换失败：' + e.message, true);
+      reloadState(false);
+    }
+  });
+
+  document.getElementById('dolbyProfileSel').addEventListener('change', async function () {
+    const profile = this.value;
+    if (!profile) return;
+    try {
+      const res = await callRPC('setDolbyProfile', { profile });
+      await reloadState(false);
+      showToast('杜比音效模式已切换为：' + (res.profileLabel || DOLBY_LABELS[profile] || profile));
+    } catch (e) {
+      showToast('杜比音效模式切换失败：' + e.message, true);
+      reloadState(false);
+    }
+  });
+
+  // BIOS Firmware Center Actions
+  async function handleBiosReadAction() {
+    if (appState && appState.bios && appState.bios.isAdmin) {
+      try {
+        const bios = await callRPC('refreshBios');
+        if (appState) {
+          appState.bios = bios;
+          renderBiosPage(appState);
+        }
+        showToast(`已刷新主板 BIOS 状态（共 ${(bios.items || []).length} 项）`);
+      } catch (e) {
+        showToast('刷新 BIOS 状态失败：' + e.message, true);
+      }
+      return;
+    }
+    try {
+      const res = await callRPC('readBiosElevated');
+      if (res.elevated) {
+        showToast('已请求 UAC 授权读取 BIOS，授权后页面将自动刷新');
+        setTimeout(() => reloadState(false), 1800);
+        setTimeout(() => reloadState(false), 4000);
+      } else if (res.bios && appState) {
+        appState.bios = res.bios;
+        renderBiosPage(appState);
+        showToast('已刷新主板 BIOS 状态');
+      }
+    } catch (e) {
+      showToast('提权读取 BIOS 失败：' + e.message, true);
+    }
+  }
+  document.getElementById('btnBiosAction').addEventListener('click', handleBiosReadAction);
+  document.getElementById('btnBiosEmptyRead').addEventListener('click', handleBiosReadAction);
+
+  async function commitBiosEdit(edit) {
+    if (!edit) return;
+    try {
+      const res = await callRPC('setBiosSetting', { name: edit.name, value: edit.nextVal });
+      if (res.elevated) {
+        showToast('已拉起 UAC 提权确认窗口，请在弹窗中完成 BIOS 修改');
+      } else {
+        await reloadState(false);
+        showToast(`已将「${edit.label}」保存为 ${edit.nextVal}（重启电脑后生效）`);
+      }
+    } catch (e) {
+      showToast('修改 BIOS 失败：' + e.message, true);
+    }
+  }
+
+  document.getElementById('biosGroupsHost').addEventListener('click', (ev) => {
+    const toggle = ev.target.closest('button[data-bios-name]');
+    if (!toggle || toggle.disabled || !appState) return;
+    const edit = {
+      name: toggle.dataset.biosName,
+      label: toggle.dataset.biosLabel,
+      curVal: toggle.dataset.biosCur,
+      nextVal: toggle.dataset.biosNext
+    };
+    if (!appState.bios || !appState.bios.isAdmin) {
+      commitBiosEdit(edit);
+      return;
+    }
+    pendingBiosEdit = edit;
+    document.getElementById('biosConfirmBody').innerHTML = `
+      <div>设置项：<strong>${esc(edit.label)}</strong>（<code>${esc(edit.name)}</code>）</div>
+      <div style="margin-top:6px;">变更：<strong>${esc(edit.curVal)}</strong> → <strong style="color:var(--accent);">${esc(edit.nextVal)}</strong></div>
+      <div style="margin-top:8px;">写入前会自动备份当前全部 BIOS 状态至 <code>%APPDATA%\\ThinkBookTools\\bios-backup.json</code>，保存后需重启电脑生效。</div>
+    `;
+    document.getElementById('biosConfirmModal').classList.add('open');
+  });
+
+  document.getElementById('btnCancelBiosModal').addEventListener('click', () => {
+    pendingBiosEdit = null;
+    document.getElementById('biosConfirmModal').classList.remove('open');
+  });
+  document.getElementById('biosConfirmModal').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      pendingBiosEdit = null;
+      e.currentTarget.classList.remove('open');
+    }
+  });
+  document.getElementById('btnConfirmBiosModal').addEventListener('click', async () => {
+    const edit = pendingBiosEdit;
+    pendingBiosEdit = null;
+    document.getElementById('biosConfirmModal').classList.remove('open');
+    await commitBiosEdit(edit);
   });
 
   // Battery Health Modal

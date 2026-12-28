@@ -76,3 +76,31 @@ func TestACDCPowerSourceGUID(t *testing.T) {
 		t.Fatalf("ACDCPowerSourceGUID = %s, want %s", got, want)
 	}
 }
+
+func TestParseNightCharge(t *testing.T) {
+	// ThinkBook 14 G8+ IPH 实测值
+	if !parseNightChargeSupport(0x00000011) {
+		t.Fatalf("expected 0x11 to indicate night charge supported")
+	}
+	if parseNightChargeSupport(0x00000001) {
+		t.Fatalf("expected 0x01 to indicate night charge unsupported")
+	}
+	if en, ok := parseNightChargeState(0x00000001); !ok || en {
+		t.Fatalf("expected (false, true) for 0x01, got (%v, %v)", en, ok)
+	}
+	if en, ok := parseNightChargeState(0x00000011); !ok || !en {
+		t.Fatalf("expected (true, true) for 0x11, got (%v, %v)", en, ok)
+	}
+	if parseNightChargeEffective(0x00000001) {
+		t.Fatalf("expected 0x01 not effective")
+	}
+	if !parseNightChargeEffective(0xC3C30003) {
+		t.Fatalf("expected 0xC3C30003 effective")
+	}
+	if parseConservationNightExclusive(0x00000001) {
+		t.Fatalf("expected 0x01 not exclusive")
+	}
+	if !parseConservationNightExclusive(0x00000011) {
+		t.Fatalf("expected 0x11 exclusive")
+	}
+}

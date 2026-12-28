@@ -18,12 +18,22 @@ const (
 	ioctlEnergyBatteryChargeMode = 0x831020F8
 	ioctlEnergyBatteryCycles     = 0x83102120
 	ioctlEnergySmartBatteryInfo  = 0x83102138
+	ioctlEnergyChargePolicy      = 0x83102148
+	ioctlEnergyNightCharge       = 0x83102150
 
 	cmdGetBatteryMode  uint32 = 0xFF
 	cmdConservationOn  uint32 = 0x03
 	cmdConservationOff uint32 = 0x05
 	cmdRapidChargeOn   uint32 = 0x07
 	cmdRapidChargeOff  uint32 = 0x08
+
+	cmdNightChargeGetState   uint32 = 0x00000011
+	cmdNightChargeSetOff     uint32 = 0x00000012
+	cmdNightChargeSetOn      uint32 = 0x80000012
+	cmdNightChargeQueryCap   uint32 = 0x00000013
+	cmdNightChargeGetEff     uint32 = 0x00000014
+	cmdChargePolicyExclusive uint32 = 0x00000004
+	nightChargeEffMagic      uint32 = 0xC3C3
 
 	cmdHalsQuery        uint32 = 0x02
 	cmdSalsUSBChargeOn  uint32 = 0x0A
@@ -92,6 +102,17 @@ type USBChargingInfo struct {
 	Raw       uint32
 	Supported bool
 	Enabled   bool
+}
+
+// NightChargeInfo 描述夜间充电模式（过夜电池保护，IOCTL 0x83102150）状态。
+type NightChargeInfo struct {
+	Supported             bool
+	Enabled               bool
+	Effective             bool // 当前是否处于夜间缓充生效中
+	ConservationExclusive bool // 硬件策略是否与养护模式互斥
+	CapRaw                uint32
+	StateRaw              uint32
+	EffectiveRaw          uint32
 }
 
 type BatteryHealthInfo struct {
@@ -390,6 +411,97 @@ func SetUSBCharging(enable bool) (USBChargingInfo, error) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	return GetUSBCharging()
+}
+
+func parseNightChargeSupport(raw uint32) bool {
+	return (raw&0x01) != 0 && ((raw>>4)&0x01) != 0
+}
+
+func parseNightChargeState(raw uint32) (enabled bool, ok bool) {
+	if raw&0x01 == 0 {
+		return false, false
+	}
+	return (raw & 0x10) != 0, true
+}
+
+func parseNightChargeEffective(raw uint32) bool {
+	return (raw&0x01) != 0 && ((raw>>16)&0xFFFF) == nightChargeEffMagic && (raw&0x02) != 0
+}
+
+func parseConservationNightExclusive(raw uint32) bool {
+	return (raw&0x01) != 0 && ((raw>>4)&0x01) != 0
+}
+
+// GetNightCharge 读取夜间充电模式（过夜电池保护）的支持位、开关与生效状态（免管理员权限）。
+func GetNightCharge() (NightChargeInfo, error) {
+	capRaw, err := sendEnergyIOCTL(ioctlEnergyNightCharge, cmdNightChargeQueryCap)
+	if err != nil {
+		return NightChargeInfo{}, err
+	}
+	info := NightChargeInfo{
+		Supported: parseNightChargeSupport(capRaw),
+		CapRaw:    capRaw,
+	}
+	if !info.Supported {
+		return info, nil
+	}
+
+	stRaw, stErr := sendEnergyIOCTL(ioctlEnergyNightCharge, cmdNightChargeGetState)
+	if stErr != nil {
+		return info, stErr
+	}
+	info.StateRaw = stRaw
+	if en, ok := parseNightChargeState(stRaw); ok {
+		info.Enabled = en
+	}
+
+	if effRaw, effErr := sendEnergyIOCTL(ioctlEnergyNightCharge, cmdNightChargeGetEff); effErr == nil {
+		info.EffectiveRaw = effRaw
+		info.Effective = parseNightChargeEffective(effRaw)
+	}
+	if polRaw, polErr := sendEnergyIOCTL(ioctlEnergyChargePolicy, cmdChargePolicyExclusive); polErr == nil {
+		info.ConservationExclusive = parseConservationNightExclusive(polRaw)
+	}
+	return info, nil
+}
+
+// SetNightCharge 切换夜间充电模式（免管理员权限），并轮询回读确认生效。
+func SetNightCharge(enable bool) (NightChargeInfo, error) {
+	cur, err := GetNightCharge()
+	if err != nil {
+		return NightChargeInfo{}, err
+	}
+	if !cur.Supported {
+		return cur, fmt.Errorf("当前固件不支持夜间充电模式（Cap=0x%08X）", cur.CapRaw)
+	}
+	if cur.Enabled == enable {
+		return cur, nil
+	}
+
+	// 若硬件声明与养护模式互斥且当前开启了养护模式，先关闭养护模式
+	if enable && cur.ConservationExclusive {
+		if bm, bmErr := GetBatteryMode(); bmErr == nil && bm.Conservation {
+			_, _ = sendEnergyCmd(cmdConservationOff)
+			time.Sleep(80 * time.Millisecond)
+		}
+	}
+
+	cmd := cmdNightChargeSetOff
+	if enable {
+		cmd = cmdNightChargeSetOn
+	}
+	if _, err := sendEnergyIOCTL(ioctlEnergyNightCharge, cmd); err != nil {
+		return cur, err
+	}
+
+	for i := 0; i < 10; i++ {
+		time.Sleep(50 * time.Millisecond)
+		next, readErr := GetNightCharge()
+		if readErr == nil && next.Enabled == enable {
+			return next, nil
+		}
+	}
+	return GetNightCharge()
 }
 
 func decodeFatDate(v uint16) string {

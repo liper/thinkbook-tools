@@ -89,6 +89,55 @@ func runFlipGUIDialog() int {
 	return 0
 }
 
+func runBiosSetGUIDialog(name, value string) int {
+	enableDPIAwareness()
+	meta, err := hw.ValidateBiosEdit(name, value)
+	if err != nil {
+		showMessageBox("ThinkBook Tools - BIOS 固件设置", "无法修改该 BIOS 设置项：\n"+err.Error(), mbOK|mbIconError)
+		return 1
+	}
+
+	curVal := "未知"
+	if items, listErr := hw.ListBiosSettings(); listErr == nil {
+		for _, it := range items {
+			if it.Name == name {
+				curVal = it.Value
+				break
+			}
+		}
+	}
+
+	targetAction := "关闭"
+	if value == meta.OnValue {
+		targetAction = "开启"
+	}
+	prompt := fmt.Sprintf(
+		"即将修改主板 BIOS 固件开关：\n\n"+
+			"设置项：%s（%s）\n"+
+			"当前值：%s  →  目标值：%s（%s）\n\n"+
+			"修改前会自动备份当前全部 BIOS 状态至 %%APPDATA%%\\ThinkBookTools\\bios-backup.json。\n"+
+			"大部分 BIOS 固件项需重启电脑后生效，确认继续吗？",
+		meta.Label, name, curVal, value, targetAction,
+	)
+	if showMessageBox("ThinkBook Tools - BIOS 固件设置", prompt, mbYesNo|mbIconQuestion) != idYes {
+		return 0
+	}
+
+	item, err := hw.SetBiosSetting(name, value)
+	if err != nil {
+		showMessageBox("ThinkBook Tools - BIOS 固件设置", "写入 BIOS 失败：\n"+err.Error(), mbOK|mbIconError)
+		return 1
+	}
+	applog.Infof("bios", "elevated updated %s: %s -> %s", name, curVal, item.Value)
+	notifySettingsWindowReload(reloadMaskHardware)
+	showMessageBox(
+		"ThinkBook Tools - BIOS 固件设置",
+		fmt.Sprintf("已保存「%s」为 %s。\n\n请重启电脑使新的 BIOS 固件设置生效。", meta.Label, item.Value),
+		mbOK|mbIconInformation,
+	)
+	return 0
+}
+
 func runCLI(args []string) int {
 	cmd := strings.ToLower(strings.TrimSpace(args[0]))
 	if cmd == "ui" || cmd == "--ui" || cmd == "window" {
@@ -100,6 +149,19 @@ func runCLI(args []string) int {
 	}
 	if cmd == "flip" && len(args) > 1 && strings.ToLower(strings.TrimSpace(args[1])) == "gui" {
 		return runFlipGUIDialog()
+	}
+	if cmd == "bios" && len(args) >= 4 && strings.ToLower(strings.TrimSpace(args[1])) == "set-gui" {
+		return runBiosSetGUIDialog(strings.TrimSpace(args[2]), strings.TrimSpace(args[3]))
+	}
+	if cmd == "bios" && len(args) >= 2 && strings.ToLower(strings.TrimSpace(args[1])) == "snapshot" {
+		items, err := hw.ListBiosSettings()
+		if err != nil {
+			applog.Warnf("bios", "elevated snapshot failed: %v", err)
+			return 1
+		}
+		hw.SaveBiosCache(items)
+		notifySettingsWindowReload(reloadMaskHardware)
+		return 0
 	}
 
 	attachParentConsole()
@@ -114,6 +176,10 @@ func runCLI(args []string) int {
 		} else {
 			fmt.Printf("当前充电模式: %s (raw=0x%08X, conservation=%v, rapid=%v, rapidSupported=%v)\n",
 				info.Mode.Label(), info.Raw, info.Conservation, info.RapidCharge, info.RapidSupported)
+		}
+		if nc, err := hw.GetNightCharge(); err == nil {
+			fmt.Printf("夜间充电模式: supported=%v, enabled=%v, effective=%v (cap=0x%X, st=0x%X)\n",
+				nc.Supported, nc.Enabled, nc.Effective, nc.CapRaw, nc.StateRaw)
 		}
 		perf, perfErr := hw.GetPerformanceMode()
 		if perfErr != nil {
@@ -143,6 +209,25 @@ func runCLI(args []string) int {
 		if dispErr == nil {
 			fmt.Printf("内置屏刷新率: %s %dx%d @ %dHz (物理=%dHz, 动态=%v, 可选=%v)\n",
 				disp.DeviceName, disp.Width, disp.Height, disp.CurrentHz, disp.PhysicalHz, disp.DynamicRefreshEnabled, disp.AvailableHz)
+			if disp.HDRSupported {
+				fmt.Printf("内置屏 DisplayHDR: supported=true, enabled=%v, %d-bit\n", disp.HDREnabled, disp.BitsPerColor)
+			} else {
+				fmt.Println("内置屏 DisplayHDR: supported=false")
+			}
+		}
+		if kbl, err := hw.GetKeyboardBacklight(); err == nil {
+			fmt.Printf("键盘背光: supported=%v, mode=%s (auto=%v, maxLevel=%d, cap=0x%X, st=0x%X)\n",
+				kbl.Supported, kbl.Mode.Label(), kbl.AutoSupport, kbl.MaxLevel, kbl.CapRaw, kbl.StatusRaw)
+		}
+		if clr, err := hw.GetDisplayColorInfo(); err == nil && clr.Available {
+			fmt.Printf("内置屏原厂色彩配置: active=%s (共 %d 套)\n", clr.ActiveProfile, len(clr.Profiles))
+		}
+		if dolby, err := hw.GetDolbyStatus(); err == nil && dolby.Available {
+			fmt.Printf("杜比音效 (Dolby DAX3): enabled=%v, profile=%s (%d), ver=%s\n",
+				dolby.Enabled, dolby.ProfileLabel, int(dolby.Profile), dolby.Version)
+		}
+		if biosItems, err := hw.ListBiosSettings(); err == nil {
+			fmt.Printf("BIOS 固件开关 (WMI): 已读取 %d 项（执行 bios list 查看详情）\n", len(biosItems))
 		}
 		autoCfg := hw.LoadAutoSceneConfig(disp)
 		fmt.Printf("插拔电自动联动: enabled=%v (插电=%s, 离电=%s)\n", autoCfg.Enabled, autoCfg.SummaryText(true), autoCfg.SummaryText(false))
@@ -171,6 +256,48 @@ func runCLI(args []string) int {
 
 	case "rapid", "fast":
 		return cliSwitch(hw.ModeRapid)
+
+	case "night", "overnight":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			nc, err := hw.GetNightCharge()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取夜间充电模式失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("夜间充电模式: supported=%v, enabled=%v, effective=%v (cap=0x%X, st=0x%X)\n",
+				nc.Supported, nc.Enabled, nc.Effective, nc.CapRaw, nc.StateRaw)
+			return 0
+		case "on", "enable", "1":
+			nc, err := hw.SetNightCharge(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启夜间充电模式失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("夜间充电模式已切换: enabled=%v, effective=%v\n", nc.Enabled, nc.Effective)
+			if !nc.Enabled {
+				return 1
+			}
+			return 0
+		case "off", "disable", "0":
+			nc, err := hw.SetNightCharge(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭夜间充电模式失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("夜间充电模式已切换: enabled=%v\n", nc.Enabled)
+			if nc.Enabled {
+				return 1
+			}
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 night 参数: %s（可选: status|on|off）\n", args[1])
+			return 2
+		}
 
 	case "quiet", "eco", "low":
 		return cliSwitchPerf(hw.PerfQuiet)
@@ -390,6 +517,224 @@ func runCLI(args []string) int {
 			return 2
 		}
 
+	case "kbl", "backlight":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		if sub == "status" || sub == "get" {
+			info, err := hw.GetKeyboardBacklight()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取键盘背光失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("键盘背光: supported=%v, mode=%s (auto=%v, maxLevel=%d, cap=0x%X, st=0x%X)\n",
+				info.Supported, info.Mode.Label(), info.AutoSupport, info.MaxLevel, info.CapRaw, info.StatusRaw)
+			return 0
+		}
+		target, ok := hw.ParseBacklightMode(sub)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "未知 kbl 参数: %s（可选: status|off|low|high|auto）\n", args[1])
+			return 2
+		}
+		info, err := hw.SetKeyboardBacklight(target)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "切换键盘背光失败: %v\n", err)
+			return 1
+		}
+		fmt.Printf("键盘背光已切换至: %s\n", info.Mode.Label())
+		return 0
+
+	case "hdr":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			disp, err := hw.GetInternalDisplayRefresh()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取 HDR 状态失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("内置屏 DisplayHDR: supported=%v, enabled=%v, %d-bit\n", disp.HDRSupported, disp.HDREnabled, disp.BitsPerColor)
+			return 0
+		case "on", "enable", "1":
+			disp, err := hw.SetInternalDisplayHDR(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启 HDR 失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("内置屏 DisplayHDR 已切换: enabled=%v\n", disp.HDREnabled)
+			return 0
+		case "off", "disable", "0":
+			disp, err := hw.SetInternalDisplayHDR(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭 HDR 失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("内置屏 DisplayHDR 已切换: enabled=%v\n", disp.HDREnabled)
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 hdr 参数: %s（可选: status|on|off）\n", args[1])
+			return 2
+		}
+
+	case "color":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.TrimSpace(args[1])
+		}
+		low := strings.ToLower(sub)
+		if low == "status" || low == "get" || low == "list" {
+			info, err := hw.GetDisplayColorInfo()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取色彩配置失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("当前默认色彩配置: %s\n", info.ActiveProfile)
+			for _, p := range info.Profiles {
+				mark := "  "
+				if strings.EqualFold(p.FileName, info.ActiveProfile) {
+					mark = "* "
+				}
+				fmt.Printf("%s%-28s  %s\n", mark, p.FileName, p.Label)
+			}
+			return 0
+		}
+		info, err := hw.GetDisplayColorInfo()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取色彩配置失败: %v\n", err)
+			return 1
+		}
+		target := sub
+		for _, p := range info.Profiles {
+			if strings.EqualFold(p.FileName, sub) || strings.EqualFold(p.Tag, sub) || strings.Contains(strings.ToLower(p.FileName), low) {
+				target = p.FileName
+				break
+			}
+		}
+		next, err := hw.SetDisplayColorProfile(target)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "切换色彩配置失败: %v\n", err)
+			return 1
+		}
+		fmt.Printf("内置屏色彩配置已切换至: %s\n", next.ActiveProfile)
+		return 0
+
+	case "dolby":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			info, err := hw.GetDolbyStatus()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取杜比音效状态失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("杜比音效: available=%v, enabled=%v, profile=%s (%s, id=%d), version=%s\n",
+				info.Available, info.Enabled, info.ProfileLabel, info.ProfileKey, int(info.Profile), info.Version)
+			return 0
+		case "on", "enable", "1":
+			info, err := hw.SetDolbyEnabled(true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "开启杜比音效失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("杜比音效已切换: enabled=%v, profile=%s\n", info.Enabled, info.ProfileLabel)
+			if !info.Enabled {
+				return 1
+			}
+			return 0
+		case "off", "disable", "0":
+			info, err := hw.SetDolbyEnabled(false)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "关闭杜比音效失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("杜比音效已切换: enabled=%v, profile=%s\n", info.Enabled, info.ProfileLabel)
+			if info.Enabled {
+				return 1
+			}
+			return 0
+		case "profile", "mode":
+			if len(args) < 3 {
+				fmt.Fprintln(os.Stderr, "请指定杜比模式: dynamic|movie|music|game|voice|custom（或 0-5）")
+				return 2
+			}
+			target, ok := hw.ParseDolbyProfile(args[2])
+			if !ok {
+				fmt.Fprintf(os.Stderr, "未知杜比模式: %s（可选: dynamic|movie|music|game|voice|custom）\n", args[2])
+				return 2
+			}
+			info, err := hw.SetDolbyProfile(target)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "切换杜比模式失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("杜比模式已切换至: %s (%s)\n", info.ProfileLabel, info.ProfileKey)
+			return 0
+		default:
+			if target, ok := hw.ParseDolbyProfile(sub); ok {
+				info, err := hw.SetDolbyProfile(target)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "切换杜比模式失败: %v\n", err)
+					return 1
+				}
+				fmt.Printf("杜比模式已切换至: %s (%s)\n", info.ProfileLabel, info.ProfileKey)
+				return 0
+			}
+			fmt.Fprintf(os.Stderr, "未知 dolby 参数: %s（可选: status|on|off|profile <dynamic|movie|music|game|voice|custom>）\n", args[1])
+			return 2
+		}
+
+	case "bios":
+		sub := "list"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "list", "status", "get":
+			items, err := hw.ListBiosSettings()
+			if err != nil {
+				if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+					fmt.Fprintln(os.Stderr, "读取 BIOS 设置需要管理员权限（ROOT\\WMI）；请以管理员身份运行或在主界面 BIOS 固件页一键提权读取")
+				} else {
+					fmt.Fprintf(os.Stderr, "读取 BIOS 设置失败: %v\n", err)
+				}
+				return 1
+			}
+			hw.SaveBiosCache(items)
+			fmt.Printf("共读取 %d 项 BIOS 设置（当前管理员权限=%v）：\n", len(items), hw.IsCurrentProcessAdmin())
+			for _, it := range items {
+				tag := "只读"
+				if it.Editable {
+					tag = "可改"
+				}
+				fmt.Printf("  [%s][%-8s] %-34s = %-12s  %s\n", tag, it.Category, it.Name, it.Value, it.Label)
+			}
+			return 0
+		case "set":
+			if len(args) < 4 {
+				fmt.Fprintln(os.Stderr, "用法: thinkbook-tools.exe bios set <Name> <Value>")
+				return 2
+			}
+			name := strings.TrimSpace(args[2])
+			value := strings.TrimSpace(args[3])
+			item, err := hw.SetBiosSetting(name, value)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "修改 BIOS 设置失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("已保存 BIOS 设置: %s = %s（重启电脑后生效）\n", item.Name, item.Value)
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 bios 参数: %s（可选: list|set <Name> <Value>|set-gui <Name> <Value>）\n", args[1])
+			return 2
+		}
+
 	case "reminders", "reminder":
 		return cliListReminders()
 
@@ -404,19 +749,25 @@ func runCLI(args []string) int {
 		fmt.Printf("ThinkBook Tools %s\n", appVersion)
 		fmt.Println("用法:")
 		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
-		fmt.Println("  thinkbook-tools.exe ui [power|scene|taskbar|reminder|system] 打开 WinUI 3 独立设置窗口")
+		fmt.Println("  thinkbook-tools.exe ui [power|bios|scene|taskbar|reminder|system] 打开 WinUI 3 独立设置窗口")
 		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机、刷新率与电池健康")
 		fmt.Println("  thinkbook-tools.exe health          仅查看电池健康报告")
 		fmt.Println("  thinkbook-tools.exe conservation    切换至养护模式")
 		fmt.Println("  thinkbook-tools.exe normal          切换至常规模式")
 		fmt.Println("  thinkbook-tools.exe rapid           切换至智能快充")
+		fmt.Println("  thinkbook-tools.exe night [status|on|off]     查询或开关夜间充电模式")
 		fmt.Println("  thinkbook-tools.exe quiet           切换至节能模式")
 		fmt.Println("  thinkbook-tools.exe balanced        切换至智能模式")
 		fmt.Println("  thinkbook-tools.exe performance     切换至性能模式")
 		fmt.Println("  thinkbook-tools.exe perf [status|quiet|balanced|performance]")
 		fmt.Println("  thinkbook-tools.exe usb [status|on|off]       查询或开关关机 USB 供电")
 		fmt.Println("  thinkbook-tools.exe flip [status|on|off|gui]  查询或开关开盖开机（需管理员权限）")
+		fmt.Println("  thinkbook-tools.exe kbl [status|off|low|high|auto] 查询或切换键盘背光")
 		fmt.Println("  thinkbook-tools.exe hz [status|60|120|dynamic on|off] 查询或切换内置屏刷新率/动态刷新率")
+		fmt.Println("  thinkbook-tools.exe hdr [status|on|off]       查询或开关内置屏 DisplayHDR")
+		fmt.Println("  thinkbook-tools.exe color [status|list|<名称>] 查询或切换原厂 ICC 色域配置")
+		fmt.Println("  thinkbook-tools.exe dolby [status|on|off|profile <dynamic|movie|music|game|voice|custom>] 控制杜比音效")
+		fmt.Println("  thinkbook-tools.exe bios [list|set <Name> <Value>] 查看或修改白名单 BIOS 固件开关")
 		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
 		fmt.Println("  thinkbook-tools.exe reminders       查看已保存的定时提醒与下次触发时间")
 		fmt.Println("  thinkbook-tools.exe log [path|open|tail [N]|level [debug|info|warn|error]|clear] 查看或管理运行日志")

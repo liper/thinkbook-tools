@@ -52,12 +52,17 @@ type uiStateSnapshot struct {
 	SidebarCollapsed bool             `json:"sidebarCollapsed"`
 	DevMode          bool             `json:"devMode"`
 	Maximized        bool             `json:"maximized"`
-	Power            uiPowerState     `json:"power"`
-	Charge           uiChargeState    `json:"charge"`
-	Perf             uiPerfState      `json:"perf"`
+	Power            uiPowerState       `json:"power"`
+	Charge           uiChargeState      `json:"charge"`
+	NightCharge      uiNightChargeState `json:"nightCharge"`
+	Perf             uiPerfState        `json:"perf"`
 	USB              uiUSBState       `json:"usb"`
 	Flip             uiFlipState      `json:"flip"`
+	Backlight        uiBacklightState `json:"backlight"`
 	Display          uiDisplayState   `json:"display"`
+	Color            uiColorState     `json:"color"`
+	Dolby            uiDolbyState     `json:"dolby"`
+	Bios             uiBiosState      `json:"bios"`
 	Health           uiHealthState    `json:"health"`
 	AutoScene        uiAutoSceneState `json:"autoScene"`
 	Taskbar          uiTaskbarState   `json:"taskbar"`
@@ -79,6 +84,14 @@ type uiChargeState struct {
 	Error          string `json:"error,omitempty"`
 }
 
+type uiNightChargeState struct {
+	Supported             bool   `json:"supported"`
+	Enabled               bool   `json:"enabled"`
+	Effective             bool   `json:"effective"`
+	ConservationExclusive bool   `json:"conservationExclusive"`
+	Error                 string `json:"error,omitempty"`
+}
+
 type uiPerfState struct {
 	Mode      string `json:"mode"`
 	DYTCRaw   uint32 `json:"dytcRaw"`
@@ -98,6 +111,15 @@ type uiFlipState struct {
 	Error     string `json:"error,omitempty"`
 }
 
+type uiBacklightState struct {
+	Supported   bool   `json:"supported"`
+	Mode        string `json:"mode"`
+	AutoSupport bool   `json:"autoSupport"`
+	MaxLevel    int    `json:"maxLevel"`
+	DisabledOff bool   `json:"disabledOff"`
+	Error       string `json:"error,omitempty"`
+}
+
 type uiDisplayState struct {
 	DeviceName            string   `json:"deviceName"`
 	Width                 uint32   `json:"width"`
@@ -107,7 +129,36 @@ type uiDisplayState struct {
 	AvailableHz           []uint32 `json:"availableHz"`
 	DynamicRefreshEnabled bool     `json:"dynamicRefreshEnabled"`
 	IsInternal            bool     `json:"isInternal"`
+	HDRSupported          bool     `json:"hdrSupported"`
+	HDREnabled            bool     `json:"hdrEnabled"`
+	BitsPerColor          uint32   `json:"bitsPerColor"`
 	Error                 string   `json:"error,omitempty"`
+}
+
+type uiColorState struct {
+	Available     bool                  `json:"available"`
+	MonitorName   string                `json:"monitorName"`
+	ActiveProfile string                `json:"activeProfile"`
+	Profiles      []hw.ColorProfileItem `json:"profiles"`
+	Error         string                `json:"error,omitempty"`
+}
+
+type uiDolbyState struct {
+	Available    bool   `json:"available"`
+	Enabled      bool   `json:"enabled"`
+	Profile      int    `json:"profile"`
+	ProfileKey   string `json:"profileKey"`
+	ProfileLabel string `json:"profileLabel"`
+	Version      string `json:"version,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+type uiBiosState struct {
+	Items     []hw.BiosSettingItem `json:"items"`
+	IsAdmin   bool                 `json:"isAdmin"`
+	NeedAdmin bool                 `json:"needAdmin"`
+	CachedAt  string               `json:"cachedAt,omitempty"`
+	Error     string               `json:"error,omitempty"`
 }
 
 type uiHealthState struct {
@@ -314,6 +365,17 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 		snap.Charge.Error = chargeErr.Error()
 	}
 
+	nc, ncErr := hw.GetNightCharge()
+	snap.NightCharge = uiNightChargeState{
+		Supported:             nc.Supported,
+		Enabled:               nc.Enabled,
+		Effective:             nc.Effective,
+		ConservationExclusive: nc.ConservationExclusive,
+	}
+	if ncErr != nil {
+		snap.NightCharge.Error = ncErr.Error()
+	}
+
 	perf, perfErr := hw.GetPerformanceMode()
 	snap.Perf = uiPerfState{
 		Mode:      perfModeToKey(perf.Mode),
@@ -340,6 +402,18 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 		}
 	}
 
+	kbl, kblErr := hw.GetKeyboardBacklight()
+	snap.Backlight = uiBacklightState{
+		Supported:   kbl.Supported,
+		Mode:        kbl.Mode.Key(),
+		AutoSupport: kbl.AutoSupport,
+		MaxLevel:    kbl.MaxLevel,
+		DisabledOff: kbl.DisabledOff,
+	}
+	if kblErr != nil {
+		snap.Backlight.Error = kblErr.Error()
+	}
+
 	disp, dispErr := hw.GetInternalDisplayRefresh()
 	snap.Display = uiDisplayState{
 		DeviceName:            disp.DeviceName,
@@ -350,10 +424,43 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 		AvailableHz:           disp.AvailableHz,
 		DynamicRefreshEnabled: disp.DynamicRefreshEnabled,
 		IsInternal:            disp.IsInternal,
+		HDRSupported:          disp.HDRSupported,
+		HDREnabled:            disp.HDREnabled,
+		BitsPerColor:          disp.BitsPerColor,
 	}
 	if dispErr != nil {
 		snap.Display.Error = dispErr.Error()
 	}
+
+	clr, clrErr := hw.GetDisplayColorInfo()
+	profiles := clr.Profiles
+	if profiles == nil {
+		profiles = []hw.ColorProfileItem{}
+	}
+	snap.Color = uiColorState{
+		Available:     clr.Available,
+		MonitorName:   clr.MonitorName,
+		ActiveProfile: clr.ActiveProfile,
+		Profiles:      profiles,
+	}
+	if clrErr != nil {
+		snap.Color.Error = clrErr.Error()
+	}
+
+	dolby, dolbyErr := hw.GetDolbyStatus()
+	snap.Dolby = uiDolbyState{
+		Available:    dolby.Available,
+		Enabled:      dolby.Enabled,
+		Profile:      int(dolby.Profile),
+		ProfileKey:   dolby.ProfileKey,
+		ProfileLabel: dolby.ProfileLabel,
+		Version:      dolby.Version,
+	}
+	if dolbyErr != nil {
+		snap.Dolby.Error = dolbyErr.Error()
+	}
+
+	snap.Bios = collectBiosUIState()
 
 	health, healthErr := hw.GetBatteryHealth()
 	snap.Health = uiHealthState{
@@ -434,6 +541,34 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 	}
 
 	return snap
+}
+
+func collectBiosUIState() uiBiosState {
+	items, err := hw.ListBiosSettings()
+	st := uiBiosState{
+		Items:   items,
+		IsAdmin: hw.IsCurrentProcessAdmin(),
+	}
+	if err == nil {
+		if st.Items == nil {
+			st.Items = []hw.BiosSettingItem{}
+		}
+		hw.SaveBiosCache(st.Items)
+		return st
+	}
+	if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+		st.NeedAdmin = true
+		if snap, cacheErr := hw.LoadBiosCache(); cacheErr == nil && len(snap.Items) > 0 {
+			st.Items = snap.Items
+			st.CachedAt = snap.Timestamp
+		}
+	} else {
+		st.Error = err.Error()
+	}
+	if st.Items == nil {
+		st.Items = []hw.BiosSettingItem{}
+	}
+	return st
 }
 
 func loadUIReminders() []uiReminderItem {
@@ -584,6 +719,24 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			"conservation": info.Conservation,
 		}, nil
 
+	case "setNightCharge":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		info, err := hw.SetNightCharge(p.Enabled)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"enabled":   info.Enabled,
+			"effective": info.Effective,
+			"matched":   info.Enabled == p.Enabled,
+		}, nil
+
 	case "setPerfMode":
 		var p struct {
 			Mode string `json:"mode"`
@@ -670,6 +823,142 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		}
 		notifyTrayReload(reloadMaskHardware)
 		return map[string]any{"dynamicRefreshEnabled": disp.DynamicRefreshEnabled}, nil
+
+	case "setBacklight":
+		var p struct {
+			Mode string `json:"mode"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		target, ok := hw.ParseBacklightMode(strings.ToLower(strings.TrimSpace(p.Mode)))
+		if !ok {
+			return nil, fmt.Errorf("未知键盘背光模式: %s", p.Mode)
+		}
+		info, err := hw.SetKeyboardBacklight(target)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"mode":    info.Mode.Key(),
+			"matched": info.Mode == target,
+		}, nil
+
+	case "setDisplayHDR":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		disp, err := hw.SetInternalDisplayHDR(p.Enabled)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"hdrEnabled":   disp.HDREnabled,
+			"bitsPerColor": disp.BitsPerColor,
+		}, nil
+
+	case "setColorProfile":
+		var p struct {
+			FileName string `json:"fileName"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		info, err := hw.SetDisplayColorProfile(p.FileName)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"activeProfile": info.ActiveProfile,
+		}, nil
+
+	case "setDolbyEnabled":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		info, err := hw.SetDolbyEnabled(p.Enabled)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"enabled":      info.Enabled,
+			"profileKey":   info.ProfileKey,
+			"profileLabel": info.ProfileLabel,
+			"matched":      info.Enabled == p.Enabled,
+		}, nil
+
+	case "setDolbyProfile":
+		var p struct {
+			Profile string `json:"profile"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		target, ok := hw.ParseDolbyProfile(p.Profile)
+		if !ok {
+			return nil, fmt.Errorf("未知杜比音效模式: %s", p.Profile)
+		}
+		info, err := hw.SetDolbyProfile(target)
+		if err != nil {
+			return nil, err
+		}
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"enabled":      info.Enabled,
+			"profileKey":   info.ProfileKey,
+			"profileLabel": info.ProfileLabel,
+			"matched":      info.Profile == target,
+		}, nil
+
+	case "refreshBios":
+		return collectBiosUIState(), nil
+
+	case "readBiosElevated":
+		if hw.IsCurrentProcessAdmin() {
+			return map[string]any{"elevated": false, "bios": collectBiosUIState()}, nil
+		}
+		if err := hw.LaunchElevatedBiosSnapshot(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"elevated": true}, nil
+
+	case "setBiosSetting":
+		var p struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := hw.ValidateBiosEdit(p.Name, p.Value); err != nil {
+			return nil, err
+		}
+		if !hw.IsCurrentProcessAdmin() {
+			if err := hw.LaunchElevatedBiosDialog(p.Name, p.Value); err != nil {
+				return nil, err
+			}
+			return map[string]any{"elevated": true}, nil
+		}
+		item, err := hw.SetBiosSetting(p.Name, p.Value)
+		if err != nil {
+			return nil, err
+		}
+		applog.Infof("bios", "updated %s -> %s", p.Name, item.Value)
+		notifyTrayReload(reloadMaskHardware)
+		return map[string]any{
+			"elevated":   false,
+			"needReboot": true,
+			"item":       item,
+		}, nil
 
 	case "saveAutoScene":
 		var p struct {
