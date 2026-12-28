@@ -17,14 +17,33 @@ func TestDolbyRPCStructLayout(t *testing.T) {
 }
 
 func TestParseDolbyProfile(t *testing.T) {
-	if p, ok := ParseDolbyProfile("dynamic"); !ok || p != DolbyProfileDynamic {
-		t.Fatalf("expected dynamic(0), got (%v, %v)", p, ok)
+	cases := []struct {
+		in   string
+		want DolbyProfileID
+	}{
+		{"movie", DolbyProfileMovie},
+		{"0", DolbyProfileMovie},
+		{"music", DolbyProfileMusic},
+		{"1", DolbyProfileMusic},
+		{"game", DolbyProfileGame},
+		{"2", DolbyProfileGame},
+		{"voice", DolbyProfileVoice},
+		{"3", DolbyProfileVoice},
+		{"custom", DolbyProfileCustom},
+		{"custom1", DolbyProfileCustom},
+		{"4", DolbyProfileCustom},
+		{"dynamic", DolbyProfileDynamic},
+		{"5", DolbyProfileDynamic},
 	}
-	if p, ok := ParseDolbyProfile("5"); !ok || p != DolbyProfileCustom {
-		t.Fatalf("expected custom(5), got (%v, %v)", p, ok)
+	for _, tc := range cases {
+		if p, ok := ParseDolbyProfile(tc.in); !ok || p != tc.want {
+			t.Fatalf("ParseDolbyProfile(%q) = (%v, %v), want (%v, true)", tc.in, p, ok, tc.want)
+		}
 	}
-	if _, ok := ParseDolbyProfile("invalid"); ok {
-		t.Fatalf("expected invalid to fail")
+	for _, bad := range []string{"6", "7", "custom2", "invalid"} {
+		if _, ok := ParseDolbyProfile(bad); ok {
+			t.Fatalf("expected %q to fail", bad)
+		}
 	}
 }
 

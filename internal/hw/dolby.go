@@ -24,28 +24,28 @@ var (
 
 const lmemFixed = 0x0000
 
-// DolbyProfileID 表示 Dolby DAX3 音效预设档位。
+// DolbyProfileID 表示 Dolby DAX3 音效预设档位（0..5，与官方 Dolby Settings App 一一对应）。
 type DolbyProfileID int32
 
 const (
-	DolbyProfileDynamic DolbyProfileID = 0
-	DolbyProfileMovie   DolbyProfileID = 1
-	DolbyProfileMusic   DolbyProfileID = 2
-	DolbyProfileGame    DolbyProfileID = 3
-	DolbyProfileVoice   DolbyProfileID = 4
-	DolbyProfileCustom  DolbyProfileID = 5
+	DolbyProfileMovie   DolbyProfileID = 0
+	DolbyProfileMusic   DolbyProfileID = 1
+	DolbyProfileGame    DolbyProfileID = 2
+	DolbyProfileVoice   DolbyProfileID = 3
+	DolbyProfileCustom  DolbyProfileID = 4
+	DolbyProfileDynamic DolbyProfileID = 5
 )
 
 func (p DolbyProfileID) Key() string {
 	switch p {
 	case DolbyProfileDynamic:
 		return "dynamic"
+	case DolbyProfileGame:
+		return "game"
 	case DolbyProfileMovie:
 		return "movie"
 	case DolbyProfileMusic:
 		return "music"
-	case DolbyProfileGame:
-		return "game"
 	case DolbyProfileVoice:
 		return "voice"
 	case DolbyProfileCustom:
@@ -59,12 +59,12 @@ func (p DolbyProfileID) Label() string {
 	switch p {
 	case DolbyProfileDynamic:
 		return "动态（智能自适应）"
+	case DolbyProfileGame:
+		return "游戏"
 	case DolbyProfileMovie:
 		return "电影"
 	case DolbyProfileMusic:
 		return "音乐"
-	case DolbyProfileGame:
-		return "游戏"
 	case DolbyProfileVoice:
 		return "语音"
 	case DolbyProfileCustom:
@@ -76,18 +76,18 @@ func (p DolbyProfileID) Label() string {
 
 func ParseDolbyProfile(s string) (DolbyProfileID, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "0", "dynamic", "auto":
-		return DolbyProfileDynamic, true
-	case "1", "movie", "cinema":
+	case "0", "movie", "cinema":
 		return DolbyProfileMovie, true
-	case "2", "music":
+	case "1", "music":
 		return DolbyProfileMusic, true
-	case "3", "game":
+	case "2", "game":
 		return DolbyProfileGame, true
-	case "4", "voice":
+	case "3", "voice":
 		return DolbyProfileVoice, true
-	case "5", "custom", "personalize":
+	case "4", "custom", "custom1", "personalize":
 		return DolbyProfileCustom, true
+	case "5", "dynamic", "auto":
+		return DolbyProfileDynamic, true
 	default:
 		return -1, false
 	}
@@ -433,9 +433,9 @@ func SetDolbyEnabled(enable bool) (DolbyStatusInfo, error) {
 	return GetDolbyStatus()
 }
 
-// SetDolbyProfile 切换杜比音效模式（动态/电影/音乐/游戏/语音/自定义，免管理员权限）。
+// SetDolbyProfile 切换杜比音效模式（动态/游戏/电影/音乐/语音/定制1，免管理员权限）。
 func SetDolbyProfile(profile DolbyProfileID) (DolbyStatusInfo, error) {
-	if profile < DolbyProfileDynamic || profile > DolbyProfileCustom {
+	if profile < DolbyProfileMovie || profile > DolbyProfileDynamic {
 		return DolbyStatusInfo{}, fmt.Errorf("不支持的杜比模式编号: %d", int(profile))
 	}
 	err := withDolbySession(func(ctx uintptr) error {

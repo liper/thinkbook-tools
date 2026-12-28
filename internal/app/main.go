@@ -693,12 +693,12 @@ func runCLI(args []string) int {
 			return 0
 		case "profile", "mode":
 			if len(args) < 3 {
-				fmt.Fprintln(os.Stderr, "请指定杜比模式: dynamic|movie|music|game|voice|custom（或 0-5）")
+				fmt.Fprintln(os.Stderr, "请指定杜比模式: dynamic|game|movie|music|voice|custom（或 0-5）")
 				return 2
 			}
 			target, ok := hw.ParseDolbyProfile(args[2])
 			if !ok {
-				fmt.Fprintf(os.Stderr, "未知杜比模式: %s（可选: dynamic|movie|music|game|voice|custom）\n", args[2])
+				fmt.Fprintf(os.Stderr, "未知杜比模式: %s（可选: dynamic|game|movie|music|voice|custom）\n", args[2])
 				return 2
 			}
 			info, err := hw.SetDolbyProfile(target)
@@ -884,7 +884,7 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe hz [status|60|120|dynamic on|off] 查询或切换内置屏刷新率/动态刷新率")
 		fmt.Println("  thinkbook-tools.exe hdr [status|on|off]       查询或开关内置屏 DisplayHDR")
 		fmt.Println("  thinkbook-tools.exe color [status|list|<名称>] 查询或切换原厂 ICC 色域配置")
-		fmt.Println("  thinkbook-tools.exe dolby [status|on|off|profile <dynamic|movie|music|game|voice|custom>] 控制杜比音效")
+		fmt.Println("  thinkbook-tools.exe dolby [status|on|off|profile <dynamic|game|movie|music|voice|custom>] 控制杜比音效")
 		fmt.Println("  thinkbook-tools.exe hpd [status|set <字段> <值>] 查看或修改 SmartSense 人体存在感应")
 		fmt.Println("  thinkbook-tools.exe osd [status|caps <on|off>|num <on|off>] 查看或开关 Caps/NumLock 屏幕提示")
 		fmt.Println("  thinkbook-tools.exe bios [list|set <Name> <Value>] 查看或修改白名单 BIOS 固件开关")
