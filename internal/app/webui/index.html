@@ -1403,11 +1403,13 @@
           <div style="display:flex;align-items:center;gap:12px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
             <select id="dolbyProfileSel" class="select" style="min-width:136px;">
               <option value="dynamic">动态（自适应）</option>
+              <option value="game">游戏</option>
               <option value="movie">电影</option>
               <option value="music">音乐</option>
-              <option value="game">游戏</option>
               <option value="voice">语音</option>
-              <option value="custom">自定义</option>
+              <option value="custom1">定制 1</option>
+              <option value="custom2">定制 2</option>
+              <option value="custom3">定制 3</option>
             </select>
             <div class="toggle-wrap">
               <span id="dolbyText" class="toggle-label">--</span>
@@ -1983,7 +1985,7 @@
   const PERF_LABELS = { quiet: '节能模式', balanced: '智能模式', performance: '性能模式', none: '未知状态' };
   const PERF_SHORT = { quiet: '节能', balanced: '智能', performance: '性能', none: '未知' };
   const KBL_LABELS = { off: '关闭', low: '低亮', high: '高亮', auto: '自动', unknown: '未知' };
-  const DOLBY_LABELS = { dynamic: '动态', movie: '电影', music: '音乐', game: '游戏', voice: '语音', custom: '自定义' };
+  const DOLBY_LABELS = { dynamic: '动态', game: '游戏', movie: '电影', music: '音乐', voice: '语音', custom1: '定制 1', custom2: '定制 2', custom3: '定制 3' };
   let pendingBiosEdit = null;
   const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
   const TB_META = {
@@ -2101,6 +2103,8 @@
   // ---------- Theme & Navigation ----------
   let sidebarCollapsed = document.documentElement.getAttribute('data-sidebar') === 'collapsed';
   let sidebarSaving = false;
+  // 用户最近一次显式设定的侧栏状态：本窗口是唯一写入方，迟到的旧 stateChanged 推送不得回滚它
+  let sidebarUserSet = null;
 
   function applySidebarCollapsed(collapsed) {
     const next = !!collapsed;
@@ -2177,6 +2181,7 @@
   document.getElementById('btnSidebarToggle').addEventListener('click', async () => {
     closeOpenCombo(false);
     const next = !sidebarCollapsed;
+    sidebarUserSet = next;
     applySidebarCollapsed(next);
     if (appState) appState.sidebarCollapsed = next;
     if (!hasWebView) return;
@@ -2226,7 +2231,8 @@
     applyWindowChromeState({ maximized: !!st.maximized });
     const devPill = document.getElementById('titlebarDevPill');
     if (devPill) devPill.classList.toggle('hidden', !st.devMode);
-    if (!sidebarSaving && typeof st.sidebarCollapsed === 'boolean') {
+    if (!sidebarSaving && typeof st.sidebarCollapsed === 'boolean' &&
+        (sidebarUserSet === null || st.sidebarCollapsed === sidebarUserSet)) {
       applySidebarCollapsed(st.sidebarCollapsed);
     }
     if (useInitialPage && st.initialPage) {
@@ -2531,7 +2537,7 @@
       }
       dolbySub.textContent = dolby.enabled
         ? `当前模式：${dolby.profileLabel || dolby.profileKey} · 直连 Dolby DAX3 服务，免管理员即时生效`
-        : '杜比音效当前已关闭，开启后可按场景一键切换动态/电影/音乐/游戏/语音/自定义音效';
+        : '杜比音效当前已关闭，开启后可按场景一键切换动态/游戏/电影/音乐/语音/定制模式';
     }
 
     // Keyboard OSD (CapsLock / NumLock)
