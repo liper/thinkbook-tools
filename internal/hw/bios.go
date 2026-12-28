@@ -21,13 +21,13 @@ import (
 //   - Lenovo_SetBiosSetting / Lenovo_SaveBiosSettings / Lenovo_DiscardBiosSettings（需管理员权限）
 
 const (
-	coinitMultithreaded   = 0x0
-	clsctxInprocServer    = 0x1
-	rpcEChangedMode       = 0x80010106
-	wbemEAccessDenied     = 0x80041003
-	wbemFlagForwardOnly   = 0x20
-	wbemFlagReturnImmed   = 0x10
-	wbemInfinite          = 0xFFFFFFFF
+	coinitMultithreaded      = 0x0
+	clsctxInprocServer       = 0x1
+	rpcEChangedMode          = 0x80010106
+	wbemEAccessDenied        = 0x80041003
+	wbemFlagForwardOnly      = 0x20
+	wbemFlagReturnImmed      = 0x10
+	wbemInfinite             = 0xFFFFFFFF
 	rpcCAuthnWinNT           = 10
 	rpcCAuthzNone            = 0
 	rpcCAuthnLevelPktPrivacy = 6
@@ -68,12 +68,20 @@ type oleVariant struct {
 	Pad       uintptr
 }
 
-func comRelease(obj uintptr) {
-	if obj == 0 {
+type oleVariantOut struct {
+	VT        uint16
+	Reserved1 uint16
+	Reserved2 uint16
+	Reserved3 uint16
+	Val       *uint16
+	Pad       uintptr
+}
+
+func comRelease(obj *comObject) {
+	if obj == nil {
 		return
 	}
-	co := (*comObject)(unsafe.Pointer(obj))
-	syscall.SyscallN(co.vtbl.methods[2], obj)
+	syscall.SyscallN(obj.vtbl.methods[2], uintptr(unsafe.Pointer(obj)))
 }
 
 func allocBSTR(s string) uintptr {
@@ -91,8 +99,8 @@ func freeBSTR(b uintptr) {
 	}
 }
 
-func variantToString(v *oleVariant) string {
-	if v == nil || v.VT != vtBSTR || v.Val == 0 {
+func variantToString(v *oleVariantOut) string {
+	if v == nil || v.VT != vtBSTR || v.Val == nil {
 		return ""
 	}
 	return utf16PtrToString(v.Val)
@@ -125,12 +133,12 @@ func runCOMThread[T any](fn func() (T, error)) (T, error) {
 	return r.v, r.err
 }
 
-func setWMIProxyBlanket(proxy uintptr) {
-	if proxy == 0 {
+func setWMIProxyBlanket(proxy *comObject) {
+	if proxy == nil {
 		return
 	}
 	procCoSetProxyBlanket.Call(
-		proxy,
+		uintptr(unsafe.Pointer(proxy)),
 		rpcCAuthnWinNT,
 		rpcCAuthzNone,
 		0,
@@ -141,8 +149,8 @@ func setWMIProxyBlanket(proxy uintptr) {
 	)
 }
 
-func connectRootWMI() (uintptr, error) {
-	var locator uintptr
+func connectRootWMI() (*comObject, error) {
+	var locator *comObject
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(&clsidWbemLocator)),
 		0,
@@ -150,29 +158,28 @@ func connectRootWMI() (uintptr, error) {
 		uintptr(unsafe.Pointer(&iidIWbemLocator)),
 		uintptr(unsafe.Pointer(&locator)),
 	)
-	if int32(hr) < 0 || locator == 0 {
-		return 0, fmt.Errorf("创建 IWbemLocator 失败 (hr=0x%08X)", uint32(hr))
+	if int32(hr) < 0 || locator == nil {
+		return nil, fmt.Errorf("创建 IWbemLocator 失败 (hr=0x%08X)", uint32(hr))
 	}
 	defer comRelease(locator)
 
 	ns := allocBSTR(`ROOT\WMI`)
 	defer freeBSTR(ns)
 
-	locObj := (*comObject)(unsafe.Pointer(locator))
-	var services uintptr
+	var services *comObject
 	// IWbemLocator::ConnectServer (vtable slot 3)
 	hr, _, _ = syscall.SyscallN(
-		locObj.vtbl.methods[3],
-		locator,
+		locator.vtbl.methods[3],
+		uintptr(unsafe.Pointer(locator)),
 		ns,
 		0, 0, 0, 0, 0, 0,
 		uintptr(unsafe.Pointer(&services)),
 	)
-	if int32(hr) < 0 || services == 0 {
+	if int32(hr) < 0 || services == nil {
 		if uint32(hr) == wbemEAccessDenied {
-			return 0, ErrNeedAdminPrivilege
+			return nil, ErrNeedAdminPrivilege
 		}
-		return 0, fmt.Errorf("连接 ROOT\\WMI 失败 (hr=0x%08X)", uint32(hr))
+		return nil, fmt.Errorf("连接 ROOT\\WMI 失败 (hr=0x%08X)", uint32(hr))
 	}
 
 	setWMIProxyBlanket(services)
@@ -374,19 +381,18 @@ func ListBiosSettings() ([]BiosSettingItem, error) {
 		query := allocBSTR("SELECT CurrentSetting FROM Lenovo_BiosSetting")
 		defer freeBSTR(query)
 
-		svcObj := (*comObject)(unsafe.Pointer(services))
-		var enumerator uintptr
+		var enumerator *comObject
 		// IWbemServices::ExecQuery (vtable slot 20)
 		hr, _, _ := syscall.SyscallN(
-			svcObj.vtbl.methods[20],
-			services,
+			services.vtbl.methods[20],
+			uintptr(unsafe.Pointer(services)),
 			lang,
 			query,
 			wbemFlagForwardOnly|wbemFlagReturnImmed,
 			0,
 			uintptr(unsafe.Pointer(&enumerator)),
 		)
-		if int32(hr) < 0 || enumerator == 0 {
+		if int32(hr) < 0 || enumerator == nil {
 			if uint32(hr) == wbemEAccessDenied {
 				return nil, ErrNeedAdminPrivilege
 			}
@@ -395,17 +401,16 @@ func ListBiosSettings() ([]BiosSettingItem, error) {
 		defer comRelease(enumerator)
 		setWMIProxyBlanket(enumerator)
 
-		enumObj := (*comObject)(unsafe.Pointer(enumerator))
 		propName, _ := syscall.UTF16PtrFromString("CurrentSetting")
 
 		var items []BiosSettingItem
 		for {
-			var obj uintptr
+			var obj *comObject
 			var returned uint32
 			// IEnumWbemClassObject::Next (vtable slot 4)
 			hrNext, _, _ := syscall.SyscallN(
-				enumObj.vtbl.methods[4],
-				enumerator,
+				enumerator.vtbl.methods[4],
+				uintptr(unsafe.Pointer(enumerator)),
 				wbemInfinite,
 				1,
 				uintptr(unsafe.Pointer(&obj)),
@@ -414,15 +419,14 @@ func ListBiosSettings() ([]BiosSettingItem, error) {
 			if uint32(hrNext) == wbemEAccessDenied {
 				return nil, ErrNeedAdminPrivilege
 			}
-			if int32(hrNext) < 0 || returned == 0 || obj == 0 {
+			if int32(hrNext) < 0 || returned == 0 || obj == nil {
 				break
 			}
-			clsObj := (*comObject)(unsafe.Pointer(obj))
-			var val oleVariant
+			var val oleVariantOut
 			// IWbemClassObject::Get (vtable slot 4)
 			hrGet, _, _ := syscall.SyscallN(
-				clsObj.vtbl.methods[4],
-				obj,
+				obj.vtbl.methods[4],
+				uintptr(unsafe.Pointer(obj)),
 				uintptr(unsafe.Pointer(propName)),
 				0,
 				uintptr(unsafe.Pointer(&val)),
@@ -459,25 +463,24 @@ func ListBiosSettings() ([]BiosSettingItem, error) {
 	})
 }
 
-func execWMIStringMethod(services uintptr, className, methodName, paramName, paramValue string) (string, error) {
+func execWMIStringMethod(services *comObject, className, methodName, paramName, paramValue string) (string, error) {
 	// 1. 先找到实例路径（如 ACPI\PNP0C14\...）
 	lang := allocBSTR("WQL")
 	defer freeBSTR(lang)
 	q := allocBSTR("SELECT __PATH FROM " + className)
 	defer freeBSTR(q)
 
-	svcObj := (*comObject)(unsafe.Pointer(services))
-	var enumerator uintptr
+	var enumerator *comObject
 	hr, _, _ := syscall.SyscallN(
-		svcObj.vtbl.methods[20],
-		services,
+		services.vtbl.methods[20],
+		uintptr(unsafe.Pointer(services)),
 		lang,
 		q,
 		wbemFlagForwardOnly|wbemFlagReturnImmed,
 		0,
 		uintptr(unsafe.Pointer(&enumerator)),
 	)
-	if int32(hr) < 0 || enumerator == 0 {
+	if int32(hr) < 0 || enumerator == nil {
 		if uint32(hr) == wbemEAccessDenied {
 			return "", ErrNeedAdminPrivilege
 		}
@@ -486,12 +489,11 @@ func execWMIStringMethod(services uintptr, className, methodName, paramName, par
 	defer comRelease(enumerator)
 	setWMIProxyBlanket(enumerator)
 
-	enumObj := (*comObject)(unsafe.Pointer(enumerator))
-	var instObj uintptr
+	var instObj *comObject
 	var returned uint32
 	hr, _, _ = syscall.SyscallN(
-		enumObj.vtbl.methods[4],
-		enumerator,
+		enumerator.vtbl.methods[4],
+		uintptr(unsafe.Pointer(enumerator)),
 		wbemInfinite,
 		1,
 		uintptr(unsafe.Pointer(&instObj)),
@@ -500,15 +502,14 @@ func execWMIStringMethod(services uintptr, className, methodName, paramName, par
 	if uint32(hr) == wbemEAccessDenied {
 		return "", ErrNeedAdminPrivilege
 	}
-	if int32(hr) < 0 || returned == 0 || instObj == 0 {
+	if int32(hr) < 0 || returned == 0 || instObj == nil {
 		return "", fmt.Errorf("未找到 %s 活动实例 (hr=0x%08X)", className, uint32(hr))
 	}
 	defer comRelease(instObj)
 
 	pathProp, _ := syscall.UTF16PtrFromString("__PATH")
-	var pathVar oleVariant
-	inst := (*comObject)(unsafe.Pointer(instObj))
-	hr, _, _ = syscall.SyscallN(inst.vtbl.methods[4], instObj, uintptr(unsafe.Pointer(pathProp)), 0, uintptr(unsafe.Pointer(&pathVar)), 0, 0)
+	var pathVar oleVariantOut
+	hr, _, _ = syscall.SyscallN(instObj.vtbl.methods[4], uintptr(unsafe.Pointer(instObj)), uintptr(unsafe.Pointer(pathProp)), 0, uintptr(unsafe.Pointer(&pathVar)), 0, 0)
 	if int32(hr) < 0 {
 		return "", fmt.Errorf("读取 %s 实例路径失败 (hr=0x%08X)", className, uint32(hr))
 	}
@@ -521,29 +522,27 @@ func execWMIStringMethod(services uintptr, className, methodName, paramName, par
 	// 2. 获取类定义及方法入参模板
 	clsBSTR := allocBSTR(className)
 	defer freeBSTR(clsBSTR)
-	var clsDef uintptr
+	var clsDef *comObject
 	// IWbemServices::GetObject (vtable slot 6)
-	hr, _, _ = syscall.SyscallN(svcObj.vtbl.methods[6], services, clsBSTR, 0, 0, uintptr(unsafe.Pointer(&clsDef)), 0)
-	if int32(hr) < 0 || clsDef == 0 {
+	hr, _, _ = syscall.SyscallN(services.vtbl.methods[6], uintptr(unsafe.Pointer(services)), clsBSTR, 0, 0, uintptr(unsafe.Pointer(&clsDef)), 0)
+	if int32(hr) < 0 || clsDef == nil {
 		return "", fmt.Errorf("获取类 %s 定义失败 (hr=0x%08X)", className, uint32(hr))
 	}
 	defer comRelease(clsDef)
 
-	clsObj := (*comObject)(unsafe.Pointer(clsDef))
 	mNamePtr, _ := syscall.UTF16PtrFromString(methodName)
-	var inParamsDef uintptr
+	var inParamsDef *comObject
 	// IWbemClassObject::GetMethod (vtable slot 19)
-	hr, _, _ = syscall.SyscallN(clsObj.vtbl.methods[19], clsDef, uintptr(unsafe.Pointer(mNamePtr)), 0, uintptr(unsafe.Pointer(&inParamsDef)), 0)
-	if int32(hr) < 0 || inParamsDef == 0 {
+	hr, _, _ = syscall.SyscallN(clsDef.vtbl.methods[19], uintptr(unsafe.Pointer(clsDef)), uintptr(unsafe.Pointer(mNamePtr)), 0, uintptr(unsafe.Pointer(&inParamsDef)), 0)
+	if int32(hr) < 0 || inParamsDef == nil {
 		return "", fmt.Errorf("获取方法 %s.%s 定义失败 (hr=0x%08X)", className, methodName, uint32(hr))
 	}
 	defer comRelease(inParamsDef)
 
-	inDefObj := (*comObject)(unsafe.Pointer(inParamsDef))
-	var inInst uintptr
+	var inInst *comObject
 	// IWbemClassObject::SpawnInstance (vtable slot 15)
-	hr, _, _ = syscall.SyscallN(inDefObj.vtbl.methods[15], inParamsDef, 0, uintptr(unsafe.Pointer(&inInst)))
-	if int32(hr) < 0 || inInst == 0 {
+	hr, _, _ = syscall.SyscallN(inParamsDef.vtbl.methods[15], uintptr(unsafe.Pointer(inParamsDef)), 0, uintptr(unsafe.Pointer(&inInst)))
+	if int32(hr) < 0 || inInst == nil {
 		return "", fmt.Errorf("实例化方法入参失败 (hr=0x%08X)", uint32(hr))
 	}
 	defer comRelease(inInst)
@@ -552,9 +551,8 @@ func execWMIStringMethod(services uintptr, className, methodName, paramName, par
 	pValBSTR := allocBSTR(paramValue)
 	defer freeBSTR(pValBSTR)
 	inVar := oleVariant{VT: vtBSTR, Val: pValBSTR}
-	inInstObj := (*comObject)(unsafe.Pointer(inInst))
 	// IWbemClassObject::Put (vtable slot 5)
-	hr, _, _ = syscall.SyscallN(inInstObj.vtbl.methods[5], inInst, uintptr(unsafe.Pointer(pNamePtr)), 0, uintptr(unsafe.Pointer(&inVar)), 0)
+	hr, _, _ = syscall.SyscallN(inInst.vtbl.methods[5], uintptr(unsafe.Pointer(inInst)), uintptr(unsafe.Pointer(pNamePtr)), 0, uintptr(unsafe.Pointer(&inVar)), 0)
 	if int32(hr) < 0 {
 		return "", fmt.Errorf("填充参数 %s 失败 (hr=0x%08X)", paramName, uint32(hr))
 	}
@@ -564,16 +562,16 @@ func execWMIStringMethod(services uintptr, className, methodName, paramName, par
 	defer freeBSTR(instPathBSTR)
 	mNameBSTR := allocBSTR(methodName)
 	defer freeBSTR(mNameBSTR)
-	var outParams uintptr
+	var outParams *comObject
 	// IWbemServices::ExecMethod (vtable slot 24)
 	hr, _, _ = syscall.SyscallN(
-		svcObj.vtbl.methods[24],
-		services,
+		services.vtbl.methods[24],
+		uintptr(unsafe.Pointer(services)),
 		instPathBSTR,
 		mNameBSTR,
 		0,
 		0,
-		inInst,
+		uintptr(unsafe.Pointer(inInst)),
 		uintptr(unsafe.Pointer(&outParams)),
 		0,
 	)
@@ -583,15 +581,14 @@ func execWMIStringMethod(services uintptr, className, methodName, paramName, par
 	if int32(hr) < 0 {
 		return "", fmt.Errorf("执行 %s.%s 失败 (hr=0x%08X)", className, methodName, uint32(hr))
 	}
-	if outParams == 0 {
+	if outParams == nil {
 		return "", nil
 	}
 	defer comRelease(outParams)
 
 	retProp, _ := syscall.UTF16PtrFromString("return")
-	var retVar oleVariant
-	outObj := (*comObject)(unsafe.Pointer(outParams))
-	hr, _, _ = syscall.SyscallN(outObj.vtbl.methods[4], outParams, uintptr(unsafe.Pointer(retProp)), 0, uintptr(unsafe.Pointer(&retVar)), 0, 0)
+	var retVar oleVariantOut
+	hr, _, _ = syscall.SyscallN(outParams.vtbl.methods[4], uintptr(unsafe.Pointer(outParams)), uintptr(unsafe.Pointer(retProp)), 0, uintptr(unsafe.Pointer(&retVar)), 0, 0)
 	if int32(hr) < 0 {
 		return "", nil
 	}

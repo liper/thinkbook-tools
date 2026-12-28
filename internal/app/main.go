@@ -163,6 +163,30 @@ func runCLI(args []string) int {
 		notifySettingsWindowReload(reloadMaskHardware)
 		return 0
 	}
+	if cmd == "hpd" && len(args) >= 4 && strings.ToLower(strings.TrimSpace(args[1])) == "set-silent" {
+		val, err := strconv.ParseUint(strings.TrimSpace(args[3]), 10, 32)
+		if err != nil {
+			return 2
+		}
+		if _, err := hw.SetSmartSenseHPDField(args[2], uint32(val)); err != nil {
+			applog.Warnf("hpd", "elevated set %s=%d failed: %v", args[2], val, err)
+			return 1
+		}
+		applog.Infof("hpd", "elevated updated %s=%d", args[2], val)
+		notifySettingsWindowReload(reloadMaskHardware)
+		return 0
+	}
+	if cmd == "osd" && len(args) >= 4 && strings.ToLower(strings.TrimSpace(args[1])) == "set-silent" {
+		en := strings.ToLower(strings.TrimSpace(args[3]))
+		enabled := en == "on" || en == "1" || en == "true" || en == "enable"
+		if _, err := hw.SetKeyboardOSDField(args[2], enabled); err != nil {
+			applog.Warnf("osd", "elevated set %s=%v failed: %v", args[2], enabled, err)
+			return 1
+		}
+		applog.Infof("osd", "elevated updated %s=%v", args[2], enabled)
+		notifySettingsWindowReload(reloadMaskHardware)
+		return 0
+	}
 
 	attachParentConsole()
 
@@ -225,6 +249,14 @@ func runCLI(args []string) int {
 		if dolby, err := hw.GetDolbyStatus(); err == nil && dolby.Available {
 			fmt.Printf("杜比音效 (Dolby DAX3): enabled=%v, profile=%s (%d), ver=%s\n",
 				dolby.Enabled, dolby.ProfileLabel, int(dolby.Profile), dolby.Version)
+		}
+		if hpd, err := hw.GetSmartSenseHPD(); err == nil && hpd.Supported {
+			fmt.Printf("SmartSense 人体存在感应: running=%v, sensor=%s, 靠近唤醒=%v(距离%d), 离开锁屏=%v(等待%d/距离%d), 视频暂停=%v\n",
+				hpd.ServiceRunning, hpd.SensorLabel, hpd.Approach, hpd.ApproachDistance, hpd.PresentLeave, hpd.LeaveWait, hpd.LeaveDistance, hpd.Video)
+		}
+		if osd, err := hw.GetKeyboardOSD(); err == nil && osd.Supported {
+			fmt.Printf("键盘状态 OSD 提示: running=%v, CapsLock=%v, NumLock=%v\n",
+				osd.ServiceRunning, osd.ShowCapsLock, osd.ShowNumLock)
 		}
 		if biosItems, err := hw.ListBiosSettings(); err == nil {
 			fmt.Printf("BIOS 固件开关 (WMI): 已读取 %d 项（执行 bios list 查看详情）\n", len(biosItems))
@@ -735,6 +767,92 @@ func runCLI(args []string) int {
 			return 2
 		}
 
+	case "hpd", "smartsense":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		switch sub {
+		case "status", "get":
+			info, err := hw.GetSmartSenseHPD()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取 SmartSense HPD 失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("SmartSense HPD: supported=%v, serviceRunning=%v, sensor=%s (%d)\n",
+				info.Supported, info.ServiceRunning, info.SensorLabel, info.SensorType)
+			fmt.Printf("  靠近唤醒 (Approach)       = %v (距离档位=%d)\n", info.Approach, info.ApproachDistance)
+			fmt.Printf("  离开锁屏 (PresentLeave)   = %v (等待档位=%d, 距离档位=%d)\n", info.PresentLeave, info.LeaveWait, info.LeaveDistance)
+			fmt.Printf("  视频暂停 (Video)          = %v (AC=%ds, DC=%ds)\n", info.Video, info.ACVideoTimeout, info.DCVideoTimeout)
+			fmt.Printf("  空闲超时 (IdleTimeout)    = AC %ds / DC %ds\n", info.ACIdleTimeout, info.DCIdleTimeout)
+			return 0
+		case "set":
+			if len(args) < 4 {
+				fmt.Fprintln(os.Stderr, "用法: thinkbook-tools.exe hpd set <Approach|ApproachDistance|PresentLeave|LeaveWait|LeaveDistance|Video> <数值>")
+				return 2
+			}
+			val, err := strconv.ParseUint(strings.TrimSpace(args[3]), 10, 32)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "无效数值: %s\n", args[3])
+				return 2
+			}
+			if _, err := hw.SetSmartSenseHPDField(args[2], uint32(val)); err != nil {
+				if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+					fmt.Fprintln(os.Stderr, "修改 SmartSense HPD 需要管理员权限")
+				} else {
+					fmt.Fprintf(os.Stderr, "修改 SmartSense HPD 失败: %v\n", err)
+				}
+				return 1
+			}
+			fmt.Printf("已更新 SmartSense HPD: %s = %d（服务实时生效）\n", args[2], val)
+			return 0
+		default:
+			fmt.Fprintf(os.Stderr, "未知 hpd 参数: %s（可选: status|set <字段> <值>）\n", args[1])
+			return 2
+		}
+
+	case "osd":
+		sub := "status"
+		if len(args) > 1 {
+			sub = strings.ToLower(strings.TrimSpace(args[1]))
+		}
+		if sub == "status" || sub == "get" {
+			info, err := hw.GetKeyboardOSD()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "读取 OSD 状态失败: %v\n", err)
+				return 1
+			}
+			fmt.Printf("键盘状态 OSD 提示: supported=%v, serviceRunning=%v, CapsLock=%v, NumLock=%v\n",
+				info.Supported, info.ServiceRunning, info.ShowCapsLock, info.ShowNumLock)
+			return 0
+		}
+		if len(args) < 3 {
+			fmt.Fprintln(os.Stderr, "用法: thinkbook-tools.exe osd <caps|num> <on|off>")
+			return 2
+		}
+		valStr := strings.ToLower(strings.TrimSpace(args[2]))
+		var enable bool
+		switch valStr {
+		case "on", "enable", "1", "true":
+			enable = true
+		case "off", "disable", "0", "false":
+			enable = false
+		default:
+			fmt.Fprintf(os.Stderr, "无效开关参数: %s（可选: on|off）\n", args[2])
+			return 2
+		}
+		info, err := hw.SetKeyboardOSDField(sub, enable)
+		if err != nil {
+			if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+				fmt.Fprintln(os.Stderr, "修改键盘状态 OSD 开关需要管理员权限")
+			} else {
+				fmt.Fprintf(os.Stderr, "修改 OSD 开关失败: %v\n", err)
+			}
+			return 1
+		}
+		fmt.Printf("键盘状态 OSD 已更新: CapsLock=%v, NumLock=%v（服务实时生效）\n", info.ShowCapsLock, info.ShowNumLock)
+		return 0
+
 	case "reminders", "reminder":
 		return cliListReminders()
 
@@ -749,7 +867,7 @@ func runCLI(args []string) int {
 		fmt.Printf("ThinkBook Tools %s\n", appVersion)
 		fmt.Println("用法:")
 		fmt.Println("  thinkbook-tools.exe                 启动系统托盘图标")
-		fmt.Println("  thinkbook-tools.exe ui [power|bios|scene|taskbar|reminder|system] 打开 WinUI 3 独立设置窗口")
+		fmt.Println("  thinkbook-tools.exe ui [power|display|input|bios|scene|taskbar|reminder|system] 打开 WinUI 3 独立设置窗口")
 		fmt.Println("  thinkbook-tools.exe status          查看当前充电模式、性能模式、USB/开盖开机、刷新率与电池健康")
 		fmt.Println("  thinkbook-tools.exe health          仅查看电池健康报告")
 		fmt.Println("  thinkbook-tools.exe conservation    切换至养护模式")
@@ -767,6 +885,8 @@ func runCLI(args []string) int {
 		fmt.Println("  thinkbook-tools.exe hdr [status|on|off]       查询或开关内置屏 DisplayHDR")
 		fmt.Println("  thinkbook-tools.exe color [status|list|<名称>] 查询或切换原厂 ICC 色域配置")
 		fmt.Println("  thinkbook-tools.exe dolby [status|on|off|profile <dynamic|movie|music|game|voice|custom>] 控制杜比音效")
+		fmt.Println("  thinkbook-tools.exe hpd [status|set <字段> <值>] 查看或修改 SmartSense 人体存在感应")
+		fmt.Println("  thinkbook-tools.exe osd [status|caps <on|off>|num <on|off>] 查看或开关 Caps/NumLock 屏幕提示")
 		fmt.Println("  thinkbook-tools.exe bios [list|set <Name> <Value>] 查看或修改白名单 BIOS 固件开关")
 		fmt.Println("  thinkbook-tools.exe scene [status|on|off|apply] 查询或开关插拔电自动联动")
 		fmt.Println("  thinkbook-tools.exe reminders       查看已保存的定时提醒与下次触发时间")

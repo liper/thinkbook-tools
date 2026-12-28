@@ -24,18 +24,18 @@ var (
 	procLocalFree = modKernel32.NewProc("LocalFree")
 
 	// Windows 10 2004+ / Windows 11 现代色彩管线 API（直接驱动 MHC2 3x3 广色域矩阵与 VCGT LUT 实时生效）
-	procColorProfileGetDisplayDefault        = modMscms.NewProc("ColorProfileGetDisplayDefault")
-	procColorProfileGetDisplayList           = modMscms.NewProc("ColorProfileGetDisplayList")
-	procColorProfileAddDisplayAssociation    = modMscms.NewProc("ColorProfileAddDisplayAssociation")
-	procColorProfileSetDisplayDefaultAssoc   = modMscms.NewProc("ColorProfileSetDisplayDefaultAssociation")
-	procWcsSetUsePerUserProfiles             = modMscms.NewProc("WcsSetUsePerUserProfiles")
-	procWcsGetDefaultColorProfile            = modMscms.NewProc("WcsGetDefaultColorProfile")
-	procWcsSetDefaultColorProfile            = modMscms.NewProc("WcsSetDefaultColorProfile")
-	procWcsAssociateColorProfile             = modMscms.NewProc("WcsAssociateColorProfileWithDevice")
-	procInstallColorProfileW                 = modMscms.NewProc("InstallColorProfileW")
-	procWcsSetCalibrationMgmtState           = modMscms.NewProc("WcsSetCalibrationManagementState")
-	procInternalRefreshCalibration           = modMscms.NewProc("InternalRefreshCalibration")
-	procEnumColorProfilesW                   = modMscms.NewProc("EnumColorProfilesW")
+	procColorProfileGetDisplayDefault      = modMscms.NewProc("ColorProfileGetDisplayDefault")
+	procColorProfileGetDisplayList         = modMscms.NewProc("ColorProfileGetDisplayList")
+	procColorProfileAddDisplayAssociation  = modMscms.NewProc("ColorProfileAddDisplayAssociation")
+	procColorProfileSetDisplayDefaultAssoc = modMscms.NewProc("ColorProfileSetDisplayDefaultAssociation")
+	procWcsSetUsePerUserProfiles           = modMscms.NewProc("WcsSetUsePerUserProfiles")
+	procWcsGetDefaultColorProfile          = modMscms.NewProc("WcsGetDefaultColorProfile")
+	procWcsSetDefaultColorProfile          = modMscms.NewProc("WcsSetDefaultColorProfile")
+	procWcsAssociateColorProfile           = modMscms.NewProc("WcsAssociateColorProfileWithDevice")
+	procInstallColorProfileW               = modMscms.NewProc("InstallColorProfileW")
+	procWcsSetCalibrationMgmtState         = modMscms.NewProc("WcsSetCalibrationManagementState")
+	procInternalRefreshCalibration         = modMscms.NewProc("InternalRefreshCalibration")
+	procEnumColorProfilesW                 = modMscms.NewProc("EnumColorProfilesW")
 )
 
 type icmEnumTypeW struct {
@@ -88,20 +88,17 @@ func luidToUintptr(id luid) uintptr {
 	return uintptr(uint64(id.LowPart) | (uint64(uint32(id.HighPart)) << 32))
 }
 
-func utf16PtrToString(p uintptr) string {
-	if p == 0 {
+func utf16PtrToString(p *uint16) string {
+	if p == nil {
 		return ""
 	}
 	const maxLen = 512
-	var out []uint16
-	for i := 0; i < maxLen; i++ {
-		ch := *(*uint16)(unsafe.Pointer(p + uintptr(i)*2))
-		if ch == 0 {
-			break
-		}
-		out = append(out, ch)
+	s := unsafe.Slice(p, maxLen)
+	n := 0
+	for n < len(s) && s[n] != 0 {
+		n++
 	}
-	return syscall.UTF16ToString(out)
+	return syscall.UTF16ToString(s[:n])
 }
 
 // resolveMonitorDeviceKey 通过 EnumDisplayDevicesW(gdiDevName, 0, &mon, 0) 获取 WCS 接口所需的注册表 DeviceKey，
@@ -154,7 +151,7 @@ func modernGetDisplayDefaultProfile(adapterID luid, sourceID uint32) string {
 	if procColorProfileGetDisplayDefault.Find() != nil {
 		return ""
 	}
-	var namePtr uintptr
+	var namePtr *uint16
 	hr, _, _ := procColorProfileGetDisplayDefault.Call(
 		wcsProfileManagementScopeCurrentUser,
 		luidToUintptr(adapterID),
@@ -163,10 +160,10 @@ func modernGetDisplayDefaultProfile(adapterID luid, sourceID uint32) string {
 		cpstNone,
 		uintptr(unsafe.Pointer(&namePtr)),
 	)
-	if int32(hr) < 0 || namePtr == 0 {
+	if int32(hr) < 0 || namePtr == nil {
 		return ""
 	}
-	defer procLocalFree.Call(namePtr)
+	defer procLocalFree.Call(uintptr(unsafe.Pointer(namePtr)))
 	return filepath.Base(utf16PtrToString(namePtr))
 }
 
@@ -174,7 +171,7 @@ func modernGetDisplayProfileList(adapterID luid, sourceID uint32) []string {
 	if procColorProfileGetDisplayList.Find() != nil {
 		return nil
 	}
-	var listPtr uintptr
+	var listPtr **uint16
 	var count uint32
 	hr, _, _ := procColorProfileGetDisplayList.Call(
 		wcsProfileManagementScopeCurrentUser,
@@ -183,14 +180,13 @@ func modernGetDisplayProfileList(adapterID luid, sourceID uint32) []string {
 		uintptr(unsafe.Pointer(&listPtr)),
 		uintptr(unsafe.Pointer(&count)),
 	)
-	if int32(hr) < 0 || listPtr == 0 || count == 0 {
+	if int32(hr) < 0 || listPtr == nil || count == 0 {
 		return nil
 	}
-	defer procLocalFree.Call(listPtr)
+	defer procLocalFree.Call(uintptr(unsafe.Pointer(listPtr)))
+	ptrs := unsafe.Slice(listPtr, count)
 	out := make([]string, 0, count)
-	ptrSize := unsafe.Sizeof(uintptr(0))
-	for i := uint32(0); i < count; i++ {
-		strPtr := *(*uintptr)(unsafe.Pointer(listPtr + uintptr(i)*ptrSize))
+	for _, strPtr := range ptrs {
 		if name := filepath.Base(utf16PtrToString(strPtr)); name != "" {
 			out = append(out, name)
 		}

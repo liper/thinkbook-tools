@@ -112,47 +112,47 @@ type rpcSyntaxID struct {
 }
 
 type rpcClientInterface struct {
-	Length           uint32
-	InterfaceID      rpcSyntaxID
-	TransferSyntax   rpcSyntaxID
-	DispatchTable    uintptr
-	RpcProtseqCount  uint32
-	RpcProtseqEndpt  uintptr
-	Reserved         uintptr
-	InterpreterInfo  uintptr
-	Flags            uint32
+	Length          uint32
+	InterfaceID     rpcSyntaxID
+	TransferSyntax  rpcSyntaxID
+	DispatchTable   uintptr
+	RpcProtseqCount uint32
+	RpcProtseqEndpt uintptr
+	Reserved        uintptr
+	InterpreterInfo uintptr
+	Flags           uint32
 }
 
 type midlStubDesc struct {
-	RpcInterfaceInformation   uintptr
-	PfnAllocate               uintptr
-	PfnFree                   uintptr
-	ImplicitHandleInfo        uintptr
-	ApfnNdrRundownRoutines    uintptr
-	AGenericBindingPairs      uintptr
-	ApfnExprEval              uintptr
-	AXmitQuintuple            uintptr
-	PFormatTypes              uintptr
-	FCheckBounds              int32
-	Version                   uint32
-	PMallocFreeStruct         uintptr
-	MIDLVersion               int32
-	CommFaultOffsets          uintptr
-	AUserMarshalQuadruple     uintptr
-	NotifyRoutineTable        uintptr
-	MFlags                    uintptr
-	CsRoutineTables           uintptr
-	ProxyServerInfo           uintptr
-	PExprInfo                 uintptr
+	RpcInterfaceInformation uintptr
+	PfnAllocate             uintptr
+	PfnFree                 uintptr
+	ImplicitHandleInfo      uintptr
+	ApfnNdrRundownRoutines  uintptr
+	AGenericBindingPairs    uintptr
+	ApfnExprEval            uintptr
+	AXmitQuintuple          uintptr
+	PFormatTypes            uintptr
+	FCheckBounds            int32
+	Version                 uint32
+	PMallocFreeStruct       uintptr
+	MIDLVersion             int32
+	CommFaultOffsets        uintptr
+	AUserMarshalQuadruple   uintptr
+	NotifyRoutineTable      uintptr
+	MFlags                  uintptr
+	CsRoutineTables         uintptr
+	ProxyServerInfo         uintptr
+	PExprInfo               uintptr
 }
 
 var (
-	dolbyRPCOnce     sync.Once
-	dolbyRPCMu       sync.Mutex
-	dolbyClientIf    rpcClientInterface
-	dolbyStubDesc    midlStubDesc
-	dolbyAllocCb     uintptr
-	dolbyFreeCb      uintptr
+	dolbyRPCOnce  sync.Once
+	dolbyRPCMu    sync.Mutex
+	dolbyClientIf rpcClientInterface
+	dolbyStubDesc midlStubDesc
+	dolbyAllocCb  uintptr
+	dolbyFreeCb   uintptr
 
 	// 来自 DAX3API.exe / DolbyHSASupport.dll 的精简 NDR TypeFormat（覆盖 Op 0/1/2/5/6/7/8）
 	dolbyTypeFormat = [24]byte{

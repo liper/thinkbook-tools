@@ -1153,9 +1153,17 @@
     </div>
 
     <nav class="nav-list" id="navList">
-      <button type="button" class="nav-item active" data-page="power" data-tip="电源与硬件" aria-label="电源与硬件">
+      <button type="button" class="nav-item active" data-page="power" data-tip="电源与电池" aria-label="电源与电池">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2" y="5.5" width="14" height="9" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M17.5 8.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4.5" y="8" width="7" height="4" rx="0.8" fill="currentColor"/></svg>
-        <span class="nav-label">电源与硬件</span>
+        <span class="nav-label">电源与电池</span>
+      </button>
+      <button type="button" class="nav-item" data-page="display" data-tip="显示与音效" aria-label="显示与音效">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.8" stroke="currentColor" stroke-width="1.5"/><path d="M7 16.8h6M10 14v2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M7.6 7.8v2.2M10 6.7v4.4M12.4 8.2v1.4" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
+        <span class="nav-label">显示与音效</span>
+      </button>
+      <button type="button" class="nav-item" data-page="input" data-tip="输入与感应" aria-label="输入与感应">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2.2" y="5.5" width="15.6" height="9.5" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 8.7h1.4M8.3 8.7h1.4M11.4 8.7h1.4M14.5 8.7h.8M6.2 12h7.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
+        <span class="nav-label">输入与感应</span>
       </button>
       <button type="button" class="nav-item" data-page="bios" data-tip="BIOS 固件" aria-label="BIOS 固件">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="5" y="5" width="10" height="10" rx="1.8" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="8" width="4" height="4" rx="0.6" fill="currentColor"/><path d="M8 2.2v2.4M12 2.2v2.4M8 15.4v2.4M12 15.4v2.4M2.2 8h2.4M2.2 12h2.4M15.4 8h2.4M15.4 12h2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
@@ -1187,12 +1195,12 @@
   <!-- Right Content Host -->
   <div class="content-shell">
   <main class="content-host">
-    <!-- ========== PAGE 1: 电源与硬件 ========== -->
+    <!-- ========== PAGE 1: 电源与电池 ========== -->
     <section id="page-power" class="page active">
       <div class="page-header">
         <div>
-          <h1 class="page-title">电源与硬件</h1>
-          <p class="page-desc">通过 AcpiVpc 驱动与 Windows 原生接口实时控制，无需联想电脑管家</p>
+          <h1 class="page-title">电源与电池</h1>
+          <p class="page-desc">通过 AcpiVpc 驱动实时控制充电策略、性能模式与固件电源开关，无需联想电脑管家</p>
         </div>
         <button type="button" class="btn" id="btnRefreshAll">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1296,37 +1304,49 @@
         </div>
       </div>
 
-      <!-- Keyboard Backlight -->
+      <!-- Firmware Switches -->
       <div class="group">
-        <div class="group-label"><span>键盘背光</span></div>
+        <div class="group-label"><span>固件电源开关</span></div>
 
-        <div class="card card-pad" id="kblCard">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-            <div>
-              <div class="card-title">键盘背光</div>
-              <div id="kblSub" class="card-subtitle">硬件 IOCTL 0x83102144 实时切换，按 Fn+Space 也会同步更新</div>
-            </div>
-            <span id="kblBadge" class="pill accent">--</span>
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">关机 USB 供电（Always-On USB）</div>
+            <div id="usbSub" class="card-subtitle">关机或休眠时允许 USB 口对外供电，无需管理员权限</div>
           </div>
-          <div class="choice-grid cols-4" id="kblGrid">
-            <button type="button" class="choice" data-kbl="off">
-              <div class="choice-title">关闭</div>
-              <div class="choice-sub">熄灭背光</div>
-            </button>
-            <button type="button" class="choice" data-kbl="low" id="kblLowBtn">
-              <div class="choice-title" id="kblLowTitle">低亮</div>
-              <div class="choice-sub">柔和夜光</div>
-            </button>
-            <button type="button" class="choice" data-kbl="high" id="kblHighBtn">
-              <div class="choice-title">高亮</div>
-              <div class="choice-sub">最大亮度</div>
-            </button>
-            <button type="button" class="choice" data-kbl="auto" id="kblAutoBtn">
-              <div class="choice-title">自动</div>
-              <div class="choice-sub">感应环境光</div>
-            </button>
+          <div class="toggle-wrap">
+            <span id="usbText" class="toggle-label">--</span>
+            <button id="usbToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
           </div>
         </div>
+
+        <div class="card hoverable card-row">
+          <div>
+            <div class="card-title">
+              <span>开盖开机（Flip to Boot）</span>
+              <span id="flipUacPill" class="pill warn hidden">需 UAC 提权</span>
+            </div>
+            <div id="flipSub" class="card-subtitle">读写 UEFI 变量 FBSWIF，普通权限下点击将弹出提权确认框</div>
+          </div>
+          <div class="toggle-wrap" id="flipCtrlWrap">
+            <span id="flipText" class="toggle-label">--</span>
+            <button id="flipToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+            <button id="flipUacBtn" type="button" class="btn hidden">提权切换</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== PAGE 1.2: 显示与音效 ========== -->
+    <section id="page-display" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">显示与音效</h1>
+          <p class="page-desc">内置屏刷新率、DisplayHDR、原厂 ICC 色彩配置与杜比全景声（全部免管理员即时生效）</p>
+        </div>
+        <button type="button" class="btn" id="btnRefreshDisplay">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          刷新状态
+        </button>
       </div>
 
       <!-- Display & Color -->
@@ -1396,34 +1416,154 @@
           </div>
         </div>
       </div>
+    </section>
 
-      <!-- Firmware Switches -->
+    <!-- ========== PAGE 1.3: 输入与感应 ========== -->
+    <section id="page-input" class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">输入与感应</h1>
+          <p class="page-desc">键盘背光调节、CapsLock / NumLock 屏幕提示与 SmartSense 人体存在感应</p>
+        </div>
+        <button type="button" class="btn" id="btnRefreshInput">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          刷新状态
+        </button>
+      </div>
+
+      <!-- Keyboard Backlight & OSD -->
       <div class="group">
-        <div class="group-label"><span>固件电源开关</span></div>
+        <div class="group-label"><span>键盘与屏幕提示</span></div>
 
-        <div class="card hoverable card-row">
-          <div>
-            <div class="card-title">关机 USB 供电（Always-On USB）</div>
-            <div id="usbSub" class="card-subtitle">关机或休眠时允许 USB 口对外供电，无需管理员权限</div>
+        <div class="card card-pad" id="kblCard">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="card-title">键盘背光</div>
+              <div id="kblSub" class="card-subtitle">硬件 IOCTL 0x83102144 实时切换，按 Fn+Space 也会同步更新</div>
+            </div>
+            <span id="kblBadge" class="pill accent">--</span>
           </div>
-          <div class="toggle-wrap">
-            <span id="usbText" class="toggle-label">--</span>
-            <button id="usbToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+          <div class="choice-grid cols-4" id="kblGrid">
+            <button type="button" class="choice" data-kbl="off">
+              <div class="choice-title">关闭</div>
+              <div class="choice-sub">熄灭背光</div>
+            </button>
+            <button type="button" class="choice" data-kbl="low" id="kblLowBtn">
+              <div class="choice-title" id="kblLowTitle">低亮</div>
+              <div class="choice-sub">柔和夜光</div>
+            </button>
+            <button type="button" class="choice" data-kbl="high" id="kblHighBtn">
+              <div class="choice-title">高亮</div>
+              <div class="choice-sub">最大亮度</div>
+            </button>
+            <button type="button" class="choice" data-kbl="auto" id="kblAutoBtn">
+              <div class="choice-title">自动</div>
+              <div class="choice-sub">感应环境光</div>
+            </button>
           </div>
         </div>
 
-        <div class="card hoverable card-row">
-          <div>
-            <div class="card-title">
-              <span>开盖开机（Flip to Boot）</span>
-              <span id="flipUacPill" class="pill warn hidden">需 UAC 提权</span>
+        <div class="card" style="overflow:hidden;" id="osdCard">
+          <div class="card-row">
+            <div>
+              <div class="card-title">
+                <span>按键状态屏幕提示（CapsLock / NumLock OSD）</span>
+                <span id="osdUacPill" class="pill warn hidden">写入需 UAC</span>
+              </div>
+              <div id="osdSub" class="card-subtitle">控制切换大小写或数字锁定时的屏幕底部浮层弹窗（写入后即时生效）</div>
             </div>
-            <div id="flipSub" class="card-subtitle">读写 UEFI 变量 FBSWIF，普通权限下点击将弹出提权确认框</div>
+            <span id="osdSvcPill" class="pill neutral hidden">--</span>
           </div>
-          <div class="toggle-wrap" id="flipCtrlWrap">
-            <span id="flipText" class="toggle-label">--</span>
-            <button id="flipToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
-            <button id="flipUacBtn" type="button" class="btn hidden">提权切换</button>
+          <div class="sub-list">
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">大写锁定提示（CapsLock OSD）</div>
+                <div class="sub-row-desc">按下 CapsLock 时在屏幕下方弹出开启/关闭胶囊提示</div>
+              </div>
+              <div class="toggle-wrap">
+                <span id="osdCapsText" class="toggle-label">--</span>
+                <button id="osdCapsToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+              </div>
+            </div>
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">数字锁定提示（NumLock OSD）</div>
+                <div class="sub-row-desc">按下 NumLock（含外接全尺寸键盘）时弹出状态提示</div>
+              </div>
+              <div class="toggle-wrap">
+                <span id="osdNumText" class="toggle-label">--</span>
+                <button id="osdNumToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SmartSense HPD -->
+      <div class="group" id="hpdGroup">
+        <div class="group-label"><span>智能感应（SmartSense HPD）</span></div>
+
+        <div class="card" style="overflow:hidden;">
+          <div class="card-row">
+            <div>
+              <div class="card-title">
+                <span>人体存在感应（HPD）</span>
+                <span id="hpdSensorPill" class="pill neutral hidden">--</span>
+                <span id="hpdUacPill" class="pill warn hidden">写入需 UAC</span>
+              </div>
+              <div id="hpdSub" class="card-subtitle">读取 SmartSense 传感器参数（免权直读、按需提权写入并实时生效）</div>
+            </div>
+          </div>
+          <div class="sub-list" id="hpdSubList">
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">靠近自动唤醒亮屏</div>
+                <div class="sub-row-desc">走近电脑自动亮屏，配合 Windows Hello 实现无接触解锁</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+                <select id="hpdApproachDistSel" class="select" style="min-width:104px;">
+                  <option value="1">近距离</option>
+                  <option value="2">中距离</option>
+                  <option value="3">远距离</option>
+                </select>
+                <div class="toggle-wrap">
+                  <span id="hpdApproachText" class="toggle-label">--</span>
+                  <button id="hpdApproachToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+                </div>
+              </div>
+            </div>
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">离开自动锁屏</div>
+                <div class="sub-row-desc">离开工位后自动熄屏锁定，保护隐私并减少待机耗电</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
+                <select id="hpdLeaveWaitSel" class="select" style="min-width:96px;">
+                  <option value="1">较快锁屏</option>
+                  <option value="2">标准等待</option>
+                  <option value="3">较慢锁屏</option>
+                </select>
+                <select id="hpdLeaveDistSel" class="select" style="min-width:96px;">
+                  <option value="1">近距离</option>
+                  <option value="2">中距离</option>
+                  <option value="3">远距离</option>
+                </select>
+                <div class="toggle-wrap">
+                  <span id="hpdLeaveText" class="toggle-label">--</span>
+                  <button id="hpdLeaveToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+                </div>
+              </div>
+            </div>
+            <div class="sub-row">
+              <div>
+                <div class="sub-row-title">离开自动暂停视频 / 回来续播</div>
+                <div id="hpdVideoSub" class="sub-row-desc">检测离座时自动暂停播放中的视频，返回后自动恢复播放</div>
+              </div>
+              <div class="toggle-wrap">
+                <span id="hpdVideoText" class="toggle-label">--</span>
+                <button id="hpdVideoToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2061,7 +2201,7 @@
 
   function navigateTo(page) {
     closeOpenCombo(false);
-    const valid = ['power', 'bios', 'scene', 'taskbar', 'reminder', 'system'];
+    const valid = ['power', 'display', 'input', 'bios', 'scene', 'taskbar', 'reminder', 'system'];
     if (!valid.includes(page)) page = 'power';
     currentPage = page;
     document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
@@ -2393,6 +2533,108 @@
         ? `当前模式：${dolby.profileLabel || dolby.profileKey} · 直连 Dolby DAX3 服务，免管理员即时生效`
         : '杜比音效当前已关闭，开启后可按场景一键切换动态/电影/音乐/游戏/语音/自定义音效';
     }
+
+    // Keyboard OSD (CapsLock / NumLock)
+    const osd = st.osd || {};
+    const osdUacPill = document.getElementById('osdUacPill');
+    const osdSvcPill = document.getElementById('osdSvcPill');
+    const osdSub = document.getElementById('osdSub');
+    const osdCapsToggle = document.getElementById('osdCapsToggle');
+    const osdCapsText = document.getElementById('osdCapsText');
+    const osdNumToggle = document.getElementById('osdNumToggle');
+    const osdNumText = document.getElementById('osdNumText');
+    osdUacPill.classList.toggle('hidden', !osd.supported || !!osd.isAdmin);
+    if (osd.supported) {
+      osdSvcPill.className = 'pill ' + (osd.serviceRunning ? 'success' : 'warn');
+      osdSvcPill.textContent = osd.serviceRunning ? '服务运行中' : '服务未运行';
+      osdSvcPill.classList.remove('hidden');
+    } else {
+      osdSvcPill.classList.add('hidden');
+    }
+    if (osd.error || !osd.supported) {
+      osdCapsToggle.disabled = true;
+      osdNumToggle.disabled = true;
+      osdCapsToggle.setAttribute('aria-checked', 'false');
+      osdNumToggle.setAttribute('aria-checked', 'false');
+      osdCapsText.textContent = '不可用';
+      osdNumText.textContent = '不可用';
+      osdSub.textContent = osd.error ? ('OSD 状态读取失败：' + osd.error) : '当前系统未检测到 LenovoFnAndFunctionKeys OSD 配置项';
+    } else {
+      osdCapsToggle.disabled = false;
+      osdNumToggle.disabled = false;
+      osdCapsToggle.setAttribute('aria-checked', String(!!osd.showCapsLock));
+      osdNumToggle.setAttribute('aria-checked', String(!!osd.showNumLock));
+      osdCapsText.textContent = osd.showCapsLock ? '已开启' : '已关闭';
+      osdNumText.textContent = osd.showNumLock ? '已开启' : '已关闭';
+      osdSub.textContent = '控制切换大小写或数字锁定时的屏幕底部浮层弹窗（LenovoFnAndFunctionKeys 实时监听生效）';
+    }
+
+    // SmartSense HPD
+    const hpd = st.hpd || {};
+    const hpdSensorPill = document.getElementById('hpdSensorPill');
+    const hpdUacPill = document.getElementById('hpdUacPill');
+    const hpdSub = document.getElementById('hpdSub');
+    const hpdSubList = document.getElementById('hpdSubList');
+    const hpdApproachToggle = document.getElementById('hpdApproachToggle');
+    const hpdApproachText = document.getElementById('hpdApproachText');
+    const hpdApproachDistSel = document.getElementById('hpdApproachDistSel');
+    const hpdLeaveToggle = document.getElementById('hpdLeaveToggle');
+    const hpdLeaveText = document.getElementById('hpdLeaveText');
+    const hpdLeaveWaitSel = document.getElementById('hpdLeaveWaitSel');
+    const hpdLeaveDistSel = document.getElementById('hpdLeaveDistSel');
+    const hpdVideoToggle = document.getElementById('hpdVideoToggle');
+    const hpdVideoText = document.getElementById('hpdVideoText');
+    const hpdVideoSub = document.getElementById('hpdVideoSub');
+
+    hpdUacPill.classList.toggle('hidden', !hpd.supported || !!hpd.isAdmin);
+    if (hpd.supported && hpd.sensorLabel) {
+      hpdSensorPill.className = 'pill ' + (hpd.serviceRunning ? 'accent' : 'warn');
+      hpdSensorPill.textContent = hpd.serviceRunning ? hpd.sensorLabel : (hpd.sensorLabel + ' · 服务未运行');
+      hpdSensorPill.classList.remove('hidden');
+    } else {
+      hpdSensorPill.classList.add('hidden');
+    }
+    if (hpd.error || !hpd.supported) {
+      hpdSub.textContent = hpd.error ? ('SmartSense HPD 读取失败：' + hpd.error) : '当前机型未检测到 SmartSense 人体存在感应（HPD）传感器支持';
+      hpdSubList.classList.add('muted-block');
+      [hpdApproachToggle, hpdLeaveToggle, hpdVideoToggle].forEach(b => { b.disabled = true; b.setAttribute('aria-checked', 'false'); });
+      [hpdApproachDistSel, hpdLeaveWaitSel, hpdLeaveDistSel].forEach(s => { s.disabled = true; });
+      hpdApproachText.textContent = '不可用';
+      hpdLeaveText.textContent = '不可用';
+      hpdVideoText.textContent = '不可用';
+    } else {
+      hpdSubList.classList.remove('muted-block');
+      const acMin = hpd.acIdleTimeout ? Math.round(hpd.acIdleTimeout / 60) : 60;
+      const dcMin = hpd.dcIdleTimeout ? Math.round(hpd.dcIdleTimeout / 60) : 15;
+      hpdSub.textContent = `SmartSense 实时监听生效 · 空闲超时：插电 ${acMin} 分钟 / 离电 ${dcMin} 分钟`;
+
+      hpdApproachToggle.disabled = false;
+      hpdApproachToggle.setAttribute('aria-checked', String(!!hpd.approach));
+      hpdApproachText.textContent = hpd.approach ? '已开启' : '已关闭';
+      hpdApproachDistSel.disabled = !hpd.approach;
+      if (hpd.approachDistance >= 1 && hpd.approachDistance <= 3) {
+        hpdApproachDistSel.value = String(hpd.approachDistance);
+      }
+
+      hpdLeaveToggle.disabled = false;
+      hpdLeaveToggle.setAttribute('aria-checked', String(!!hpd.presentLeave));
+      hpdLeaveText.textContent = hpd.presentLeave ? '已开启' : '已关闭';
+      hpdLeaveWaitSel.disabled = !hpd.presentLeave;
+      hpdLeaveDistSel.disabled = !hpd.presentLeave;
+      if (hpd.leaveWait >= 1 && hpd.leaveWait <= 3) {
+        hpdLeaveWaitSel.value = String(hpd.leaveWait);
+      }
+      if (hpd.leaveDistance >= 1 && hpd.leaveDistance <= 3) {
+        hpdLeaveDistSel.value = String(hpd.leaveDistance);
+      }
+
+      hpdVideoToggle.disabled = false;
+      hpdVideoToggle.setAttribute('aria-checked', String(!!hpd.video));
+      hpdVideoText.textContent = hpd.video ? '已开启' : '已关闭';
+      const acVid = hpd.acVideoTimeout ? Math.round(hpd.acVideoTimeout / 60) : 5;
+      const dcVid = hpd.dcVideoTimeout ? Math.round(hpd.dcVideoTimeout / 60) : 3;
+      hpdVideoSub.textContent = `检测离座时自动暂停播放中的视频，返回后自动恢复（视频超时：插电 ${acVid} 分钟 / 离电 ${dcVid} 分钟）`;
+    }
   }
 
   function renderBiosPage(st) {
@@ -2714,6 +2956,8 @@
   }
 
   document.getElementById('btnRefreshAll').addEventListener('click', () => reloadState(true));
+  document.getElementById('btnRefreshDisplay').addEventListener('click', () => reloadState(true));
+  document.getElementById('btnRefreshInput').addEventListener('click', () => reloadState(true));
 
   // Charge mode clicks
   document.getElementById('chargeGrid').addEventListener('click', async (ev) => {
@@ -2871,6 +3115,74 @@
       showToast('杜比音效模式切换失败：' + e.message, true);
       reloadState(false);
     }
+  });
+
+  // Keyboard OSD (CapsLock / NumLock)
+  async function updateOSD(field, enabled, label) {
+    try {
+      const res = await callRPC('setOSDField', { field, enabled });
+      if (res.elevated) {
+        showToast(`已请求 UAC 授权修改「${label}」，授权后即时生效`);
+        setTimeout(() => reloadState(false), 1200);
+        setTimeout(() => reloadState(false), 3000);
+      } else {
+        await reloadState(false);
+        showToast(`${label}已` + (enabled ? '开启' : '关闭'));
+      }
+    } catch (e) {
+      showToast(`修改${label}失败：` + e.message, true);
+      reloadState(false);
+    }
+  }
+  document.getElementById('osdCapsToggle').addEventListener('click', function () {
+    if (this.disabled || !appState || !appState.osd) return;
+    updateOSD('caps', !appState.osd.showCapsLock, 'CapsLock 屏幕提示');
+  });
+  document.getElementById('osdNumToggle').addEventListener('click', function () {
+    if (this.disabled || !appState || !appState.osd) return;
+    updateOSD('num', !appState.osd.showNumLock, 'NumLock 屏幕提示');
+  });
+
+  // SmartSense HPD
+  async function updateHPD(field, value, tip) {
+    try {
+      const res = await callRPC('setHPDField', { field, value: Number(value) });
+      if (res.elevated) {
+        showToast(`已请求 UAC 授权修改「${tip}」，授权后即时生效`);
+        setTimeout(() => reloadState(false), 1200);
+        setTimeout(() => reloadState(false), 3000);
+      } else {
+        await reloadState(false);
+        showToast(`已更新：${tip}`);
+      }
+    } catch (e) {
+      showToast(`修改 SmartSense HPD 失败：` + e.message, true);
+      reloadState(false);
+    }
+  }
+  document.getElementById('hpdApproachToggle').addEventListener('click', function () {
+    if (this.disabled || !appState || !appState.hpd) return;
+    const next = !appState.hpd.approach;
+    updateHPD('Approach', next ? 1 : 0, '靠近自动唤醒' + (next ? '已开启' : '已关闭'));
+  });
+  document.getElementById('hpdApproachDistSel').addEventListener('change', function () {
+    updateHPD('ApproachDistance', Number(this.value), '靠近感应距离');
+  });
+  document.getElementById('hpdLeaveToggle').addEventListener('click', function () {
+    if (this.disabled || !appState || !appState.hpd) return;
+    const next = !appState.hpd.presentLeave;
+    updateHPD('PresentLeave', next ? 1 : 0, '离开自动锁屏' + (next ? '已开启' : '已关闭'));
+  });
+  document.getElementById('hpdLeaveWaitSel').addEventListener('change', function () {
+    updateHPD('LeaveWait', Number(this.value), '离开锁屏等待时间');
+  });
+  document.getElementById('hpdLeaveDistSel').addEventListener('change', function () {
+    updateHPD('LeaveDistance', Number(this.value), '离开感应距离');
+  });
+  document.getElementById('hpdVideoToggle').addEventListener('click', function () {
+    if (this.disabled || !appState || !appState.hpd) return;
+    const next = !appState.hpd.video;
+    updateHPD('Video', next ? 1 : 0, '离开自动暂停视频' + (next ? '已开启' : '已关闭'));
   });
 
   // BIOS Firmware Center Actions

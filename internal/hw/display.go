@@ -95,14 +95,14 @@ type displayConfigSourceDeviceName struct {
 }
 
 type displayConfigTargetDeviceName struct {
-	Header                        displayConfigDeviceInfoHeader
-	Flags                         uint32
-	OutputTechnology              uint32
-	EdidManufactureID             uint16
-	EdidProductCodeID             uint16
-	ConnectorInstance             uint32
-	MonitorFriendlyDeviceName     [64]uint16
-	MonitorDevicePath             [128]uint16
+	Header                    displayConfigDeviceInfoHeader
+	Flags                     uint32
+	OutputTechnology          uint32
+	EdidManufactureID         uint16
+	EdidProductCodeID         uint16
+	ConnectorInstance         uint32
+	MonitorFriendlyDeviceName [64]uint16
+	MonitorDevicePath         [128]uint16
 }
 
 type displayConfigGetAdvancedColorInfo struct {

@@ -2,7 +2,7 @@ param(
     [ValidateSet('ui', 'tray')]
     [string]$Mode = 'ui',
 
-    [ValidateSet('power', 'bios', 'scene', 'taskbar', 'reminder', 'system')]
+    [ValidateSet('power', 'display', 'input', 'bios', 'scene', 'taskbar', 'reminder', 'system')]
     [string]$Page = 'power',
 
     [switch]$NoWatch

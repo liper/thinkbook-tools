@@ -41,33 +41,35 @@ type rpcEvent struct {
 }
 
 type uiStateSnapshot struct {
-	Version          string           `json:"version"`
-	ThemeMode        string           `json:"themeMode"`
-	Theme            string           `json:"theme"`
-	MicaSupported    bool             `json:"micaSupported"`
-	Backdrop         string           `json:"backdrop"`
-	ActiveBackdrop   string           `json:"activeBackdrop"`
-	IsComposition    bool             `json:"isComposition"`
-	InitialPage      string           `json:"initialPage"`
-	SidebarCollapsed bool             `json:"sidebarCollapsed"`
-	DevMode          bool             `json:"devMode"`
-	Maximized        bool             `json:"maximized"`
+	Version          string             `json:"version"`
+	ThemeMode        string             `json:"themeMode"`
+	Theme            string             `json:"theme"`
+	MicaSupported    bool               `json:"micaSupported"`
+	Backdrop         string             `json:"backdrop"`
+	ActiveBackdrop   string             `json:"activeBackdrop"`
+	IsComposition    bool               `json:"isComposition"`
+	InitialPage      string             `json:"initialPage"`
+	SidebarCollapsed bool               `json:"sidebarCollapsed"`
+	DevMode          bool               `json:"devMode"`
+	Maximized        bool               `json:"maximized"`
 	Power            uiPowerState       `json:"power"`
 	Charge           uiChargeState      `json:"charge"`
 	NightCharge      uiNightChargeState `json:"nightCharge"`
 	Perf             uiPerfState        `json:"perf"`
-	USB              uiUSBState       `json:"usb"`
-	Flip             uiFlipState      `json:"flip"`
-	Backlight        uiBacklightState `json:"backlight"`
-	Display          uiDisplayState   `json:"display"`
-	Color            uiColorState     `json:"color"`
-	Dolby            uiDolbyState     `json:"dolby"`
-	Bios             uiBiosState      `json:"bios"`
-	Health           uiHealthState    `json:"health"`
-	AutoScene        uiAutoSceneState `json:"autoScene"`
-	Taskbar          uiTaskbarState   `json:"taskbar"`
-	Reminders        []uiReminderItem `json:"reminders"`
-	System           uiSystemState    `json:"system"`
+	USB              uiUSBState         `json:"usb"`
+	Flip             uiFlipState        `json:"flip"`
+	Backlight        uiBacklightState   `json:"backlight"`
+	Display          uiDisplayState     `json:"display"`
+	Color            uiColorState       `json:"color"`
+	Dolby            uiDolbyState       `json:"dolby"`
+	HPD              uiHPDState         `json:"hpd"`
+	OSD              uiOSDState         `json:"osd"`
+	Bios             uiBiosState        `json:"bios"`
+	Health           uiHealthState      `json:"health"`
+	AutoScene        uiAutoSceneState   `json:"autoScene"`
+	Taskbar          uiTaskbarState     `json:"taskbar"`
+	Reminders        []uiReminderItem   `json:"reminders"`
+	System           uiSystemState      `json:"system"`
 }
 
 type uiPowerState struct {
@@ -151,6 +153,36 @@ type uiDolbyState struct {
 	ProfileLabel string `json:"profileLabel"`
 	Version      string `json:"version,omitempty"`
 	Error        string `json:"error,omitempty"`
+}
+
+type uiHPDState struct {
+	Supported        bool   `json:"supported"`
+	ServiceRunning   bool   `json:"serviceRunning"`
+	SensorType       uint32 `json:"sensorType"`
+	SensorLabel      string `json:"sensorLabel,omitempty"`
+	FacialRegistered bool   `json:"facialRegistered"`
+	Approach         bool   `json:"approach"`
+	ApproachDistance uint32 `json:"approachDistance"`
+	PresentLeave     bool   `json:"presentLeave"`
+	LeaveWait        uint32 `json:"leaveWait"`
+	LeaveDistance    uint32 `json:"leaveDistance"`
+	Video            bool   `json:"video"`
+	ACIdleTimeout    uint32 `json:"acIdleTimeout"`
+	DCIdleTimeout    uint32 `json:"dcIdleTimeout"`
+	ACVideoTimeout   uint32 `json:"acVideoTimeout"`
+	DCVideoTimeout   uint32 `json:"dcVideoTimeout"`
+	IsAdmin          bool   `json:"isAdmin"`
+	Error            string `json:"error,omitempty"`
+}
+
+type uiOSDState struct {
+	Supported      bool   `json:"supported"`
+	ServiceRunning bool   `json:"serviceRunning"`
+	ShowCapsLock   bool   `json:"showCapsLock"`
+	ShowNumLock    bool   `json:"showNumLock"`
+	HasNumLockKey  bool   `json:"hasNumLockKey"`
+	IsAdmin        bool   `json:"isAdmin"`
+	Error          string `json:"error,omitempty"`
 }
 
 type uiBiosState struct {
@@ -458,6 +490,43 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 	}
 	if dolbyErr != nil {
 		snap.Dolby.Error = dolbyErr.Error()
+	}
+
+	isAdmin := hw.IsCurrentProcessAdmin()
+	hpd, hpdErr := hw.GetSmartSenseHPD()
+	snap.HPD = uiHPDState{
+		Supported:        hpd.Supported,
+		ServiceRunning:   hpd.ServiceRunning,
+		SensorType:       hpd.SensorType,
+		SensorLabel:      hpd.SensorLabel,
+		FacialRegistered: hpd.FacialRegistered,
+		Approach:         hpd.Approach,
+		ApproachDistance: hpd.ApproachDistance,
+		PresentLeave:     hpd.PresentLeave,
+		LeaveWait:        hpd.LeaveWait,
+		LeaveDistance:    hpd.LeaveDistance,
+		Video:            hpd.Video,
+		ACIdleTimeout:    hpd.ACIdleTimeout,
+		DCIdleTimeout:    hpd.DCIdleTimeout,
+		ACVideoTimeout:   hpd.ACVideoTimeout,
+		DCVideoTimeout:   hpd.DCVideoTimeout,
+		IsAdmin:          isAdmin,
+	}
+	if hpdErr != nil {
+		snap.HPD.Error = hpdErr.Error()
+	}
+
+	osd, osdErr := hw.GetKeyboardOSD()
+	snap.OSD = uiOSDState{
+		Supported:      osd.Supported,
+		ServiceRunning: osd.ServiceRunning,
+		ShowCapsLock:   osd.ShowCapsLock,
+		ShowNumLock:    osd.ShowNumLock,
+		HasNumLockKey:  osd.HasNumLockKey,
+		IsAdmin:        isAdmin,
+	}
+	if osdErr != nil {
+		snap.OSD.Error = osdErr.Error()
 	}
 
 	snap.Bios = collectBiosUIState()
@@ -918,6 +987,48 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			"profileLabel": info.ProfileLabel,
 			"matched":      info.Profile == target,
 		}, nil
+
+	case "setHPDField":
+		var p struct {
+			Field string `json:"field"`
+			Value uint32 `json:"value"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		info, err := hw.SetSmartSenseHPDField(p.Field, p.Value)
+		if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+			if err := hw.LaunchElevatedHPDSet(p.Field, p.Value); err != nil {
+				return nil, err
+			}
+			return map[string]any{"elevated": true}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		applog.Infof("hpd", "updated %s=%d", p.Field, p.Value)
+		return map[string]any{"elevated": false, "hpd": info}, nil
+
+	case "setOSDField":
+		var p struct {
+			Field   string `json:"field"`
+			Enabled bool   `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		info, err := hw.SetKeyboardOSDField(p.Field, p.Enabled)
+		if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+			if err := hw.LaunchElevatedOSDSet(p.Field, p.Enabled); err != nil {
+				return nil, err
+			}
+			return map[string]any{"elevated": true}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		applog.Infof("osd", "updated %s=%v", p.Field, p.Enabled)
+		return map[string]any{"elevated": false, "osd": info}, nil
 
 	case "refreshBios":
 		return collectBiosUIState(), nil

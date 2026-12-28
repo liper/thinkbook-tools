@@ -55,12 +55,12 @@ func parseVPCEventMask(mask uint32) VPCEvent {
 // VPCEventWatcher 通过 IOCTL 0x83102128 / 0x83102124 异步监听 \\.\EnergyDrv 硬件事件，
 // 实现按键（Fn+Space / Fn+Esc / F4）与电源/电池告警的毫秒级推送，避免高频轮询。
 type VPCEventWatcher struct {
-	drvHandle  syscall.Handle
-	vpcEvent   syscall.Handle
-	stopEvent  syscall.Handle
-	closeOnce  sync.Once
-	doneCh     chan struct{}
-	onEvent    func(VPCEvent)
+	drvHandle syscall.Handle
+	vpcEvent  syscall.Handle
+	stopEvent syscall.Handle
+	closeOnce sync.Once
+	doneCh    chan struct{}
+	onEvent   func(VPCEvent)
 }
 
 // StartVPCEventWatcher 启动硬件事件监听线程；驱动不支持时返回错误，调用方可安全回退定时轮询。

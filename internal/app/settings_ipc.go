@@ -34,6 +34,8 @@ const (
 	pageIDReminder uintptr = 3
 	pageIDSystem   uintptr = 4
 	pageIDBios     uintptr = 5
+	pageIDDisplay  uintptr = 6
+	pageIDInput    uintptr = 7
 
 	swShow    = 5
 	swRestore = 9
@@ -63,6 +65,10 @@ func ensureIPCMessages() {
 
 func pageNameToID(page string) uintptr {
 	switch strings.ToLower(strings.TrimSpace(page)) {
+	case "display", "media", "audio", "color", "dolby":
+		return pageIDDisplay
+	case "input", "device", "keyboard", "hpd", "osd":
+		return pageIDInput
 	case "bios", "firmware":
 		return pageIDBios
 	case "scene", "autoscene":
@@ -80,6 +86,10 @@ func pageNameToID(page string) uintptr {
 
 func pageIDToName(id uintptr) string {
 	switch id {
+	case pageIDDisplay:
+		return "display"
+	case pageIDInput:
+		return "input"
 	case pageIDBios:
 		return "bios"
 	case pageIDScene:
