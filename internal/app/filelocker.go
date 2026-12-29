@@ -168,7 +168,7 @@ func browseFileToCheck(hwnd uintptr) string {
 
 	var opts uint32
 	syscall.SyscallN(dlg.Vtbl.GetOptions, uintptr(unsafe.Pointer(dlg)), uintptr(unsafe.Pointer(&opts)))
-	opts &^= 0x1000            // 清除 FOS_FILEMUSTEXIST
+	opts &^= 0x1000             // 清除 FOS_FILEMUSTEXIST
 	opts |= 0x100 | 0x800 | 0x8 // FOS_NOVALIDATE | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR
 	syscall.SyscallN(dlg.Vtbl.SetOptions, uintptr(unsafe.Pointer(dlg)), uintptr(opts))
 

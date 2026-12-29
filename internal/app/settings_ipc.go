@@ -28,14 +28,14 @@ const (
 	reloadMaskUpdate    uintptr = 1 << 5
 	reloadMaskAll       uintptr = reloadMaskHardware | reloadMaskAutoScene | reloadMaskTaskbar | reloadMaskReminders | reloadMaskLogLevel | reloadMaskUpdate
 
-	pageIDPower    uintptr = 0
-	pageIDScene    uintptr = 1
-	pageIDTaskbar  uintptr = 2
-	pageIDReminder uintptr = 3
-	pageIDSystem   uintptr = 4
-	pageIDBios     uintptr = 5
-	pageIDDisplay  uintptr = 6
-	pageIDInput    uintptr = 7
+	pageIDPower      uintptr = 0
+	pageIDScene      uintptr = 1
+	pageIDTaskbar    uintptr = 2
+	pageIDReminder   uintptr = 3
+	pageIDSystem     uintptr = 4
+	pageIDBios       uintptr = 5
+	pageIDDisplay    uintptr = 6
+	pageIDInput      uintptr = 7
 	pageIDFileLocker uintptr = 8
 
 	swShow    = 5

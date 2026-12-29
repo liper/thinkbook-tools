@@ -30,11 +30,11 @@ var (
 	procTerminateProcess          = modKernel32.NewProc("TerminateProcess")
 	procWaitForSingleObject       = modKernel32.NewProc("WaitForSingleObject")
 
-	procEnumWindows          = modUser32.NewProc("EnumWindows")
-	procGetWindowThreadPid   = modUser32.NewProc("GetWindowThreadProcessId")
-	procIsWindowVisible      = modUser32.NewProc("IsWindowVisible")
-	procGetWindowTextW       = modUser32.NewProc("GetWindowTextW")
-	procPostMessageW         = modUser32.NewProc("PostMessageW")
+	procEnumWindows        = modUser32.NewProc("EnumWindows")
+	procGetWindowThreadPid = modUser32.NewProc("GetWindowThreadProcessId")
+	procIsWindowVisible    = modUser32.NewProc("IsWindowVisible")
+	procGetWindowTextW     = modUser32.NewProc("GetWindowTextW")
+	procPostMessageW       = modUser32.NewProc("PostMessageW")
 )
 
 const (

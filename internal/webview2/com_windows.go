@@ -118,14 +118,14 @@ type iCoreWebView2Controller2 struct {
 
 type iCoreWebView2Controller3Vtbl struct {
 	iCoreWebView2Controller2Vtbl
-	GetRasterizationScale            uintptr
-	PutRasterizationScale            uintptr
+	GetRasterizationScale              uintptr
+	PutRasterizationScale              uintptr
 	GetShouldDetectMonitorScaleChanges uintptr
 	PutShouldDetectMonitorScaleChanges uintptr
-	AddRasterizationScaleChanged     uintptr
-	RemoveRasterizationScaleChanged  uintptr
-	GetBoundsMode                    uintptr
-	PutBoundsMode                    uintptr
+	AddRasterizationScaleChanged       uintptr
+	RemoveRasterizationScaleChanged    uintptr
+	GetBoundsMode                      uintptr
+	PutBoundsMode                      uintptr
 }
 
 type iCoreWebView2Controller4Vtbl struct {
@@ -375,17 +375,17 @@ func utf16PtrToString(p *uint16) string {
 
 // Options 配置 WebView2 创建行为与回调（所有回调均在创建线程 / STA 线程上触发）。
 type Options struct {
-	UserDataFolder     string
-	InitialBounds      Rect
-	UseComposition     bool // 启用 DirectComposition 视觉托管，使透明背景可原生透出 Win11 亚克力 / Mica
-	TransparentBg      bool
-	DisableDevTools    bool
-	DisableContextMenu bool
+	UserDataFolder      string
+	InitialBounds       Rect
+	UseComposition      bool // 启用 DirectComposition 视觉托管，使透明背景可原生透出 Win11 亚克力 / Mica
+	TransparentBg       bool
+	DisableDevTools     bool
+	DisableContextMenu  bool
 	DisableExternalDrop bool // 禁止 Chromium 接管外部拖放，交由宿主窗口处理 WM_DROPFILES
-	OnReady            func(w *WebView)
-	OnError            func(err error)
-	OnMessage          func(jsonMsg string)
-	OnCursorChanged    func(hCursor uintptr)
+	OnReady             func(w *WebView)
+	OnError             func(err error)
+	OnMessage           func(jsonMsg string)
+	OnCursorChanged     func(hCursor uintptr)
 }
 
 // WebView 封装托管在指定 Win32 HWND 上的原生 WebView2 实例。

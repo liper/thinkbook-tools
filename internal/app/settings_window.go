@@ -1245,12 +1245,12 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 
 	devTools := os.Getenv("THINKBOOK_WEBVIEW2_DEVTOOLS") == "1" || devUIPath != ""
 	wv, err := webview2.CreateAsync(hwnd, webview2.Options{
-		UserDataFolder:     webviewUserDataDir(devUIPath != ""),
-		InitialBounds:      webview2.Rect{Left: clientRC.Left, Top: clientRC.Top, Right: clientRC.Right, Bottom: clientRC.Bottom},
-		UseComposition:     true,
-		TransparentBg:      false,
-		DisableDevTools:    !devTools,
-		DisableContextMenu: !devTools,
+		UserDataFolder:      webviewUserDataDir(devUIPath != ""),
+		InitialBounds:       webview2.Rect{Left: clientRC.Left, Top: clientRC.Top, Right: clientRC.Right, Bottom: clientRC.Bottom},
+		UseComposition:      true,
+		TransparentBg:       false,
+		DisableDevTools:     !devTools,
+		DisableContextMenu:  !devTools,
 		DisableExternalDrop: true,
 		OnCursorChanged: func(hCursor uintptr) {
 			sw.curCursor = hCursor
