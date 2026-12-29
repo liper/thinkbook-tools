@@ -10,7 +10,7 @@
     --bg-base: #f3f3f3;
     --mica-glow-1: rgba(0, 103, 192, 0.065);
     --mica-glow-2: rgba(96, 165, 250, 0.05);
-    --layer-bg: rgba(255, 255, 255, 0.58);
+    --content-bg: #f9f9f9;
     --card-bg: rgba(255, 255, 255, 0.80);
     --card-hover: rgba(255, 255, 255, 0.96);
     --card-sub: rgba(248, 248, 248, 0.78);
@@ -58,7 +58,7 @@
     --bg-base: #202020;
     --mica-glow-1: rgba(96, 205, 255, 0.065);
     --mica-glow-2: rgba(120, 110, 255, 0.05);
-    --layer-bg: rgba(38, 38, 38, 0.68);
+    --content-bg: #242424;
     --card-bg: rgba(255, 255, 255, 0.055);
     --card-hover: rgba(255, 255, 255, 0.088);
     --card-sub: rgba(255, 255, 255, 0.032);
@@ -124,32 +124,6 @@
   html[data-backdrop="mica"] body {
     background: transparent !important;
     background-image: none !important;
-  }
-  html[data-backdrop="acrylic"][data-theme="light"] {
-    --layer-bg: rgba(255, 255, 255, 0.42);
-    --card-bg: rgba(255, 255, 255, 0.62);
-    --card-hover: rgba(255, 255, 255, 0.78);
-    --card-sub: rgba(248, 248, 248, 0.50);
-    --ctrl-bg: rgba(255, 255, 255, 0.66);
-    --ctrl-hover: rgba(255, 255, 255, 0.84);
-  }
-  html[data-backdrop="acrylic"][data-theme="dark"] {
-    --layer-bg: rgba(32, 32, 32, 0.44);
-    --card-bg: rgba(255, 255, 255, 0.068);
-    --card-hover: rgba(255, 255, 255, 0.105);
-    --card-sub: rgba(255, 255, 255, 0.038);
-    --ctrl-bg: rgba(255, 255, 255, 0.075);
-    --ctrl-hover: rgba(255, 255, 255, 0.115);
-  }
-  html[data-backdrop="mica"][data-theme="light"] {
-    --layer-bg: rgba(255, 255, 255, 0.50);
-    --card-bg: rgba(255, 255, 255, 0.72);
-    --card-hover: rgba(255, 255, 255, 0.88);
-  }
-  html[data-backdrop="mica"][data-theme="dark"] {
-    --layer-bg: rgba(40, 40, 40, 0.48);
-    --card-bg: rgba(255, 255, 255, 0.06);
-    --card-hover: rgba(255, 255, 255, 0.095);
   }
 
   .app-frame {
@@ -505,7 +479,7 @@
     display: flex;
     flex-direction: column;
     padding: 14px 0;
-    background: var(--layer-bg);
+    background: var(--content-bg);
     border-left: 1px solid var(--divider);
     border-top: 1px solid var(--divider);
     border-top-left-radius: 8px;
@@ -1927,7 +1901,7 @@
         <div class="card card-row">
           <div>
             <div class="card-title">窗口材质</div>
-            <div id="backdropSub" class="card-subtitle">选择窗口背景效果，实时生效</div>
+            <div id="backdropSub" class="card-subtitle">选择侧栏与标题栏的背景效果，实时生效</div>
           </div>
           <select id="backdropSel" class="select" style="min-width:136px;">
             <option value="acrylic">亚克力</option>
