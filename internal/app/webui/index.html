@@ -1148,7 +1148,7 @@
           <span>ThinkBook</span>
           <span id="appVerPill" class="ver-pill">dev</span>
         </div>
-        <div id="navDeviceSub" class="brand-sub">读取硬件状态中…</div>
+        <div id="navDeviceSub" class="brand-sub">读取状态中…</div>
       </div>
     </div>
 
@@ -1165,9 +1165,9 @@
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2.2" y="5.5" width="15.6" height="9.5" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 8.7h1.4M8.3 8.7h1.4M11.4 8.7h1.4M14.5 8.7h.8M6.2 12h7.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
         <span class="nav-label">输入与感应</span>
       </button>
-      <button type="button" class="nav-item" data-page="bios" data-tip="BIOS 固件" aria-label="BIOS 固件">
+      <button type="button" class="nav-item" data-page="bios" data-tip="BIOS 设置" aria-label="BIOS 设置">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="5" y="5" width="10" height="10" rx="1.8" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="8" width="4" height="4" rx="0.6" fill="currentColor"/><path d="M8 2.2v2.4M12 2.2v2.4M8 15.4v2.4M12 15.4v2.4M2.2 8h2.4M2.2 12h2.4M15.4 8h2.4M15.4 12h2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-        <span class="nav-label">BIOS 固件</span>
+        <span class="nav-label">BIOS 设置</span>
       </button>
       <button type="button" class="nav-item" data-page="scene" data-tip="插拔电联动" aria-label="插拔电联动">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M11 2.5L5.5 10.5H10L9 17.5L14.5 9.5H10L11 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
@@ -1200,7 +1200,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">电源与电池</h1>
-          <p class="page-desc">通过 AcpiVpc 驱动实时控制充电策略、性能模式与固件电源开关，无需联想电脑管家</p>
+          <p class="page-desc">管理充电策略、性能模式与电源开关</p>
         </div>
         <button type="button" class="btn" id="btnRefreshAll">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1245,7 +1245,7 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div>
               <div class="card-title">充电模式</div>
-              <div class="card-subtitle">硬件 IOCTL 0x831020F8 实时切换，延长电池电芯寿命</div>
+              <div class="card-subtitle">按使用场景切换充电策略，延缓电池老化</div>
             </div>
             <span id="chargeBadge" class="pill accent">--</span>
           </div>
@@ -1268,10 +1268,10 @@
         <div class="card hoverable card-row">
           <div>
             <div class="card-title">
-              <span>夜间充电模式（过夜电池保护）</span>
-              <span id="nightEffPill" class="pill success hidden">夜间控充生效中</span>
+              <span>夜间充电模式</span>
+              <span id="nightEffPill" class="pill success hidden">生效中</span>
             </div>
-            <div id="nightSub" class="card-subtitle">硬件 IOCTL 0x83102150 控制，夜间插电缓充并在起床前充满，减少满电久充损耗</div>
+            <div id="nightSub" class="card-subtitle">夜间插电时暂缓充满，临近起床再充至 100%，减少电池损耗</div>
           </div>
           <div class="toggle-wrap">
             <span id="nightText" class="toggle-label">--</span>
@@ -1283,22 +1283,22 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div>
               <div class="card-title">性能模式</div>
-              <div class="card-subtitle">Windows Power Overlay + 固件 DYTC 双路联动</div>
+              <div class="card-subtitle">按需切换系统功耗与风扇散热策略</div>
             </div>
             <span id="perfBadge" class="pill accent">--</span>
           </div>
           <div class="choice-grid" id="perfGrid">
             <button type="button" class="choice" data-perf="quiet">
               <div class="choice-title">节能模式</div>
-              <div class="choice-sub">低风扇噪音与长续航</div>
+              <div class="choice-sub">安静省电，延长续航</div>
             </button>
             <button type="button" class="choice" data-perf="balanced">
               <div class="choice-title">智能模式</div>
-              <div class="choice-sub">按负载自动平衡功耗</div>
+              <div class="choice-sub">自动平衡性能与续航</div>
             </button>
             <button type="button" class="choice" data-perf="performance">
               <div class="choice-title">性能模式</div>
-              <div class="choice-sub">释放最高性能调度</div>
+              <div class="choice-sub">释放更高性能</div>
             </button>
           </div>
         </div>
@@ -1306,12 +1306,12 @@
 
       <!-- Firmware Switches -->
       <div class="group">
-        <div class="group-label"><span>固件电源开关</span></div>
+        <div class="group-label"><span>电源开关</span></div>
 
         <div class="card hoverable card-row">
           <div>
-            <div class="card-title">关机 USB 供电（Always-On USB）</div>
-            <div id="usbSub" class="card-subtitle">关机或休眠时允许 USB 口对外供电，无需管理员权限</div>
+            <div class="card-title">关机 USB 供电</div>
+            <div id="usbSub" class="card-subtitle">关机或休眠时仍可通过 USB 接口为设备充电</div>
           </div>
           <div class="toggle-wrap">
             <span id="usbText" class="toggle-label">--</span>
@@ -1322,15 +1322,15 @@
         <div class="card hoverable card-row">
           <div>
             <div class="card-title">
-              <span>开盖开机（Flip to Boot）</span>
-              <span id="flipUacPill" class="pill warn hidden">需 UAC 提权</span>
+              <span>开盖开机</span>
+              <span id="flipUacPill" class="pill warn hidden">需管理员权限</span>
             </div>
-            <div id="flipSub" class="card-subtitle">读写 UEFI 变量 FBSWIF，普通权限下点击将弹出提权确认框</div>
+            <div id="flipSub" class="card-subtitle">掀开屏幕自动开机，修改时需管理员授权</div>
           </div>
           <div class="toggle-wrap" id="flipCtrlWrap">
             <span id="flipText" class="toggle-label">--</span>
             <button id="flipToggle" type="button" role="switch" aria-checked="false" class="toggle"></button>
-            <button id="flipUacBtn" type="button" class="btn hidden">提权切换</button>
+            <button id="flipUacBtn" type="button" class="btn hidden">授权切换</button>
           </div>
         </div>
       </div>
@@ -1341,7 +1341,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">显示与音效</h1>
-          <p class="page-desc">内置屏刷新率、DisplayHDR、原厂 ICC 色彩配置与杜比全景声（全部免管理员即时生效）</p>
+          <p class="page-desc">调节内置屏刷新率、HDR、色彩配置与杜比音效</p>
         </div>
         <button type="button" class="btn" id="btnRefreshDisplay">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1366,10 +1366,10 @@
         <div class="card hoverable card-row">
           <div>
             <div class="card-title">
-              <span>DisplayHDR 高动态范围</span>
+              <span>HDR 高动态范围</span>
               <span id="hdrBpcPill" class="pill neutral hidden">10-bit</span>
             </div>
-            <div id="hdrSub" class="card-subtitle">通过 Windows CCD 高级色彩接口免管理员开关内置屏 HDR</div>
+            <div id="hdrSub" class="card-subtitle">开关内置屏幕的高动态范围显示</div>
           </div>
           <div class="toggle-wrap">
             <span id="hdrText" class="toggle-label">--</span>
@@ -1379,8 +1379,8 @@
 
         <div class="card hoverable card-row">
           <div>
-            <div class="card-title">原厂色彩配置（ICC 色域）</div>
-            <div id="colorSub" class="card-subtitle">直接调用 Windows WCS 接口切换出厂逐台校色文件，免管理员即时生效</div>
+            <div class="card-title">屏幕色彩配置</div>
+            <div id="colorSub" class="card-subtitle">切换内置屏幕的出厂校色方案</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <select id="colorProfileSel" class="select" style="min-width:176px;"></select>
@@ -1390,15 +1390,14 @@
 
       <!-- Audio & Dolby -->
       <div class="group">
-        <div class="group-label"><span>音效与杜比</span></div>
+        <div class="group-label"><span>音效</span></div>
 
         <div class="card hoverable card-row">
           <div>
             <div class="card-title">
-              <span>杜比全景声（Dolby Audio）</span>
-              <span id="dolbyVerPill" class="pill neutral hidden">DAX3</span>
+              <span>杜比音效</span>
             </div>
-            <div id="dolbySub" class="card-subtitle">直连本地 Dolby DAX3 服务免管理员一键开关与切换模式，无需启动联想电脑管家</div>
+            <div id="dolbySub" class="card-subtitle">一键开关杜比音效并切换听音场景</div>
           </div>
           <div style="display:flex;align-items:center;gap:12px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
             <select id="dolbyProfileSel" class="select" style="min-width:136px;">
@@ -1423,7 +1422,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">输入与感应</h1>
-          <p class="page-desc">键盘背光调节、CapsLock / NumLock 屏幕提示与 SmartSense 人体存在感应</p>
+          <p class="page-desc">调节键盘背光、按键屏幕提示与智能人体感应</p>
         </div>
         <button type="button" class="btn" id="btnRefreshInput">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1439,7 +1438,7 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div>
               <div class="card-title">键盘背光</div>
-              <div id="kblSub" class="card-subtitle">硬件 IOCTL 0x83102144 实时切换，按 Fn+Space 也会同步更新</div>
+              <div id="kblSub" class="card-subtitle">调节键盘背光亮度，按 Fn+Space 也会同步更新</div>
             </div>
             <span id="kblBadge" class="pill accent">--</span>
           </div>
@@ -1467,18 +1466,18 @@
           <div class="card-row">
             <div>
               <div class="card-title">
-                <span>按键状态屏幕提示（CapsLock / NumLock OSD）</span>
-                <span id="osdUacPill" class="pill warn hidden">写入需 UAC</span>
+                <span>按键状态屏幕提示</span>
+                <span id="osdUacPill" class="pill warn hidden">需管理员权限</span>
               </div>
-              <div id="osdSub" class="card-subtitle">控制切换大小写或数字锁定时的屏幕底部浮层弹窗（写入后即时生效）</div>
+              <div id="osdSub" class="card-subtitle">切换大小写或数字锁定时，在屏幕底部显示状态提示</div>
             </div>
             <span id="osdSvcPill" class="pill neutral hidden">--</span>
           </div>
           <div class="sub-list">
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">大写锁定提示（CapsLock OSD）</div>
-                <div class="sub-row-desc">按下 CapsLock 时在屏幕下方弹出开启/关闭胶囊提示</div>
+                <div class="sub-row-title">大写锁定提示（CapsLock）</div>
+                <div class="sub-row-desc">按下 CapsLock 时显示开启或关闭提示</div>
               </div>
               <div class="toggle-wrap">
                 <span id="osdCapsText" class="toggle-label">--</span>
@@ -1487,8 +1486,8 @@
             </div>
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">数字锁定提示（NumLock OSD）</div>
-                <div class="sub-row-desc">按下 NumLock（含外接全尺寸键盘）时弹出状态提示</div>
+                <div class="sub-row-title">数字锁定提示（NumLock）</div>
+                <div class="sub-row-desc">按下 NumLock 时显示开启或关闭提示</div>
               </div>
               <div class="toggle-wrap">
                 <span id="osdNumText" class="toggle-label">--</span>
@@ -1501,24 +1500,24 @@
 
       <!-- SmartSense HPD -->
       <div class="group" id="hpdGroup">
-        <div class="group-label"><span>智能感应（SmartSense HPD）</span></div>
+        <div class="group-label"><span>智能感应</span></div>
 
         <div class="card" style="overflow:hidden;">
           <div class="card-row">
             <div>
               <div class="card-title">
-                <span>人体存在感应（HPD）</span>
+                <span>人体存在感应</span>
                 <span id="hpdSensorPill" class="pill neutral hidden">--</span>
-                <span id="hpdUacPill" class="pill warn hidden">写入需 UAC</span>
+                <span id="hpdUacPill" class="pill warn hidden">需管理员权限</span>
               </div>
-              <div id="hpdSub" class="card-subtitle">读取 SmartSense 传感器参数（免权直读、按需提权写入并实时生效）</div>
+              <div id="hpdSub" class="card-subtitle">自动识别靠近与离座状态，实现亮屏唤醒或离开锁屏</div>
             </div>
           </div>
           <div class="sub-list" id="hpdSubList">
             <div class="sub-row">
               <div>
                 <div class="sub-row-title">靠近自动唤醒亮屏</div>
-                <div class="sub-row-desc">走近电脑自动亮屏，配合 Windows Hello 实现无接触解锁</div>
+                <div class="sub-row-desc">走近电脑时自动亮屏，配合人脸识别快速解锁</div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
                 <select id="hpdApproachDistSel" class="select" style="min-width:104px;">
@@ -1535,7 +1534,7 @@
             <div class="sub-row">
               <div>
                 <div class="sub-row-title">离开自动锁屏</div>
-                <div class="sub-row-desc">离开工位后自动熄屏锁定，保护隐私并减少待机耗电</div>
+                <div class="sub-row-desc">离开工位后自动熄屏锁定，保护隐私并省电</div>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
                 <select id="hpdLeaveWaitSel" class="select" style="min-width:96px;">
@@ -1556,8 +1555,8 @@
             </div>
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">离开自动暂停视频 / 回来续播</div>
-                <div id="hpdVideoSub" class="sub-row-desc">检测离座时自动暂停播放中的视频，返回后自动恢复播放</div>
+                <div class="sub-row-title">离座自动暂停视频</div>
+                <div id="hpdVideoSub" class="sub-row-desc">离开时自动暂停视频播放，返回后自动继续</div>
               </div>
               <div class="toggle-wrap">
                 <span id="hpdVideoText" class="toggle-label">--</span>
@@ -1569,16 +1568,16 @@
       </div>
     </section>
 
-    <!-- ========== PAGE 1.5: 高级 BIOS 固件开关中心 ========== -->
+    <!-- ========== PAGE 1.5: BIOS 设置 ========== -->
     <section id="page-bios" class="page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">BIOS 固件开关中心</h1>
-          <p class="page-desc">直连主板 Lenovo BIOS WMI 接口安全切换白名单固件开关，写前自动备份、高危项已隐藏</p>
+          <h1 class="page-title">BIOS 设置</h1>
+          <p class="page-desc">安全调整常用 BIOS 开关，修改后需重启电脑生效</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
           <span id="biosAdminPill" class="pill neutral">--</span>
-          <button type="button" class="btn btn-accent" id="btnBiosAction">提权读取 BIOS</button>
+          <button type="button" class="btn btn-accent" id="btnBiosAction">授权读取</button>
         </div>
       </div>
 
@@ -1587,10 +1586,10 @@
       <div id="biosEmptyCard" class="card card-pad hidden">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
           <div>
-            <div class="card-title">尚未读取主板 BIOS 配置</div>
-            <div id="biosEmptySub" class="card-subtitle">Windows 要求管理员权限访问 ROOT\WMI 固件接口。点击右侧按钮完成一次 UAC 授权后，即可在本页查看全部固件状态并按需切换开关。</div>
+            <div class="card-title">尚未读取 BIOS 设置</div>
+            <div id="biosEmptySub" class="card-subtitle">读取主板 BIOS 设置需要管理员授权，授权一次后即可在此查看和调整常用开关。</div>
           </div>
-          <button type="button" class="btn btn-accent" id="btnBiosEmptyRead">立即提权读取</button>
+          <button type="button" class="btn btn-accent" id="btnBiosEmptyRead">立即授权读取</button>
         </div>
       </div>
 
@@ -1601,15 +1600,15 @@
     <section id="page-scene" class="page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">插拔电自动联动</h1>
-          <p class="page-desc">仅在电源插拔状态变化时自动切换，不干扰平时手动临时调整</p>
+          <h1 class="page-title">插拔电联动</h1>
+          <p class="page-desc">仅在插拔电源时自动切换，不影响平时手动调整</p>
         </div>
       </div>
 
       <div class="card card-row">
         <div>
-          <div class="card-title">启用插拔电自动场景联动</div>
-          <div class="card-subtitle">自动切换性能模式与内置屏刷新率（保存于注册表 AutoPower）</div>
+          <div class="card-title">启用插拔电自动联动</div>
+          <div class="card-subtitle">插拔电源时自动切换性能模式和屏幕刷新率</div>
         </div>
         <div class="toggle-wrap">
           <span id="sceneEnText" class="toggle-label">已关闭</span>
@@ -1622,15 +1621,15 @@
           <div class="card-row">
             <div class="card-title">
               <span style="width:8px;height:8px;border-radius:99px;background:var(--success);display:inline-block;"></span>
-              <span>接通电源（AC）时</span>
+              <span>接通电源时</span>
             </div>
             <span id="acSummary" class="pill neutral">--</span>
           </div>
           <div class="sub-list">
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">目标性能模式</div>
-                <div class="sub-row-desc">接入电源适配器后自动切换的性能档位</div>
+                <div class="sub-row-title">性能模式</div>
+                <div class="sub-row-desc">接通电源后自动切换的性能档位</div>
               </div>
               <select id="acPerfSel" class="select" style="min-width:148px;">
                 <option value="none">不切换</option>
@@ -1641,8 +1640,8 @@
             </div>
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">内置屏刷新率</div>
-                <div class="sub-row-desc">仅作用于笔记本内置屏，选「不切换」时可配合下方 DRR</div>
+                <div class="sub-row-title">屏幕刷新率</div>
+                <div class="sub-row-desc">仅作用于内置屏，选「不切换」可配合下方动态刷新率</div>
               </div>
               <select id="acHzSel" class="select" style="min-width:148px;"></select>
             </div>
@@ -1653,15 +1652,15 @@
           <div class="card-row">
             <div class="card-title">
               <span style="width:8px;height:8px;border-radius:99px;background:var(--warn);display:inline-block;"></span>
-              <span>使用电池（DC）时</span>
+              <span>使用电池时</span>
             </div>
             <span id="dcSummary" class="pill neutral">--</span>
           </div>
           <div class="sub-list">
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">目标性能模式</div>
-                <div class="sub-row-desc">拔掉电源使用电池后自动切换的性能档位</div>
+                <div class="sub-row-title">性能模式</div>
+                <div class="sub-row-desc">拔掉电源后自动切换的性能档位</div>
               </div>
               <select id="dcPerfSel" class="select" style="min-width:148px;">
                 <option value="none">不切换</option>
@@ -1672,8 +1671,8 @@
             </div>
             <div class="sub-row">
               <div>
-                <div class="sub-row-title">内置屏刷新率</div>
-                <div class="sub-row-desc">仅作用于笔记本内置屏，选「不切换」时可配合下方 DRR</div>
+                <div class="sub-row-title">屏幕刷新率</div>
+                <div class="sub-row-desc">仅作用于内置屏，选「不切换」可配合下方动态刷新率</div>
               </div>
               <select id="dcHzSel" class="select" style="min-width:148px;"></select>
             </div>
@@ -1682,8 +1681,8 @@
 
         <div class="card card-row">
           <div>
-            <div class="card-title">动态刷新率联动（DRR）</div>
-            <div class="card-subtitle">当上方刷新率设为「不切换」时：离电自动开启动态刷新率，插电自动关闭</div>
+            <div class="card-title">动态刷新率联动</div>
+            <div class="card-subtitle">上方刷新率设为「不切换」时，离电自动开启动态刷新率，插电自动关闭</div>
           </div>
           <div class="toggle-wrap">
             <span id="dynHzText" class="toggle-label">已关闭</span>
@@ -1692,7 +1691,7 @@
         </div>
 
         <div style="display:flex;justify-content:flex-end;padding-top:4px;">
-          <button type="button" class="btn btn-accent" id="btnApplySceneNow">立即按当前电源应用一次</button>
+          <button type="button" class="btn btn-accent" id="btnApplySceneNow">立即应用当前策略</button>
         </div>
       </div>
     </section>
@@ -1701,20 +1700,20 @@
     <section id="page-taskbar" class="page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">任务栏系统监控</h1>
-          <p class="page-desc">原生分层窗格嵌入任务栏通知区左侧，每 500ms 刷新，双击打开任务管理器</p>
+          <h1 class="page-title">任务栏监控</h1>
+          <p class="page-desc">在任务栏显示实时网速、性能与电量，双击可打开任务管理器</p>
         </div>
       </div>
 
       <div id="tbVerticalWarn" class="infobar warn hidden">
-        <span>检测到任务栏位于屏幕左侧或右侧：任务栏监控仅支持顶部 / 底部任务栏，竖直任务栏下会自动隐藏。</span>
+        <span>任务栏位于屏幕左侧或右侧时，监控暂不支持显示并会自动隐藏。</span>
       </div>
 
       <!-- Simulated Taskbar Preview -->
       <div class="card card-pad" style="display:flex;flex-direction:column;gap:10px;">
         <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <span style="font-weight:600;">任务栏布局实时预览</span>
-          <span style="color:var(--text-sec);">调整下方开关或顺序会立即同步到系统任务栏</span>
+          <span style="font-weight:600;">任务栏实时预览</span>
+          <span style="color:var(--text-sec);">修改下方开关或顺序会立即生效</span>
         </div>
         <div class="tb-sim">
           <div class="tb-sim-icons">
@@ -1736,8 +1735,8 @@
       <div class="group">
         <div class="card card-row">
           <div>
-            <div class="card-title">启用任务栏监控窗格</div>
-            <div class="card-subtitle">支持 Explorer 重启、休眠唤醒、显示器热插拔与高 DPI 变化后自动重建</div>
+            <div class="card-title">启用任务栏监控</div>
+            <div class="card-subtitle">在任务栏通知区左侧显示实时监控信息</div>
           </div>
           <div class="toggle-wrap">
             <span id="tbEnText" class="toggle-label">已关闭</span>
@@ -1748,7 +1747,7 @@
         <div class="card card-row">
           <div>
             <div class="card-title">显示位置</div>
-            <div class="card-subtitle">指定副屏断开连接时将自动临时回退主显示器</div>
+            <div class="card-subtitle">指定的副屏断开时，会自动回退到主屏显示</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
             <select id="tbDisplayModeSel" class="select">
@@ -1763,7 +1762,7 @@
 
       <div class="group">
         <div class="group-label">
-          <span>显示项目与列顺序（从上到下对应任务栏从左到右）</span>
+          <span>显示项目与顺序（从上到下对应从左到右）</span>
           <span style="font-weight:400;">点击 ↑ ↓ 排序</span>
         </div>
         <div id="tbItemsList" style="display:flex;flex-direction:column;gap:6px;"></div>
@@ -1775,7 +1774,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">定时提醒</h1>
-          <p class="page-desc">到点通过 Windows 托盘气泡通知；「不重复」触发后自动移除，错过 2 分钟不补发</p>
+          <p class="page-desc">到点弹出系统通知提醒，单次提醒触发后自动移除</p>
         </div>
       </div>
 
@@ -1827,7 +1826,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">系统与关于</h1>
-          <p class="page-desc">开机自启、GitHub Releases 更新检测、轻量轮转日志与驱动状态</p>
+          <p class="page-desc">外观主题、开机自启、版本更新与日志管理</p>
         </div>
       </div>
 
@@ -1840,7 +1839,7 @@
         <div class="card card-row">
           <div>
             <div class="card-title">应用主题</div>
-            <div class="card-subtitle">切换浅色 / 深色外观，或自动跟随 Windows 系统主题（同步联动标题栏与亚克力）</div>
+            <div class="card-subtitle">选择浅色、深色或跟随系统外观</div>
           </div>
           <select id="themeModeSel" class="select" style="min-width:136px;">
             <option value="system">跟随系统</option>
@@ -1851,20 +1850,20 @@
 
         <div class="card card-row">
           <div>
-            <div class="card-title">窗口背景材质</div>
-            <div id="backdropSub" class="card-subtitle">Windows 11 原生亚克力毛玻璃 / 云母 Mica 材质，实时生效</div>
+            <div class="card-title">窗口材质</div>
+            <div id="backdropSub" class="card-subtitle">选择窗口背景效果，实时生效</div>
           </div>
           <select id="backdropSel" class="select" style="min-width:136px;">
-            <option value="acrylic">亚克力（Acrylic）</option>
-            <option value="mica">云母（Mica）</option>
-            <option value="solid">纯色（WinUI 3）</option>
+            <option value="acrylic">亚克力</option>
+            <option value="mica">云母</option>
+            <option value="solid">纯色</option>
           </select>
         </div>
 
         <div class="card card-row">
           <div>
             <div class="card-title">开机自动启动</div>
-            <div class="card-subtitle">写入当前用户 HKCU\...\Run（免管理员权限），更换版本号文件名时自动修正路径</div>
+            <div class="card-subtitle">登录系统时自动在托盘静默启动</div>
           </div>
           <div class="toggle-wrap">
             <span id="autostartText" class="toggle-label">已关闭</span>
@@ -1874,25 +1873,25 @@
 
         <div class="card card-row">
           <div>
-            <div class="card-title">检查软件更新</div>
-            <div id="updateSub" class="card-subtitle">通过原生 winhttp.dll（复用系统代理）检查 GitHub Releases 最新正式版本</div>
+            <div class="card-title">检查更新</div>
+            <div id="updateSub" class="card-subtitle">检查是否有新版本发布</div>
           </div>
-          <button type="button" class="btn" id="btnCheckUpdate">立即检查更新</button>
+          <button type="button" class="btn" id="btnCheckUpdate">检查更新</button>
         </div>
       </div>
 
       <div class="card" style="overflow:hidden;">
         <div class="card-row" style="flex-wrap:wrap;">
           <div>
-            <div class="card-title">运行日志与崩溃落盘</div>
-            <div id="logPathSub" class="card-subtitle">1 MB × 3 自动轮转</div>
+            <div class="card-title">运行日志</div>
+            <div id="logPathSub" class="card-subtitle">自动记录运行状态，便于排查问题</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <select id="logLevelSel" class="select">
-              <option value="debug">DEBUG</option>
-              <option value="info">INFO（默认）</option>
-              <option value="warn">WARN</option>
-              <option value="error">ERROR</option>
+              <option value="debug">调试</option>
+              <option value="info">常规（默认）</option>
+              <option value="warn">警告</option>
+              <option value="error">错误</option>
             </select>
             <button type="button" class="btn" id="btnToggleLog">查看日志</button>
             <button type="button" class="btn" id="btnOpenLogDir">打开目录</button>
@@ -1906,16 +1905,12 @@
 
       <div class="card card-pad" style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
         <div class="field-row">
-          <span>底层硬件驱动</span>
+          <span>驱动状态</span>
           <span id="aboutDriverPill" class="pill neutral">检测中…</span>
         </div>
         <div class="field-row">
           <span>当前版本</span>
           <span id="aboutVerText" style="color:var(--text);font-weight:500;">--</span>
-        </div>
-        <div class="field-row">
-          <span>窗口架构</span>
-          <span id="aboutArchText" style="color:var(--text);">按需 WebView2 + Win11 Mica（关窗即释放内存）</span>
         </div>
         <div class="field-row">
           <span>开源协议</span>
@@ -1949,14 +1944,14 @@
   <div class="modal">
     <div class="modal-body">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <h2 style="margin:0;font-size:16px;font-weight:600;">确认修改 BIOS 固件开关</h2>
+        <h2 style="margin:0;font-size:16px;font-weight:600;">确认修改 BIOS 设置</h2>
         <span class="pill warn">需重启生效</span>
       </div>
       <div id="biosConfirmBody" style="margin-top:12px;font-size:13px;line-height:1.6;color:var(--text-sec);"></div>
     </div>
     <div class="modal-foot">
       <button type="button" class="btn" id="btnCancelBiosModal">取消</button>
-      <button type="button" class="btn btn-accent" id="btnConfirmBiosModal">确认写入 BIOS</button>
+      <button type="button" class="btn btn-accent" id="btnConfirmBiosModal">确认修改</button>
     </div>
   </div>
 </div>
@@ -1987,9 +1982,9 @@
   let pendingBiosEdit = null;
   const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
   const TB_META = {
-    net: { title: '网速', desc: '↑↓ 实时收发速率（紧凑格式如 12K / 128M）' },
-    perf: { title: '性能', desc: 'CPU · 内存占用率（60% / 85% 分级着色）' },
-    battery: { title: '电量', desc: '电池充放电功率 + 预计剩余 / 充满时间；静置无充放电时自动隐藏（仅在功率 ≥ 0.5W 时自动展开，2 秒显示 / 5 秒隐藏防抖）' }
+    net: { title: '网速', desc: '显示实时上传与下载速度' },
+    perf: { title: '性能', desc: '显示 CPU 与内存占用率' },
+    battery: { title: '电量', desc: '显示充放电功率与剩余时间，无充放电时自动隐藏' }
   };
 
   function esc(s) {
@@ -2014,7 +2009,7 @@
   // ---------- RPC ----------
   function callRPC(method, params) {
     if (!hasWebView) {
-      return Promise.reject(new Error('WebView2 桥接不可用'));
+      return Promise.reject(new Error('界面连接不可用'));
     }
     const id = rpcSeq++;
     return new Promise((resolve, reject) => {
@@ -2271,7 +2266,7 @@
   function renderPowerPage(st) {
     const errBar = document.getElementById('driverErrorBar');
     if (st.charge.error) {
-      errBar.textContent = '硬件通信提示：' + st.charge.error + '（请确认系统已安装 Lenovo ACPI Virtual Power Controller 驱动）';
+      errBar.textContent = '电源控制暂不可用：' + st.charge.error + '（请确认联想电源管理驱动已安装）';
       errBar.classList.remove('hidden');
     } else {
       errBar.classList.add('hidden');
@@ -2345,20 +2340,20 @@
       nightToggle.disabled = true;
       nightToggle.setAttribute('aria-checked', 'false');
       nightText.textContent = '不可用';
-      nightSub.textContent = '夜间充电模式读取失败：' + nc.error;
+      nightSub.textContent = '读取失败：' + nc.error;
     } else if (!nc.supported) {
       nightToggle.disabled = true;
       nightToggle.setAttribute('aria-checked', 'false');
       nightText.textContent = '不支持';
-      nightSub.textContent = '当前固件未声明支持夜间充电模式';
+      nightSub.textContent = '当前设备不支持夜间充电模式';
     } else {
       nightToggle.disabled = false;
       nightToggle.setAttribute('aria-checked', String(!!nc.enabled));
       nightText.textContent = nc.enabled ? '已开启' : '已关闭';
       const exHint = nc.conservationExclusive ? '（与养护模式互斥）' : '';
       nightSub.textContent = nc.enabled
-        ? `已开启过夜电池保护，夜间插电自动暂缓充满以延长电芯寿命${exHint}`
-        : `硬件 IOCTL 0x83102150 控制，夜间插电缓充并在起床前充满，减少满电久充损耗${exHint}`;
+        ? `已开启，夜间插电时自动暂缓充满${exHint}`
+        : `夜间插电时暂缓充满，减少长时间满电损耗${exHint}`;
     }
 
     // Perf Mode
@@ -2423,11 +2418,11 @@
     const kblLowTitle = document.getElementById('kblLowTitle');
     if (kbl.error) {
       kblBadge.textContent = '异常';
-      kblSub.textContent = '键盘背光读取失败：' + kbl.error;
+      kblSub.textContent = '读取失败：' + kbl.error;
       kblGrid.querySelectorAll('.choice').forEach(b => { b.disabled = true; b.classList.remove('selected'); });
     } else if (!kbl.supported) {
       kblBadge.textContent = '不支持';
-      kblSub.textContent = '当前硬件未声明支持键盘背光控制';
+      kblSub.textContent = '当前设备不支持键盘背光控制';
       kblGrid.querySelectorAll('.choice').forEach(b => { b.disabled = true; b.classList.remove('selected'); });
     } else {
       const oneLv = (kbl.maxLevel || 2) <= 1;
@@ -2440,8 +2435,8 @@
 
       kblBadge.textContent = kbl.disabledOff ? '已临时关闭' : (KBL_LABELS[kbl.mode] || '未知');
       kblSub.textContent = kbl.autoSupport
-        ? '支持两档亮度与环境光自动调节（硬件 IOCTL 0x83102144，同步 Fn+Space）'
-        : '硬件 IOCTL 0x83102144 实时切换，按 Fn+Space 也会同步更新';
+        ? '支持多档亮度与自动感应环境光，按 Fn+Space 同步更新'
+        : '支持多档亮度调节，按 Fn+Space 同步更新';
       kblGrid.querySelectorAll('.choice').forEach(b => {
         b.disabled = false;
         b.classList.toggle('selected', b.dataset.kbl === kbl.mode);
@@ -2453,7 +2448,7 @@
     const hzSel = document.getElementById('quickHzSel');
     const dispSub = document.getElementById('dispSub');
     if (disp.error || !disp.availableHz || disp.availableHz.length === 0) {
-      dispSub.textContent = disp.error ? ('刷新率读取失败：' + disp.error) : '未检测到内置屏可选刷新率';
+      dispSub.textContent = disp.error ? ('读取失败：' + disp.error) : '未检测到内置屏可选刷新率';
       hzSel.innerHTML = `<option value="0">${disp.currentHz ? disp.currentHz + ' Hz' : '不可用'}</option>`;
       hzSel.disabled = true;
     } else {
@@ -2477,14 +2472,14 @@
       hdrToggle.disabled = true;
       hdrToggle.setAttribute('aria-checked', 'false');
       hdrText.textContent = '不支持';
-      hdrSub.textContent = disp.error ? ('显示信息读取失败：' + disp.error) : '当前内置屏未声明支持 Windows DisplayHDR';
+      hdrSub.textContent = disp.error ? ('读取失败：' + disp.error) : '当前内置屏不支持 HDR';
     } else {
       hdrToggle.disabled = false;
       hdrToggle.setAttribute('aria-checked', String(!!disp.hdrEnabled));
       hdrText.textContent = disp.hdrEnabled ? '已开启' : '已关闭';
       hdrSub.textContent = disp.hdrEnabled
-        ? '内置屏已启用 DisplayHDR 高动态范围输出（仅作用于内置屏）'
-        : '内置屏支持 DisplayHDR，开启后呈现更广亮暗动态范围（观影推荐，离电建议关闭省电）';
+        ? '已开启内置屏 HDR 显示'
+        : '开启后可呈现更广亮暗层次，观影推荐（使用电池时建议关闭以省电）';
     }
 
     // Factory Color Profiles (WCS ICC)
@@ -2493,12 +2488,12 @@
     const clrSub = document.getElementById('colorSub');
     const profiles = clr.profiles || [];
     if (clr.error || !clr.available || profiles.length === 0) {
-      clrSub.textContent = clr.error ? ('色彩配置读取失败：' + clr.error) : '未检测到内置屏已关联的原厂 ICC 色彩配置文件';
+      clrSub.textContent = clr.error ? ('读取失败：' + clr.error) : '未检测到可用的内置屏色彩配置';
       clrSel.innerHTML = '<option value="">不可用</option>';
       clrSel.disabled = true;
     } else {
       const monTitle = clr.monitorName ? `${clr.monitorName} · ` : '';
-      clrSub.textContent = `${monTitle}共检测到 ${profiles.length} 套校色配置（WCS 每用户配置，免管理员切换）`;
+      clrSub.textContent = `${monTitle}共 ${profiles.length} 套可用色彩配置`;
       clrSel.disabled = false;
       const activeLower = (clr.activeProfile || '').toLowerCase();
       clrSel.innerHTML = profiles.map(p =>
@@ -2512,19 +2507,12 @@
     const dolbyText = document.getElementById('dolbyText');
     const dolbySub = document.getElementById('dolbySub');
     const dolbySel = document.getElementById('dolbyProfileSel');
-    const dolbyVerPill = document.getElementById('dolbyVerPill');
-    if (dolby.version) {
-      dolbyVerPill.textContent = 'DAX3 ' + dolby.version;
-      dolbyVerPill.classList.remove('hidden');
-    } else {
-      dolbyVerPill.classList.add('hidden');
-    }
     if (dolby.error || !dolby.available) {
       dolbyToggle.disabled = true;
       dolbyToggle.setAttribute('aria-checked', 'false');
       dolbyText.textContent = '不可用';
       dolbySel.disabled = true;
-      dolbySub.textContent = dolby.error ? ('杜比音效不可用：' + dolby.error) : '未检测到运行中的 DolbyDAXAPI 服务';
+      dolbySub.textContent = dolby.error ? ('杜比音效不可用：' + dolby.error) : '未检测到杜比音效服务';
     } else {
       dolbyToggle.disabled = false;
       dolbyToggle.setAttribute('aria-checked', String(!!dolby.enabled));
@@ -2533,12 +2521,10 @@
       if (dolby.profileKey && dolbySel.querySelector(`option[value="${dolby.profileKey}"]`)) {
         dolbySel.value = dolby.profileKey;
       }
-      const profileDesc = dolby.profileKey === 'custom'
-        ? '自定义（对应 Dolby Settings 定制 1–3）'
-        : (dolby.profileLabel || dolby.profileKey);
+      const profileDesc = dolby.profileLabel || DOLBY_LABELS[dolby.profileKey] || dolby.profileKey;
       dolbySub.textContent = dolby.enabled
-        ? `当前模式：${profileDesc} · 直连 Dolby DAX3 服务，免管理员即时生效`
-        : '杜比音效当前已关闭，开启后可按场景一键切换动态/游戏/电影/音乐/语音/自定义模式';
+        ? `当前场景：${profileDesc}`
+        : '开启后可按场景切换动态、游戏、电影、音乐、语音或自定义音效';
     }
 
     // Keyboard OSD (CapsLock / NumLock)
@@ -2551,9 +2537,9 @@
     const osdNumToggle = document.getElementById('osdNumToggle');
     const osdNumText = document.getElementById('osdNumText');
     osdUacPill.classList.toggle('hidden', !osd.supported || !!osd.isAdmin);
-    if (osd.supported) {
-      osdSvcPill.className = 'pill ' + (osd.serviceRunning ? 'success' : 'warn');
-      osdSvcPill.textContent = osd.serviceRunning ? '服务运行中' : '服务未运行';
+    if (osd.supported && !osd.serviceRunning) {
+      osdSvcPill.className = 'pill warn';
+      osdSvcPill.textContent = '服务未运行';
       osdSvcPill.classList.remove('hidden');
     } else {
       osdSvcPill.classList.add('hidden');
@@ -2565,7 +2551,7 @@
       osdNumToggle.setAttribute('aria-checked', 'false');
       osdCapsText.textContent = '不可用';
       osdNumText.textContent = '不可用';
-      osdSub.textContent = osd.error ? ('OSD 状态读取失败：' + osd.error) : '当前系统未检测到 LenovoFnAndFunctionKeys OSD 配置项';
+      osdSub.textContent = osd.error ? ('读取失败：' + osd.error) : '当前设备不支持按键状态屏幕提示';
     } else {
       osdCapsToggle.disabled = false;
       osdNumToggle.disabled = false;
@@ -2573,7 +2559,7 @@
       osdNumToggle.setAttribute('aria-checked', String(!!osd.showNumLock));
       osdCapsText.textContent = osd.showCapsLock ? '已开启' : '已关闭';
       osdNumText.textContent = osd.showNumLock ? '已开启' : '已关闭';
-      osdSub.textContent = '控制切换大小写或数字锁定时的屏幕底部浮层弹窗（LenovoFnAndFunctionKeys 实时监听生效）';
+      osdSub.textContent = '切换大小写或数字锁定时，在屏幕底部显示状态提示';
     }
 
     // SmartSense HPD
@@ -2602,7 +2588,7 @@
       hpdSensorPill.classList.add('hidden');
     }
     if (hpd.error || !hpd.supported) {
-      hpdSub.textContent = hpd.error ? ('SmartSense HPD 读取失败：' + hpd.error) : '当前机型未检测到 SmartSense 人体存在感应（HPD）传感器支持';
+      hpdSub.textContent = hpd.error ? ('读取失败：' + hpd.error) : '当前设备不支持人体存在感应';
       hpdSubList.classList.add('muted-block');
       [hpdApproachToggle, hpdLeaveToggle, hpdVideoToggle].forEach(b => { b.disabled = true; b.setAttribute('aria-checked', 'false'); });
       [hpdApproachDistSel, hpdLeaveWaitSel, hpdLeaveDistSel].forEach(s => { s.disabled = true; });
@@ -2613,7 +2599,7 @@
       hpdSubList.classList.remove('muted-block');
       const acMin = hpd.acIdleTimeout ? Math.round(hpd.acIdleTimeout / 60) : 60;
       const dcMin = hpd.dcIdleTimeout ? Math.round(hpd.dcIdleTimeout / 60) : 15;
-      hpdSub.textContent = `SmartSense 实时监听生效 · 空闲超时：插电 ${acMin} 分钟 / 离电 ${dcMin} 分钟`;
+      hpdSub.textContent = `空闲超时：插电 ${acMin} 分钟 / 电池 ${dcMin} 分钟`;
 
       hpdApproachToggle.disabled = false;
       hpdApproachToggle.setAttribute('aria-checked', String(!!hpd.approach));
@@ -2640,7 +2626,7 @@
       hpdVideoText.textContent = hpd.video ? '已开启' : '已关闭';
       const acVid = hpd.acVideoTimeout ? Math.round(hpd.acVideoTimeout / 60) : 5;
       const dcVid = hpd.dcVideoTimeout ? Math.round(hpd.dcVideoTimeout / 60) : 3;
-      hpdVideoSub.textContent = `检测离座时自动暂停播放中的视频，返回后自动恢复（视频超时：插电 ${acVid} 分钟 / 离电 ${dcVid} 分钟）`;
+      hpdVideoSub.textContent = `离开时自动暂停视频，返回后自动继续（超时：插电 ${acVid} 分钟 / 电池 ${dcVid} 分钟）`;
     }
   }
 
@@ -2659,28 +2645,28 @@
     if (bios.isAdmin) {
       pill.textContent = '管理员模式';
       pill.classList.add('success');
-      actBtn.textContent = '刷新 BIOS 状态';
+      actBtn.textContent = '刷新状态';
       actBtn.classList.remove('btn-accent');
     } else {
-      pill.textContent = bios.cachedAt ? ('快照 · ' + bios.cachedAt) : '需按需 UAC 提权';
+      pill.textContent = bios.cachedAt ? ('上次读取 · ' + bios.cachedAt) : '需管理员授权';
       pill.classList.add(bios.cachedAt ? 'accent' : 'warn');
-      actBtn.textContent = bios.cachedAt ? '重新提权读取' : '提权读取 BIOS';
+      actBtn.textContent = bios.cachedAt ? '重新读取' : '授权读取';
       actBtn.classList.add('btn-accent');
     }
 
     infoBar.className = 'infobar';
     if (bios.error) {
       infoBar.classList.add('danger');
-      infoBar.textContent = '读取 BIOS 固件设置失败：' + bios.error;
+      infoBar.textContent = '读取 BIOS 设置失败：' + bios.error;
     } else if (bios.isAdmin) {
-      infoBar.textContent = `安全防护已启用：仅展示 ${editableItems.length} 项白名单可安全切换的固件开关（安全启动/TPM/USB总控/虚拟化等高危项已隐藏）；写前自动备份至 %APPDATA%\\ThinkBookTools\\bios-backup.json，修改后需重启生效。`;
+      infoBar.textContent = `仅展示 ${editableItems.length} 项常用安全开关（安全启动、TPM 等高危项已隐藏）。修改前会自动备份，保存后需重启生效。`;
     } else if (editableItems.length > 0) {
-      infoBar.textContent = `当前为普通权限模式，展示最近一次提权读取的 ${editableItems.length} 项可安全切换固件开关。点击任意开关将按需弹出 UAC 提权确认框完成写入并自动备份。`;
+      infoBar.textContent = `当前展示上次读取的 ${editableItems.length} 项设置，修改开关时需管理员授权，保存后需重启生效。`;
     } else if (items.length > 0) {
-      infoBar.textContent = '当前机型 BIOS 中未匹配到白名单内的可编辑开关项。';
+      infoBar.textContent = '当前设备没有可安全切换的 BIOS 设置项。';
     } else {
       infoBar.classList.add('warn');
-      infoBar.textContent = 'Windows 安全策略限制主板 BIOS WMI（ROOT\\WMI）需要管理员权限读取。无需以管理员重启整套程序，按需提权读取一次即可缓存并管理全部安全开关。';
+      infoBar.textContent = '读取 BIOS 设置需要管理员授权，点击右上角按钮授权一次即可查看。';
     }
 
     if (editableItems.length === 0) {
@@ -2688,9 +2674,9 @@
       if (bios.error) {
         emptySub.textContent = '读取失败：' + bios.error;
       } else if (items.length > 0) {
-        emptySub.textContent = '已读取主板 BIOS 项，但当前机型没有可安全切换的白名单开关。';
+        emptySub.textContent = '当前设备没有可安全切换的 BIOS 设置项。';
       } else {
-        emptySub.textContent = 'Windows 要求管理员权限访问 ROOT\\WMI 固件接口。点击右侧按钮完成一次 UAC 授权后，即可在本页查看并切换白名单固件开关。';
+        emptySub.textContent = '读取主板 BIOS 设置需要管理员授权，授权一次后即可在此查看和调整常用开关。';
       }
       host.innerHTML = '';
       return;
@@ -2699,13 +2685,13 @@
 
     const groupDefs = [
       {
-        title: '键盘与电源固件开关',
-        hint: '白名单可编辑 · 重启生效',
+        title: '键盘与电源',
+        hint: '重启后生效',
         filter: it => it.category === 'keyboard' || it.category === 'power'
       },
       {
-        title: '硬件隐私与外设接口',
-        hint: '固件级硬件开关 · 重启生效',
+        title: '隐私与接口',
+        hint: '重启后生效',
         filter: it => it.category === 'privacy' || it.category === 'ports'
       }
     ];
@@ -2715,19 +2701,19 @@
       const list = editableItems.filter(g.filter);
       if (list.length === 0) continue;
       const rows = list.map(it => {
-        const desc = it.description || `原始固件键：${it.name}`;
+        const desc = it.description || '';
         const nextVal = it.enabled ? it.offValue : it.onValue;
-        const stateText = it.enabled ? (it.value === 'Enable' ? '已开启' : it.value) : (it.value === 'Disable' || it.value === 'Disabled' ? '已关闭' : it.value);
-        const uacTag = bios.isAdmin ? '' : '<span class="pill warn">UAC</span>';
+        const nextEnabled = !it.enabled;
+        const stateText = it.enabled
+          ? (it.value === 'ACOnly' ? '插电开启' : '已开启')
+          : '已关闭';
         return `
           <div class="card hoverable card-row">
             <div style="min-width:0;padding-right:12px;">
               <div class="card-title">
                 <span>${esc(it.label)}</span>
-                <span class="pill neutral" style="font-family:'Cascadia Mono','Consolas',monospace;font-size:10.5px;">${esc(it.name)}</span>
-                ${uacTag}
               </div>
-              <div class="card-subtitle">${esc(desc)}</div>
+              ${desc ? `<div class="card-subtitle">${esc(desc)}</div>` : ''}
             </div>
             <div class="toggle-wrap">
               <span class="toggle-label">${esc(stateText)}</span>
@@ -2735,7 +2721,8 @@
                 data-bios-name="${esc(it.name)}"
                 data-bios-label="${esc(it.label)}"
                 data-bios-cur="${esc(it.value)}"
-                data-bios-next="${esc(nextVal)}"></button>
+                data-bios-next="${esc(nextVal)}"
+                data-bios-next-en="${nextEnabled ? '1' : '0'}"></button>
             </div>
           </div>
         `;
@@ -2796,7 +2783,7 @@
     const secondaries = (tb.displays || []).filter(d => !d.isPrimary);
     secSel.classList.toggle('hidden', tb.displayMode !== 'secondary');
     if (secondaries.length === 0) {
-      secSel.innerHTML = '<option value="0">未检测到副显示器（将临时回退主屏）</option>';
+      secSel.innerHTML = '<option value="0">未检测到副屏（将回退主屏）</option>';
     } else {
       secSel.innerHTML = secondaries.map(d =>
         `<option value="${d.secondaryIdx}" ${d.secondaryIdx === tb.secondaryIndex ? 'selected' : ''}>${esc(d.label)}</option>`
@@ -2869,7 +2856,7 @@
       }
     }
     if (!cols.length) {
-      pane.innerHTML = `<span style="color:var(--text-ter);">${tb.showBattery && isZero ? '当前静置 0.0W，电量列自动隐藏' : '未勾选显示列'}</span>`;
+      pane.innerHTML = `<span style="color:var(--text-ter);">${tb.showBattery && isZero ? '当前无充放电，电量列自动隐藏' : '未选择显示项目'}</span>`;
     } else {
       pane.innerHTML = cols.join('');
     }
@@ -2926,25 +2913,19 @@
     document.getElementById('backdropSel').value = st.backdrop || 'acrylic';
     document.getElementById('autostartToggle').setAttribute('aria-checked', String(sys.autostart));
     document.getElementById('autostartText').textContent = sys.autostart ? '已开启' : '已关闭';
-    document.getElementById('logPathSub').textContent = `1 MB × 3 自动轮转 · ${sys.logPath}`;
+    document.getElementById('logPathSub').textContent = '自动记录运行状态，便于排查问题';
     document.getElementById('logLevelSel').value = sys.logLevel || 'info';
     document.getElementById('aboutVerText').textContent = st.version || 'dev';
-    const archMap = {
-      acrylic: 'DirectComposition + Win11 亚克力（关窗即释放内存）',
-      mica: 'DirectComposition + Win11 云母 Mica（关窗即释放内存）',
-      solid: st.isComposition ? 'DirectComposition + 纯色模式（关窗即释放内存）' : 'WebView2 标准纯色模式（关窗即释放内存）'
-    };
-    document.getElementById('aboutArchText').textContent = archMap[st.activeBackdrop] || archMap.solid;
 
     const drvPill = document.getElementById('aboutDriverPill');
     drvPill.className = 'pill ' + (sys.driverOk ? 'success' : 'danger');
-    drvPill.textContent = sys.driverOk ? 'AcpiVpc.sys (\\\\.\\EnergyDrv) 正常' : '驱动未连接或异常';
+    drvPill.textContent = sys.driverOk ? '运行正常' : '未连接或异常';
 
     const bar = document.getElementById('updateInfoBar');
     if (sys.update && sys.update.latestTag) {
       bar.classList.remove('hidden');
       document.getElementById('updateInfoText').innerHTML =
-        `检测到新版本 <strong>${esc(sys.update.latestTag)}</strong>（当前 ${esc(st.version)}），仅提供跳转下载，不自动安装。`;
+        `发现新版本 <strong>${esc(sys.update.latestTag)}</strong>（当前 ${esc(st.version)}），可前往下载页更新。`;
     } else {
       bar.classList.add('hidden');
     }
@@ -2956,7 +2937,7 @@
     try {
       const st = await callRPC('getState');
       applyState(st, false);
-      if (showFeedback) showToast('已刷新硬件与配置状态');
+      if (showFeedback) showToast('已刷新状态');
     } catch (e) {
       showToast('刷新失败：' + e.message, true);
     }
@@ -2974,7 +2955,7 @@
     try {
       const res = await callRPC('setChargeMode', { mode });
       await reloadState(false);
-      showToast(res.matched ? ('已切换至：' + CHARGE_LABELS[mode]) : '已发送指令，硬件回读模式未变化', !res.matched);
+      showToast(res.matched ? ('已切换至：' + CHARGE_LABELS[mode]) : '已发送切换指令，但当前状态未变化', !res.matched);
     } catch (e) {
       showToast('充电模式切换失败：' + e.message, true);
     }
@@ -2987,7 +2968,7 @@
     try {
       const res = await callRPC('setNightCharge', { enabled: next });
       await reloadState(false);
-      showToast(res.matched ? ('夜间充电模式已' + (res.enabled ? '开启' : '关闭')) : '已发送夜间充电指令，硬件回读未变化', !res.matched);
+      showToast(res.matched ? ('夜间充电模式已' + (res.enabled ? '开启' : '关闭')) : '已发送切换指令，但当前状态未变化', !res.matched);
     } catch (e) {
       showToast('夜间充电模式切换失败：' + e.message, true);
     }
@@ -3001,7 +2982,7 @@
     try {
       const res = await callRPC('setPerfMode', { mode });
       await reloadState(false);
-      showToast(res.matched ? ('已切换至：' + PERF_LABELS[mode]) : '已发送指令，系统回读模式未变化', !res.matched);
+      showToast(res.matched ? ('已切换至：' + PERF_LABELS[mode]) : '已发送切换指令，但当前状态未变化', !res.matched);
     } catch (e) {
       showToast('性能模式切换失败：' + e.message, true);
     }
@@ -3025,7 +3006,7 @@
     try {
       const res = await callRPC('toggleFlipToBoot', { enabled: next });
       if (res.elevated) {
-        showToast('已拉起 UAC 提权确认窗口，请在弹窗中完成切换');
+        showToast('请在弹出的授权窗口中完成切换');
       } else {
         await reloadState(false);
         showToast('开盖开机已' + (res.enabled ? '开启' : '关闭'));
@@ -3075,9 +3056,9 @@
     try {
       const res = await callRPC('setDisplayHDR', { enabled: next });
       await reloadState(false);
-      showToast('内置屏 DisplayHDR 已' + (res.hdrEnabled ? '开启' : '关闭'));
+      showToast('HDR 已' + (res.hdrEnabled ? '开启' : '关闭'));
     } catch (e) {
-      showToast('DisplayHDR 切换失败：' + e.message, true);
+      showToast('HDR 切换失败：' + e.message, true);
       reloadState(false);
     }
   });
@@ -3129,7 +3110,7 @@
     try {
       const res = await callRPC('setOSDField', { field, enabled });
       if (res.elevated) {
-        showToast(`已请求 UAC 授权修改「${label}」，授权后即时生效`);
+        showToast(`请在弹出的授权窗口中确认修改「${label}」`);
         setTimeout(() => reloadState(false), 1200);
         setTimeout(() => reloadState(false), 3000);
       } else {
@@ -3143,11 +3124,11 @@
   }
   document.getElementById('osdCapsToggle').addEventListener('click', function () {
     if (this.disabled || !appState || !appState.osd) return;
-    updateOSD('caps', !appState.osd.showCapsLock, 'CapsLock 屏幕提示');
+    updateOSD('caps', !appState.osd.showCapsLock, '大写锁定提示');
   });
   document.getElementById('osdNumToggle').addEventListener('click', function () {
     if (this.disabled || !appState || !appState.osd) return;
-    updateOSD('num', !appState.osd.showNumLock, 'NumLock 屏幕提示');
+    updateOSD('num', !appState.osd.showNumLock, '数字锁定提示');
   });
 
   // SmartSense HPD
@@ -3155,7 +3136,7 @@
     try {
       const res = await callRPC('setHPDField', { field, value: Number(value) });
       if (res.elevated) {
-        showToast(`已请求 UAC 授权修改「${tip}」，授权后即时生效`);
+        showToast(`请在弹出的授权窗口中确认修改「${tip}」`);
         setTimeout(() => reloadState(false), 1200);
         setTimeout(() => reloadState(false), 3000);
       } else {
@@ -3163,7 +3144,7 @@
         showToast(`已更新：${tip}`);
       }
     } catch (e) {
-      showToast(`修改 SmartSense HPD 失败：` + e.message, true);
+      showToast(`修改人体存在感应失败：` + e.message, true);
       reloadState(false);
     }
   }
@@ -3201,25 +3182,25 @@
           appState.bios = bios;
           renderBiosPage(appState);
         }
-        showToast(`已刷新主板 BIOS 状态（共 ${(bios.items || []).length} 项）`);
+        showToast('已刷新 BIOS 设置');
       } catch (e) {
-        showToast('刷新 BIOS 状态失败：' + e.message, true);
+        showToast('刷新 BIOS 设置失败：' + e.message, true);
       }
       return;
     }
     try {
       const res = await callRPC('readBiosElevated');
       if (res.elevated) {
-        showToast('已请求 UAC 授权读取 BIOS，授权后页面将自动刷新');
+        showToast('请在弹出的授权窗口中确认读取，完成后自动刷新');
         setTimeout(() => reloadState(false), 1800);
         setTimeout(() => reloadState(false), 4000);
       } else if (res.bios && appState) {
         appState.bios = res.bios;
         renderBiosPage(appState);
-        showToast('已刷新主板 BIOS 状态');
+        showToast('已刷新 BIOS 设置');
       }
     } catch (e) {
-      showToast('提权读取 BIOS 失败：' + e.message, true);
+      showToast('读取 BIOS 失败：' + e.message, true);
     }
   }
   document.getElementById('btnBiosAction').addEventListener('click', handleBiosReadAction);
@@ -3230,10 +3211,10 @@
     try {
       const res = await callRPC('setBiosSetting', { name: edit.name, value: edit.nextVal });
       if (res.elevated) {
-        showToast('已拉起 UAC 提权确认窗口，请在弹窗中完成 BIOS 修改');
+        showToast('请在弹出的授权窗口中确认修改');
       } else {
         await reloadState(false);
-        showToast(`已将「${edit.label}」保存为 ${edit.nextVal}（重启电脑后生效）`);
+        showToast(`已将「${edit.label}」设为${edit.nextEnabled ? '开启' : '关闭'}，重启电脑后生效`);
       }
     } catch (e) {
       showToast('修改 BIOS 失败：' + e.message, true);
@@ -3247,7 +3228,8 @@
       name: toggle.dataset.biosName,
       label: toggle.dataset.biosLabel,
       curVal: toggle.dataset.biosCur,
-      nextVal: toggle.dataset.biosNext
+      nextVal: toggle.dataset.biosNext,
+      nextEnabled: toggle.dataset.biosNextEn === '1'
     };
     if (!appState.bios || !appState.bios.isAdmin) {
       commitBiosEdit(edit);
@@ -3255,9 +3237,9 @@
     }
     pendingBiosEdit = edit;
     document.getElementById('biosConfirmBody').innerHTML = `
-      <div>设置项：<strong>${esc(edit.label)}</strong>（<code>${esc(edit.name)}</code>）</div>
-      <div style="margin-top:6px;">变更：<strong>${esc(edit.curVal)}</strong> → <strong style="color:var(--accent);">${esc(edit.nextVal)}</strong></div>
-      <div style="margin-top:8px;">写入前会自动备份当前全部 BIOS 状态至 <code>%APPDATA%\\ThinkBookTools\\bios-backup.json</code>，保存后需重启电脑生效。</div>
+      <div>设置项：<strong>${esc(edit.label)}</strong></div>
+      <div style="margin-top:6px;">目标状态：<strong style="color:var(--accent);">${edit.nextEnabled ? '开启' : '关闭'}</strong></div>
+      <div style="margin-top:8px;">修改前会自动备份当前配置，保存后需重启电脑生效。</div>
     `;
     document.getElementById('biosConfirmModal').classList.add('open');
   });
@@ -3539,9 +3521,9 @@
         applyTheme(appState.theme, appState.activeBackdrop);
         renderSystemPage(appState);
       }
-      const names = { acrylic: '亚克力（Acrylic）', mica: '云母（Mica）', solid: '纯色' };
+      const names = { acrylic: '亚克力', mica: '云母', solid: '纯色' };
       if (mode !== 'solid' && res.activeBackdrop === 'solid') {
-        showToast('当前环境不支持透明合成，已保持纯色模式', true);
+        showToast('当前系统不支持透明效果，已保持纯色模式', true);
       } else {
         showToast('窗口材质已切换为：' + (names[res.activeBackdrop] || res.activeBackdrop));
       }
@@ -3584,7 +3566,7 @@
       showToast('检查更新失败：' + e.message, true);
     } finally {
       this.disabled = false;
-      this.textContent = '立即检查更新';
+      this.textContent = '检查更新';
     }
   });
 
@@ -3600,7 +3582,8 @@
   document.getElementById('logLevelSel').addEventListener('change', async (e) => {
     try {
       const res = await callRPC('setLogLevel', { level: e.target.value });
-      showToast('日志级别已设为 ' + res.level.toUpperCase());
+      const lvNames = { debug: '调试', info: '常规', warn: '警告', error: '错误' };
+      showToast('日志级别已设为：' + (lvNames[res.level] || res.level));
     } catch (err) {
       showToast('修改日志级别失败：' + err.message, true);
     }

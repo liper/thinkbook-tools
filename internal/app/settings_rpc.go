@@ -1266,7 +1266,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			if errors.Is(err, update.ErrNoRelease) {
 				u := uiUpdateState{}
 				w.setUpdateState(u)
-				return map[string]any{"hasNew": false, "message": "GitHub 上暂无已发布的正式版本"}, nil
+				return map[string]any{"hasNew": false, "message": "暂无已发布的正式版本"}, nil
 			}
 			u := uiUpdateState{Error: err.Error()}
 			w.setUpdateState(u)

@@ -97,7 +97,7 @@ func (a *trayApp) finishUpdateCheck(rel update.Release, err error, manual bool) 
 		applog.Warnf("update", "check failed: %v", err)
 		if manual {
 			if errors.Is(err, update.ErrNoRelease) {
-				a.updateTrayIcon("检查更新", "GitHub 上暂无已发布的正式版本。", niifInfo|niifNoSound)
+				a.updateTrayIcon("检查更新", "暂无已发布的正式版本。", niifInfo|niifNoSound)
 			} else {
 				a.updateTrayIcon("检查更新失败", err.Error(), niifError|niifNoSound)
 			}
@@ -112,7 +112,7 @@ func (a *trayApp) finishUpdateCheck(rel update.Release, err error, manual bool) 
 				if saveErr := saveNotifiedUpdateVersion(rel.Tag); saveErr != nil {
 					applog.Warnf("update", "save notified version failed: %v", saveErr)
 				}
-				a.updateTrayIcon("发现新版本", fmt.Sprintf("ThinkBook Tools %s 已发布，可在托盘菜单或面板版本号处打开下载页。", rel.Tag), niifInfo|niifNoSound)
+				a.updateTrayIcon("发现新版本", fmt.Sprintf("ThinkBook Tools %s 已发布，可在「系统与关于」中打开下载页。", rel.Tag), niifInfo|niifNoSound)
 			}
 		} else {
 			a.updateRelease = update.Release{}

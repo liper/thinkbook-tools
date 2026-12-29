@@ -70,7 +70,7 @@ func runFlipGUIDialog() int {
 		nextLabel = "关闭"
 	}
 
-	prompt := fmt.Sprintf("当前「开盖开机（Flip to Boot）」状态：%s\n\n是否立即切换为「%s」？", curLabel, nextLabel)
+	prompt := fmt.Sprintf("当前「开盖开机」状态：%s\n\n是否立即切换为「%s」？", curLabel, nextLabel)
 	ans := showMessageBox("ThinkBook Tools - 开盖开机", prompt, mbYesNo|mbIconQuestion)
 	if ans != idYes {
 		return 0
@@ -112,27 +112,26 @@ func runBiosSetGUIDialog(name, value string) int {
 		targetAction = "开启"
 	}
 	prompt := fmt.Sprintf(
-		"即将修改主板 BIOS 固件开关：\n\n"+
-			"设置项：%s（%s）\n"+
-			"当前值：%s  →  目标值：%s（%s）\n\n"+
-			"修改前会自动备份当前全部 BIOS 状态至 %%APPDATA%%\\ThinkBookTools\\bios-backup.json。\n"+
-			"大部分 BIOS 固件项需重启电脑后生效，确认继续吗？",
-		meta.Label, name, curVal, value, targetAction,
+		"即将修改 BIOS 设置：\n\n"+
+			"设置项：%s\n"+
+			"目标状态：%s\n\n"+
+			"修改前会自动备份当前配置，保存后需重启电脑生效，确认继续吗？",
+		meta.Label, targetAction,
 	)
-	if showMessageBox("ThinkBook Tools - BIOS 固件设置", prompt, mbYesNo|mbIconQuestion) != idYes {
+	if showMessageBox("ThinkBook Tools - BIOS 设置", prompt, mbYesNo|mbIconQuestion) != idYes {
 		return 0
 	}
 
 	item, err := hw.SetBiosSetting(name, value)
 	if err != nil {
-		showMessageBox("ThinkBook Tools - BIOS 固件设置", "写入 BIOS 失败：\n"+err.Error(), mbOK|mbIconError)
+		showMessageBox("ThinkBook Tools - BIOS 设置", "修改 BIOS 失败：\n"+err.Error(), mbOK|mbIconError)
 		return 1
 	}
 	applog.Infof("bios", "elevated updated %s: %s -> %s", name, curVal, item.Value)
 	notifySettingsWindowReload(reloadMaskHardware)
 	showMessageBox(
-		"ThinkBook Tools - BIOS 固件设置",
-		fmt.Sprintf("已保存「%s」为 %s。\n\n请重启电脑使新的 BIOS 固件设置生效。", meta.Label, item.Value),
+		"ThinkBook Tools - BIOS 设置",
+		fmt.Sprintf("已将「%s」设为%s。\n\n请重启电脑使设置生效。", meta.Label, targetAction),
 		mbOK|mbIconInformation,
 	)
 	return 0

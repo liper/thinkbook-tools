@@ -352,10 +352,10 @@ var (
 func drawAppIconWithStroke(img *image.NRGBA, stroke, halo rgba) {
 	// 归一化几何取自 webui/index.html 标题栏 SVG（viewBox 0 0 20 20），整体放大以对齐
 	// 任务栏其他应用图标的视觉占比（内容填充约 86%，线宽同步略加粗避免线稿显小）
-	scx, scy := 0.5, 0.41    // 屏幕中心
-	shx, shy := 0.38, 0.29   // 屏幕半宽/半高
-	sr := 0.10               // 屏幕圆角
-	hw := 0.05               // 线宽
+	scx, scy := 0.5, 0.41  // 屏幕中心
+	shx, shy := 0.38, 0.29 // 屏幕半宽/半高
+	sr := 0.10             // 屏幕圆角
+	hw := 0.05             // 线宽
 	hwHalo := hw + 0.022
 
 	renderSupersampled(img, func(u, v float64) rgba {

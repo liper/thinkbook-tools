@@ -45,7 +45,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v2.2.3.exe`），左键点击任务栏右下角托盘图标打开独立 WinUI 3 设置窗口，右键点击弹出快捷菜单快速切换模式；右键任务栏监控区可直达「任务栏监控」配置页。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v2.2.4.exe`），左键点击任务栏右下角托盘图标打开独立 WinUI 3 设置窗口，右键点击弹出快捷菜单快速切换模式；右键任务栏监控区可直达「任务栏监控」配置页。
 
 ### 2. 命令行模式
 
@@ -108,7 +108,7 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
 
-`build.ps1` 生成的文件名示例：`thinkbook-tools-v2.2.3.exe`。
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v2.2.4.exe`。
 
 开发调试时可直接运行 `.\dev.ps1` 启动开发模式（支持 `index.html` 毫秒级热重载、Go 代码自动增量重编与内置 DevTools）。
 

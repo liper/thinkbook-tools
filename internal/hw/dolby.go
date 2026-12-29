@@ -58,7 +58,7 @@ func (p DolbyProfileID) Key() string {
 func (p DolbyProfileID) Label() string {
 	switch p {
 	case DolbyProfileDynamic:
-		return "动态（智能自适应）"
+		return "动态（自适应）"
 	case DolbyProfileGame:
 		return "游戏"
 	case DolbyProfileMovie:

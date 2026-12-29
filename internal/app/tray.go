@@ -1143,7 +1143,7 @@ func (a *trayApp) switchMode(target hw.ChargeMode) {
 	if info.Mode != target {
 		a.updateTrayIcon(
 			"模式未变更",
-			fmt.Sprintf("已发送指令，但当前硬件仍报告：%s（Raw=0x%08X）", info.Mode.Label(), info.Raw),
+			fmt.Sprintf("已发送切换指令，但当前仍为：%s", info.Mode.Label()),
 			niifError|niifNoSound,
 		)
 		return
@@ -1194,7 +1194,7 @@ func (a *trayApp) switchPerfMode(target hw.PerfMode) {
 	if info.Mode != target {
 		a.updateTrayIcon(
 			"性能模式未变更",
-			fmt.Sprintf("已发送指令，但当前系统报告：%s（DYTC=0x%08X）", info.Mode.Label(), info.DYTCRaw),
+			fmt.Sprintf("已发送切换指令，但当前仍为：%s", info.Mode.Label()),
 			niifError|niifNoSound,
 		)
 		return
@@ -1217,13 +1217,13 @@ func (a *trayApp) toggleUSBCharging() {
 	a.usb = next
 	a.usbErr = nil
 	if next.Enabled != target {
-		a.updateTrayIcon("关机 USB 供电未变更", fmt.Sprintf("硬件回读状态未变化（HALS=0x%08X）", next.Raw), niifError|niifNoSound)
+		a.updateTrayIcon("关机 USB 供电未变更", "状态未发生变化，请稍后重试", niifError|niifNoSound)
 		return
 	}
 	if next.Enabled {
-		a.updateTrayIcon("ThinkBook Tools", "已开启：关机 USB 供电（Always-On USB）", niifInfo|niifNoSound)
+		a.updateTrayIcon("ThinkBook Tools", "已开启：关机 USB 供电", niifInfo|niifNoSound)
 	} else {
-		a.updateTrayIcon("ThinkBook Tools", "已关闭：关机 USB 供电（Always-On USB）", niifInfo|niifNoSound)
+		a.updateTrayIcon("ThinkBook Tools", "已关闭：关机 USB 供电", niifInfo|niifNoSound)
 	}
 	notifySettingsWindowReload(reloadMaskHardware)
 }
@@ -1248,9 +1248,9 @@ func (a *trayApp) toggleFlipToBoot() {
 	a.flip = next
 	a.flipErr = nil
 	if next.Enabled {
-		a.updateTrayIcon("ThinkBook Tools", "已开启：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
+		a.updateTrayIcon("ThinkBook Tools", "已开启：开盖开机", niifInfo|niifNoSound)
 	} else {
-		a.updateTrayIcon("ThinkBook Tools", "已关闭：开盖开机（Flip to Boot）", niifInfo|niifNoSound)
+		a.updateTrayIcon("ThinkBook Tools", "已关闭：开盖开机", niifInfo|niifNoSound)
 	}
 	notifySettingsWindowReload(reloadMaskHardware)
 }
@@ -1315,11 +1315,11 @@ func (a *trayApp) toggleNightCharge() {
 	a.nightCharge = next
 	a.nightChargeErr = nil
 	if next.Enabled != target {
-		a.updateTrayIcon("夜间充电模式未变更", fmt.Sprintf("硬件回读状态未变化（Raw=0x%08X）", next.StateRaw), niifError|niifNoSound)
+		a.updateTrayIcon("夜间充电模式未变更", "状态未发生变化，请稍后重试", niifError|niifNoSound)
 		return
 	}
 	if next.Enabled {
-		a.updateTrayIcon("ThinkBook Tools", "已开启：夜间充电模式（过夜电池保护）", niifInfo|niifNoSound)
+		a.updateTrayIcon("ThinkBook Tools", "已开启：夜间充电模式", niifInfo|niifNoSound)
 	} else {
 		a.updateTrayIcon("ThinkBook Tools", "已关闭：夜间充电模式", niifInfo|niifNoSound)
 	}

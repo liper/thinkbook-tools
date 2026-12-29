@@ -208,11 +208,11 @@ var knownBiosMeta = map[string]BiosSettingMeta{
 		Category: "keyboard", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 20,
 	},
 	"F1-F12AsPrimaryFunction": {
-		Label: "F1–F12 作为默认主功能", Description: "开机默认 F1–F12 直接生效（与 HotkeyMode 互补）",
+		Label: "F1–F12 作为默认功能键", Description: "直接触发 F1–F12，无需按住 Fn",
 		Category: "keyboard", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 30,
 	},
 	"HotkeyMode": {
-		Label: "顶行热键优先模式", Description: "开机默认顶行按键直接作为亮度/音量快捷键",
+		Label: "顶行热键优先", Description: "顶行按键默认直接调节亮度、音量等快捷功能",
 		Category: "keyboard", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 40,
 	},
 
@@ -222,7 +222,7 @@ var knownBiosMeta = map[string]BiosSettingMeta{
 		Category: "power", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 100,
 	},
 	"WakeOnLan": {
-		Label: "有线网卡网络唤醒（WOL）", Description: "允许通过有线局域网魔术包远程唤醒电脑",
+		Label: "有线网络唤醒", Description: "允许通过有线网络远程唤醒电脑",
 		Category: "power", Editable: true, OnValue: "ACOnly", OffValue: "Disabled", Order: 110,
 	},
 	"WakeOnLanFromDock": {
@@ -230,47 +230,47 @@ var knownBiosMeta = map[string]BiosSettingMeta{
 		Category: "power", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 120,
 	},
 	"FlipToStart": {
-		Label: "开盖自动开机（BIOS 项）", Description: "与主页「开盖开机」联动，建议优先使用主页开关",
+		Label: "开盖自动开机", Description: "与电源页「开盖开机」联动，建议优先在电源页操作",
 		Category: "power", Editable: false, Order: 130,
 	},
 	"AlwaysOnUSB": {
-		Label: "关机 USB 供电（BIOS 项）", Description: "与主页「关机 USB 供电」联动，建议优先使用主页免提权开关",
+		Label: "关机 USB 供电", Description: "与电源页「关机 USB 供电」联动，建议优先在电源页操作",
 		Category: "power", Editable: false, Order: 140,
 	},
 
 	// 硬件隐私开关（固件级物理屏蔽）
 	"IntegratedCamera": {
-		Label: "内置摄像头（固件级）", Description: "关闭后从固件层彻底断电屏蔽内置摄像头，重启生效",
+		Label: "内置摄像头", Description: "从硬件底层禁用或启用内置摄像头，重启生效",
 		Category: "privacy", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 200,
 	},
 	"Microphone": {
-		Label: "内置麦克风（固件级）", Description: "关闭后从固件层彻底屏蔽内置麦克风，重启生效",
+		Label: "内置麦克风", Description: "从硬件底层禁用或启用内置麦克风，重启生效",
 		Category: "privacy", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 210,
 	},
 	"FingerprintReader": {
-		Label: "指纹识别器", Description: "固件层开关电源键指纹识别模块，重启生效",
+		Label: "指纹识别", Description: "禁用或启用电源键指纹识别模块，重启生效",
 		Category: "privacy", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 220,
 	},
 
 	// 端口与无线模块
 	"Bluetooth": {
-		Label: "蓝牙模块", Description: "固件层开关内置蓝牙控制器",
+		Label: "内置蓝牙", Description: "禁用或启用内置蓝牙模块",
 		Category: "ports", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 300,
 	},
 	"WirelessLAN": {
-		Label: "无线网卡（Wi-Fi）", Description: "固件层开关内置 Wi-Fi 无线网卡",
+		Label: "无线网卡（Wi-Fi）", Description: "禁用或启用内置 Wi-Fi 模块",
 		Category: "ports", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 310,
 	},
 	"EthernetLAN": {
-		Label: "有线网卡（RJ45）", Description: "固件层开关板载有线以太网口",
+		Label: "有线网口", Description: "禁用或启用板载有线网口",
 		Category: "ports", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 320,
 	},
 	"MemoryCardSlot": {
-		Label: "SD 读卡器插槽", Description: "固件层开关内置读卡器",
+		Label: "SD 读卡器", Description: "禁用或启用内置读卡器",
 		Category: "ports", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 330,
 	},
 	"Thunderbolt(TM)": {
-		Label: "雷电 / USB4 接口支持", Description: "固件层开关雷电协议支持（常规 USB-C 仍保留）",
+		Label: "雷电 / USB4 支持", Description: "关闭后仅停用雷电协议，普通 USB-C 功能保留",
 		Category: "ports", Editable: true, OnValue: "Enable", OffValue: "Disable", Order: 340,
 	},
 
