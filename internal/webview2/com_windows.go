@@ -38,6 +38,8 @@ var (
 	iidIUnknown = guid{0x00000000, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
 	// ICoreWebView2Controller2: {C979903E-D4CA-4228-92EB-47EE3FA96EAB}
 	iidICoreWebView2Controller2 = guid{0xC979903E, 0xD4CA, 0x4228, [8]byte{0x92, 0xEB, 0x47, 0xEE, 0x3F, 0xA9, 0x6E, 0xAB}}
+	// ICoreWebView2Controller4: {97D418D5-A426-4E49-A151-E1A10F327D9E}
+	iidICoreWebView2Controller4 = guid{0x97D418D5, 0xA426, 0x4E49, [8]byte{0xA1, 0x51, 0xE1, 0xA1, 0x0F, 0x32, 0x7D, 0x9E}}
 	// ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler: {4E8A3389-C9D8-4BD2-B6B5-124FEE6CC14D}
 	iidEnvCompletedHandler = guid{0x4E8A3389, 0xC9D8, 0x4BD2, [8]byte{0xB6, 0xB5, 0x12, 0x4F, 0xEE, 0x6C, 0xC1, 0x4D}}
 	// ICoreWebView2CreateCoreWebView2ControllerCompletedHandler: {6C4819F3-C9B7-4260-8127-C9F5BDE7F68C}
@@ -112,6 +114,28 @@ type iCoreWebView2Controller2Vtbl struct {
 
 type iCoreWebView2Controller2 struct {
 	Vtbl *iCoreWebView2Controller2Vtbl
+}
+
+type iCoreWebView2Controller3Vtbl struct {
+	iCoreWebView2Controller2Vtbl
+	GetRasterizationScale            uintptr
+	PutRasterizationScale            uintptr
+	GetShouldDetectMonitorScaleChanges uintptr
+	PutShouldDetectMonitorScaleChanges uintptr
+	AddRasterizationScaleChanged     uintptr
+	RemoveRasterizationScaleChanged  uintptr
+	GetBoundsMode                    uintptr
+	PutBoundsMode                    uintptr
+}
+
+type iCoreWebView2Controller4Vtbl struct {
+	iCoreWebView2Controller3Vtbl
+	GetAllowExternalDrop uintptr
+	PutAllowExternalDrop uintptr
+}
+
+type iCoreWebView2Controller4 struct {
+	Vtbl *iCoreWebView2Controller4Vtbl
 }
 
 type iCoreWebView2Vtbl struct {
@@ -357,6 +381,7 @@ type Options struct {
 	TransparentBg      bool
 	DisableDevTools    bool
 	DisableContextMenu bool
+	DisableExternalDrop bool // 禁止 Chromium 接管外部拖放，交由宿主窗口处理 WM_DROPFILES
 	OnReady            func(w *WebView)
 	OnError            func(err error)
 	OnMessage          func(jsonMsg string)
@@ -374,6 +399,7 @@ type WebView struct {
 	compErr     error
 	ctrl        *iCoreWebView2Controller
 	ctrl2       *iCoreWebView2Controller2
+	ctrl4       *iCoreWebView2Controller4
 	core        *iCoreWebView2
 	msgToken    int64
 	hasToken    bool
@@ -645,6 +671,21 @@ func (w *WebView) onControllerCreated(hr int32, ctrl *iCoreWebView2Controller) {
 		}
 	}
 
+	// 查询 ICoreWebView2Controller4 以支持关闭外部拖放（宿主窗口自行处理文件拖入）。
+	var ctrl4 *iCoreWebView2Controller4
+	q4hr, _, _ := syscall.SyscallN(
+		ctrl.Vtbl.QueryInterface,
+		uintptr(unsafe.Pointer(ctrl)),
+		uintptr(unsafe.Pointer(&iidICoreWebView2Controller4)),
+		uintptr(unsafe.Pointer(&ctrl4)),
+	)
+	if int32(q4hr) >= 0 && ctrl4 != nil {
+		w.ctrl4 = ctrl4
+		if w.opts.DisableExternalDrop {
+			w.SetAllowExternalDrop(false)
+		}
+	}
+
 	var core *iCoreWebView2
 	chr, _, _ := syscall.SyscallN(
 		ctrl.Vtbl.GetCoreWebView2,
@@ -724,6 +765,18 @@ func (w *WebView) SetBackgroundColor(a, r, g, b byte) {
 	// COREWEBVIEW2_COLOR 为 4 字节结构体 {A, R, G, B}，在 Windows x64 ABI 中打包为单个 32 位寄存器值传入。
 	packed := uint32(a) | uint32(r)<<8 | uint32(g)<<16 | uint32(b)<<24
 	syscall.SyscallN(w.ctrl2.Vtbl.PutDefaultBackgroundColor, uintptr(unsafe.Pointer(w.ctrl2)), uintptr(packed))
+}
+
+// SetAllowExternalDrop 控制是否允许从 WebView2 外部拖放内容进入网页（默认 true）。
+func (w *WebView) SetAllowExternalDrop(allow bool) {
+	if w == nil || w.ctrl4 == nil || w.closed {
+		return
+	}
+	var v uintptr
+	if allow {
+		v = 1
+	}
+	syscall.SyscallN(w.ctrl4.Vtbl.PutAllowExternalDrop, uintptr(unsafe.Pointer(w.ctrl4)), v)
 }
 
 // SetVisible 控制 WebView2 可见性。
@@ -826,6 +879,10 @@ func (w *WebView) Close() {
 	if w.ctrl2 != nil {
 		syscall.SyscallN(w.ctrl2.Vtbl.Release, uintptr(unsafe.Pointer(w.ctrl2)))
 		w.ctrl2 = nil
+	}
+	if w.ctrl4 != nil {
+		syscall.SyscallN(w.ctrl4.Vtbl.Release, uintptr(unsafe.Pointer(w.ctrl4)))
+		w.ctrl4 = nil
 	}
 	if w.ctrl != nil {
 		syscall.SyscallN(w.ctrl.Vtbl.Release, uintptr(unsafe.Pointer(w.ctrl)))

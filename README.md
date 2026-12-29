@@ -32,6 +32,7 @@
 - **自动更新检测**：启动后延迟 5 秒并每 24 小时检查 GitHub Releases 最新正式版本；发现新版本时通过托盘气泡提醒，面板标题右侧显示「新版本」并可点击打开下载页，右键菜单提供「检查更新 / 打开下载页」；仅检测与跳转下载，不自动下载安装。已提醒版本记录于 `HKCU\Software\ThinkBookTools\Update`，避免重复气泡打扰。
 - **内置开机自启**：勾选菜单「开机自启」即可写入当前用户注册表 `HKCU\...\Run`，无需管理员权限；托盘启动时会自动校验 Run 项路径，版本升级更换 exe 文件名后自动更新为当前路径。
 - **定时提醒**：在面板「定时提醒」页用原生日期时间控件选择时间（上下微调或键盘直接输入），并填写不超过 20 个字的文字，到点通过 Windows 托盘气泡提醒；重复方式支持「不重复 / 每天 / 自定义（勾选周一至周日）」，选择前两者时星期不可编辑，并自动全部取消或全部选中（选中态仍显示，仅呈锁定色并带提示）；「不重复」提醒触发后自动从列表移除。数据存于 `%APPDATA%\ThinkBookTools\reminders.json`，错过补发窗口（2 分钟）不补发。
+- **文件占用查找**：在面板「文件占用」页开启「拖拽查找」后，将文件拖入设置窗口任意位置即悬停提示、松手查询占用进程（基于 Windows Restart Manager，无需管理员）；也可点「选择文件检查…」用系统对话框选取（`IFileOpenDialog` + `FOS_NOVALIDATE`，被独占锁定的文件也能选）。结果弹窗列出占用进程（名称 / PID / 窗口标题 / 路径，服务与系统关键进程标记保护），勾选后「结束选中进程」二次确认，先 `WM_CLOSE` 优雅关闭、3 秒超时再强杀，结束后自动复查占用是否解除；开关状态存于 `HKCU\Software\ThinkBookTools\FileLocker`。
 - **轻量运行日志与崩溃落盘**：默认以 `INFO` 级别写入 `%APPDATA%\ThinkBookTools\logs\app.log`，单文件上限 `1 MB`、最多保留 `3` 份自动轮转；记录启停退出原因、硬件模式切换、插拔电联动、任务栏重挂、提醒触发与未捕获 `panic` 堆栈（Go 1.23+ 额外接入 `debug.SetCrashOutput` 兜底），可通过 `log` 命令行子命令查看/调级/清理。
 - **命令行模式**：支持脚本或快捷键快速查询与切换。
 
@@ -45,7 +46,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v2.2.4.exe`），左键点击任务栏右下角托盘图标打开独立 WinUI 3 设置窗口，右键点击弹出快捷菜单快速切换模式；右键任务栏监控区可直达「任务栏监控」配置页。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v2.3.0.exe`），左键点击任务栏右下角托盘图标打开独立 WinUI 3 设置窗口，右键点击弹出快捷菜单快速切换模式；右键任务栏监控区可直达「任务栏监控」配置页。
 
 ### 2. 命令行模式
 
@@ -108,7 +109,7 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
 
-`build.ps1` 生成的文件名示例：`thinkbook-tools-v2.2.4.exe`。
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v2.3.0.exe`。
 
 开发调试时可直接运行 `.\dev.ps1` 启动开发模式（支持 `index.html` 毫秒级热重载、Go 代码自动增量重编与内置 DevTools）。
 
@@ -138,6 +139,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 │   │   ├── update.go / update_test.go # GitHub Releases 更新检测调度、托盘提醒与下载页跳转
 │   │   ├── crashlog.go         # 后台协程与主线程 panic 统一落盘入口
 │   │   ├── icon.go / icon_test.go      # 矢量超采样图标绘制与 .syso 资源生成
+│   │   ├── filelocker.go / filelocker_drop.go  # 文件占用查询编排、自绘 IDropTarget 拖放与 IFileOpenDialog 选文件
 │   │   ├── dpi.go / dpi_test.go        # Per-Monitor V2 高 DPI 感知初始化
 │   │   └── version.go          # 版本号兜底值（构建时由 tag 通过 -ldflags 注入）
 │   ├── webview2/               # 纯 Go 零依赖 WebView2 COM 与 DirectComposition 视觉托管层
@@ -151,6 +153,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 │   │   ├── fliptoboot.go       # 开盖开机 UEFI 变量读写（FBSWIF）与按需 UAC 提权弹窗
 │   │   └── autoscene.go / *_test.go   # 插拔电自动场景联动策略
 │   ├── reminder/               # 提醒模型、重复规则与 JSON 持久化（纯逻辑，可单测）
+│   ├── filelock/               # Restart Manager 文件占用查询与进程优雅关闭/强杀（纯逻辑，可单测）
 │   ├── update/                 # GitHub Releases 查询（原生 winhttp.dll，支持系统代理）与语义化版本比较
 │   ├── sysmon/                 # 系统监控采样（网速/CPU/内存/电池功率与剩余时间）与任务栏监控配置持久化
 │   ├── autostart/autostart.go  # 当前用户开机自启管理

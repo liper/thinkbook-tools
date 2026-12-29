@@ -420,6 +420,7 @@ type settingsWindow struct {
 	sizeSaved        bool
 	initialPage      string
 	sidebarCollapsed atomic.Bool
+	dragDropEnabled  atomic.Bool
 	trackingMouse    bool
 	curCursor        uintptr
 
@@ -432,6 +433,8 @@ type settingsWindow struct {
 	devStopOnce sync.Once
 
 	wv *webview2.WebView
+
+	dropTarget *fileDropTarget
 
 	uiMu    sync.Mutex
 	uiCalls []func()
@@ -1201,6 +1204,7 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		devUIPath:      devUIPath,
 	}
 	sw.sidebarCollapsed.Store(savedSidebarCollapsed)
+	sw.dragDropEnabled.Store(loadFileLockerDragDrop())
 	sw.titleBigIcon = bigIcon
 	sw.titleSmallIcon = smallIcon
 	sw.titleIconLight = iconLight
@@ -1227,6 +1231,9 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		return 1
 	}
 	sw.hwnd = hwnd
+	if sw.dragDropEnabled.Load() {
+		registerFileDropTarget(sw)
+	}
 	procSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigIcon)
 	procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallIcon)
 	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, uintptr(swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate))
@@ -1244,6 +1251,7 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		TransparentBg:      false,
 		DisableDevTools:    !devTools,
 		DisableContextMenu: !devTools,
+		DisableExternalDrop: true,
 		OnCursorChanged: func(hCursor uintptr) {
 			sw.curCursor = hCursor
 			if hCursor != 0 {
@@ -1329,5 +1337,6 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
+	revokeFileDropTarget(sw)
 	return 0
 }

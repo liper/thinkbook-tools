@@ -14,6 +14,7 @@ import (
 
 	"thinkbook-tools/internal/applog"
 	"thinkbook-tools/internal/autostart"
+	"thinkbook-tools/internal/filelock"
 	"thinkbook-tools/internal/hw"
 	"thinkbook-tools/internal/reminder"
 	"thinkbook-tools/internal/sysmon"
@@ -68,6 +69,7 @@ type uiStateSnapshot struct {
 	Health           uiHealthState      `json:"health"`
 	AutoScene        uiAutoSceneState   `json:"autoScene"`
 	Taskbar          uiTaskbarState     `json:"taskbar"`
+	FileLocker       uiFileLockerState  `json:"fileLocker"`
 	Reminders        []uiReminderItem   `json:"reminders"`
 	System           uiSystemState      `json:"system"`
 }
@@ -242,6 +244,10 @@ type uiTaskbarState struct {
 	Order              []string           `json:"order"`
 	Displays           []uiTaskbarDisplay `json:"displays"`
 	HasVerticalTaskbar bool               `json:"hasVerticalTaskbar"`
+}
+
+type uiFileLockerState struct {
+	DragDropEnabled bool `json:"dragDropEnabled"`
 }
 
 type uiReminderItem struct {
@@ -600,6 +606,8 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 
 	snap.Reminders = loadUIReminders()
 
+	snap.FileLocker = uiFileLockerState{DragDropEnabled: loadFileLockerDragDrop()}
+
 	snap.System = uiSystemState{
 		Autostart: autostart.IsEnabled(),
 		LogPath:   applog.DefaultPath(),
@@ -731,6 +739,57 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"collapsed": p.Collapsed}, nil
+
+	case "setFileLockerDragDrop":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if err := saveFileLockerDragDrop(p.Enabled); err != nil {
+			return nil, err
+		}
+		w.dragDropEnabled.Store(p.Enabled)
+		w.postUI(func() {
+			if p.Enabled {
+				registerFileDropTarget(w)
+			} else {
+				revokeFileDropTarget(w)
+				w.sendJSON(rpcEvent{Event: "fileLockerDragLeave"})
+			}
+		})
+		return map[string]any{"dragDropEnabled": p.Enabled}, nil
+
+	case "browseFileToCheck":
+		path := browseFileToCheck(w.hwnd)
+		return map[string]any{"path": path}, nil
+
+	case "findFileLockers":
+		var p struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		lockers, err := filelock.FindLockers(p.Path)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": p.Path, "lockers": lockers}, nil
+
+	case "closeLockingProcesses":
+		var p struct {
+			Path string   `json:"path"`
+			PIDs []uint32 `json:"pids"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if len(p.PIDs) == 0 {
+			return nil, errors.New("未选择要结束的进程")
+		}
+		return closeLockingProcesses(p.Path, p.PIDs)
 
 	case "setWindowTheme":
 		var p struct {

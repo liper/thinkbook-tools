@@ -36,6 +36,7 @@ const (
 	pageIDBios     uintptr = 5
 	pageIDDisplay  uintptr = 6
 	pageIDInput    uintptr = 7
+	pageIDFileLocker uintptr = 8
 
 	swShow    = 5
 	swRestore = 9
@@ -79,6 +80,8 @@ func pageNameToID(page string) uintptr {
 		return pageIDReminder
 	case "system", "about", "settings":
 		return pageIDSystem
+	case "filelocker", "filelock", "locker":
+		return pageIDFileLocker
 	default:
 		return pageIDPower
 	}
@@ -100,6 +103,8 @@ func pageIDToName(id uintptr) string {
 		return "reminder"
 	case pageIDSystem:
 		return "system"
+	case pageIDFileLocker:
+		return "filelocker"
 	default:
 		return "power"
 	}
