@@ -57,11 +57,18 @@ if ($prevDesc.Code -eq 0 -and $prevDesc.Lines.Count -gt 0 -and ([string]$prevDes
     $prevTag = ([string]$prevDesc.Lines[0]).Trim()
 }
 
-# tag 附注摘要：去掉 tag 名本身后仍有文字则作为摘要
-$annot = Invoke-Git @('for-each-ref', "refs/tags/$tag", '--format=%(contents)')
+# tag 附注摘要：仅当 refs/tags/<tag> 仍为附注标签对象时读取（轻量标签的 %(contents) 是提交信息，不可当摘要）
+$tagObjectType = ''
+$typeRes = Invoke-Git @('cat-file', '-t', "refs/tags/$tag")
+if ($typeRes.Code -eq 0 -and $typeRes.Lines.Count -gt 0) {
+    $tagObjectType = ([string]$typeRes.Lines[0]).Trim()
+}
 $summaryLines = @()
-if ($annot.Code -eq 0) {
-    $summaryLines = @($annot.Lines | Where-Object { $_.Trim() -ne '' -and $_.Trim() -ne $tag })
+if ($tagObjectType -eq 'tag') {
+    $annot = Invoke-Git @('for-each-ref', "refs/tags/$tag", '--format=%(contents)')
+    if ($annot.Code -eq 0) {
+        $summaryLines = @($annot.Lines | Where-Object { $_.Trim() -ne '' -and $_.Trim() -ne $tag })
+    }
 }
 
 $order = @('新功能', '问题修复', '优化改进', '其他变更')

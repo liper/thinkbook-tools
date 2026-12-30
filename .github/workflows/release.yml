@@ -69,6 +69,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
+          # 补拉附注标签对象，避免 checkout 将标签退化为轻量标签丢失 tag 附注摘要
+          git fetch --tags --force origin
           & ./release-notes.ps1 -Tag $env:GITHUB_REF_NAME -OutputPath RELEASE_NOTES.md -Repo $env:GITHUB_REPOSITORY
 
       - name: Create GitHub Release
