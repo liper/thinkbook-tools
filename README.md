@@ -111,6 +111,15 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 
 `build.ps1` 生成的文件名示例：`thinkbook-tools-v2.3.2.exe`。
 
+### 发布新版本
+
+推送 `v*` 标签即触发 GitHub Actions 自动测试、构建并创建 Release，更新日志由 `release-notes.ps1` 根据「上一个版本标签..当前标签」的提交自动生成（按 `feat` / `fix` / `perf` / `refactor` 等前缀分组为 新功能 / 问题修复 / 优化改进 / 其他变更，附下载链接与 Full Changelog）：
+
+```powershell
+git tag -a v2.3.3 -m "本次更新摘要（可选，将显示在更新日志顶部）"
+git push origin v2.3.3
+```
+
 开发调试时可直接运行 `.\dev.ps1` 启动开发模式（支持 `index.html` 毫秒级热重载、Go 代码自动增量重编与内置 DevTools）。
 
 如修改了 [internal/app/icon.go](internal/app/icon.go) 中的应用图标或 [internal/app/icon_test.go](internal/app/icon_test.go) 中的应用清单，可通过以下命令重新生成内嵌资源文件：
@@ -162,6 +171,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 ├── assets/                     # README 界面预览截图
 ├── build.ps1                   # Windows 正式版构建脚本
 ├── dev.ps1                     # Windows 开发模式脚本（WebUI 热重载 + Go 自动重编）
+├── release-notes.ps1           # GitHub Release 更新日志生成脚本（按提交记录分组生成）
 └── .github/workflows/release.yml # GitHub Actions CI 与 Tag 自动发布
 ```
 
