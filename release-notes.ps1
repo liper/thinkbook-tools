@@ -4,18 +4,28 @@
 
     [string]$OutputPath = 'RELEASE_NOTES.md',
 
-    [string]$Repo = ''
+    [string]$Repo = '',
+
+    [switch]$NoTranslate
 )
 
-# 从 Git 提交记录生成 GitHub Release 更新日志（供 .github/workflows/release.yml 调用）。
+# 从 Git 提交记录生成 GitHub Release 中英双语更新日志（供 .github/workflows/release.yml 调用）。
 # 规则：
 #   1. 若 tag 附注除 tag 名外还有文字，则作为摘要放在最前（可用 git tag -a vX.Y.Z -m "摘要"）；
 #   2. 取「上一个 v* tag 到当前 tag」之间的非合并提交，按 Conventional Commits 前缀分组：
-#      feat -> 新功能；fix -> 问题修复；perf/refactor -> 优化改进；其余 -> 其他变更；
-#   3. 末尾追加下载链接与 Full Changelog（compare）链接。
+#      feat -> 新功能 / New Features；fix -> 问题修复 / Bug Fixes；
+#      perf、refactor -> 优化改进 / Improvements；其余 -> 其他变更 / Other Changes；
+#   3. 上半段中文：提交说明自动译为中文（Google 免密钥接口优先，MyMemory 兜底，失败保留原文）；
+#      下半段英文：保留原始提交说明；
+#   4. 末尾追加下载链接与 Full Changelog（compare）链接。
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+} catch {
+    # PowerShell 7 已忽略该项设置
+}
 
 function Invoke-Git {
     param([string[]]$GitArgs)
@@ -31,6 +41,46 @@ function Invoke-Git {
         Lines = @($out)
         Code  = $code
     }
+}
+
+function Convert-ToChinese {
+    param([string]$Text)
+
+    if (-not $Text) { return $Text }
+    # 已包含中文则无需翻译
+    if ($Text -match '[\u4e00-\u9fff]') { return $Text }
+
+    $escaped = [System.Uri]::EscapeDataString($Text)
+
+    # 1) Google 翻译免密钥接口
+    try {
+        $uri = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=$escaped"
+        $resp = Invoke-RestMethod -Uri $uri -Method Get -TimeoutSec 15 -UserAgent 'Mozilla/5.0' -ErrorAction Stop
+        $parts = @()
+        foreach ($seg in @($resp[0])) {
+            if ($seg -and $seg.Count -gt 0 -and $seg[0]) {
+                $parts += [string]$seg[0]
+            }
+        }
+        $out = ($parts -join '').Trim()
+        if ($out) { return $out }
+    } catch {
+        # 忽略，尝试下一个接口
+    }
+
+    # 2) MyMemory 免密钥接口兜底
+    try {
+        $uri = "https://api.mymemory.translated.net/get?q=$escaped&langpair=en|zh-CN"
+        $resp = Invoke-RestMethod -Uri $uri -Method Get -TimeoutSec 15 -ErrorAction Stop
+        $out = ([string]$resp.responseData.translatedText).Trim()
+        if ($out -and $out -notmatch 'MYMEMORY WARNING' -and $out -notmatch 'INVALID') {
+            return $out
+        }
+    } catch {
+        # 忽略
+    }
+
+    return $Text
 }
 
 $tag = $Tag.Trim()
@@ -71,18 +121,20 @@ if ($tagObjectType -eq 'tag') {
     }
 }
 
-$order = @('新功能', '问题修复', '优化改进', '其他变更')
-$icons = @{ '新功能' = '✨'; '问题修复' = '🐛'; '优化改进' = '⚡'; '其他变更' = '🔧' }
-$groups = @{}
-foreach ($key in $order) {
-    $groups[$key] = New-Object 'System.Collections.Generic.List[string]'
-}
+$categories = @(
+    [pscustomobject]@{ Key = 'feat'; Zh = '✨ 新功能'; En = '✨ New Features' },
+    [pscustomobject]@{ Key = 'fix'; Zh = '🐛 问题修复'; En = '🐛 Bug Fixes' },
+    [pscustomobject]@{ Key = 'improve'; Zh = '⚡ 优化改进'; En = '⚡ Improvements' },
+    [pscustomobject]@{ Key = 'other'; Zh = '🔧 其他变更'; En = '🔧 Other Changes' }
+)
 $typeMap = @{
-    'feat'     = '新功能'
-    'fix'      = '问题修复'
-    'perf'     = '优化改进'
-    'refactor' = '优化改进'
+    'feat'     = 'feat'
+    'fix'      = 'fix'
+    'perf'     = 'improve'
+    'refactor' = 'improve'
 }
+
+$entries = New-Object 'System.Collections.Generic.List[object]'
 
 $range = "$tag"
 if ($prevTag) {
@@ -114,15 +166,46 @@ foreach ($line in @($log.Lines)) {
     $desc = [regex]::Replace($desc, '\s*[（(]\s*v?\d+(?:\.\d+)+(?:[-.]\w+)*\s*[)）]\s*$', '').Trim()
     if (-not $desc) { $desc = $subject }
 
-    $entry = "- $desc"
+    $link = ''
     if ($Repo -and $sha.Length -ge 7) {
         $short = $sha.Substring(0, 7)
-        $entry += " ([$short](https://github.com/$Repo/commit/$sha))"
+        $link = "[$short](https://github.com/$Repo/commit/$sha)"
     }
 
     $key = $typeMap[$type]
-    if (-not $key) { $key = '其他变更' }
-    $groups[$key].Add($entry)
+    if (-not $key) { $key = 'other' }
+
+    $entries.Add([pscustomobject]@{
+            Key  = $key
+            Desc = $desc
+            Zh   = $desc
+            Link = $link
+        })
+}
+
+if (-not $NoTranslate) {
+    foreach ($entry in $entries) {
+        $zh = Convert-ToChinese -Text $entry.Desc
+        if ($zh) { $entry.Zh = $zh }
+    }
+}
+
+function Add-EntryLines {
+    param(
+        [System.Text.StringBuilder]$Builder,
+        [object[]]$List,
+        [bool]$UseZh
+    )
+    foreach ($entry in $List) {
+        $text = $entry.Desc
+        if ($UseZh) { $text = $entry.Zh }
+        if (-not $text) { $text = $entry.Desc }
+        if ($entry.Link) {
+            [void]$Builder.AppendLine("- $text ($($entry.Link))")
+        } else {
+            [void]$Builder.AppendLine("- $text")
+        }
+    }
 }
 
 $sb = New-Object System.Text.StringBuilder
@@ -132,29 +215,48 @@ if ($summaryLines.Count -gt 0) {
     [void]$sb.AppendLine()
 }
 
-foreach ($key in $order) {
-    if ($groups[$key].Count -eq 0) { continue }
-    [void]$sb.AppendLine("### $($icons[$key]) $key")
-    [void]$sb.AppendLine()
-    foreach ($entry in $groups[$key]) {
-        [void]$sb.AppendLine($entry)
-    }
-    [void]$sb.AppendLine()
-}
-
-if ($sb.Length -eq 0) {
+# 上半段：中文
+[void]$sb.AppendLine('## 中文')
+[void]$sb.AppendLine()
+if ($entries.Count -eq 0) {
     [void]$sb.AppendLine('本版本为常规维护更新。')
     [void]$sb.AppendLine()
+} else {
+    foreach ($cat in $categories) {
+        $list = @($entries | Where-Object { $_.Key -eq $cat.Key })
+        if ($list.Count -eq 0) { continue }
+        [void]$sb.AppendLine("### $($cat.Zh)")
+        [void]$sb.AppendLine()
+        Add-EntryLines -Builder $sb -List $list -UseZh $true
+        [void]$sb.AppendLine()
+    }
+}
+
+# 下半段：英文
+[void]$sb.AppendLine('## English')
+[void]$sb.AppendLine()
+if ($entries.Count -eq 0) {
+    [void]$sb.AppendLine('Routine maintenance release.')
+    [void]$sb.AppendLine()
+} else {
+    foreach ($cat in $categories) {
+        $list = @($entries | Where-Object { $_.Key -eq $cat.Key })
+        if ($list.Count -eq 0) { continue }
+        [void]$sb.AppendLine("### $($cat.En)")
+        [void]$sb.AppendLine()
+        Add-EntryLines -Builder $sb -List $list -UseZh $false
+        [void]$sb.AppendLine()
+    }
 }
 
 if ($Repo) {
     $exeName = "thinkbook-tools-$tag.exe"
     [void]$sb.AppendLine('---')
     [void]$sb.AppendLine()
-    [void]$sb.AppendLine("**下载**：[$exeName](https://github.com/$Repo/releases/download/$tag/$exeName) · [SHA256SUMS.txt](https://github.com/$Repo/releases/download/$tag/SHA256SUMS.txt)")
+    [void]$sb.AppendLine("**下载 / Download**：[$exeName](https://github.com/$Repo/releases/download/$tag/$exeName) · [SHA256SUMS.txt](https://github.com/$Repo/releases/download/$tag/SHA256SUMS.txt)")
     if ($prevTag) {
         [void]$sb.AppendLine()
-        [void]$sb.AppendLine("**完整变更**：[$prevTag...$tag](https://github.com/$Repo/compare/$prevTag...$tag)")
+        [void]$sb.AppendLine("**完整变更 / Full Changelog**：[$prevTag...$tag](https://github.com/$Repo/compare/$prevTag...$tag)")
     }
 }
 

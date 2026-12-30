@@ -113,7 +113,7 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 
 ### 发布新版本
 
-推送 `v*` 标签即触发 GitHub Actions 自动测试、构建并创建 Release，更新日志由 `release-notes.ps1` 根据「上一个版本标签..当前标签」的提交自动生成（按 `feat` / `fix` / `perf` / `refactor` 等前缀分组为 新功能 / 问题修复 / 优化改进 / 其他变更，附下载链接与 Full Changelog）：
+推送 `v*` 标签即触发 GitHub Actions 自动测试、构建并创建 Release，更新日志由 `release-notes.ps1` 根据「上一个版本标签..当前标签」的提交自动生成，分中英双语两段（上面中文、下面英文）：按 `feat` / `fix` / `perf` / `refactor` 等前缀分组为 新功能 / 问题修复 / 优化改进 / 其他变更（英文段对应 New Features / Bug Fixes / Improvements / Other Changes），中文段条目经免费翻译接口自动翻译（失败时保留原文），末尾附下载链接与 Full Changelog：
 
 ```powershell
 git tag -a v2.3.3 -m "本次更新摘要（可选，将显示在更新日志顶部）"
@@ -171,7 +171,7 @@ $env:GENERATE_SYSO='1'; go test -v -run TestAppIconSyso ./internal/app; Remove-I
 ├── assets/                     # README 界面预览截图
 ├── build.ps1                   # Windows 正式版构建脚本
 ├── dev.ps1                     # Windows 开发模式脚本（WebUI 热重载 + Go 自动重编）
-├── release-notes.ps1           # GitHub Release 更新日志生成脚本（按提交记录分组生成）
+├── release-notes.ps1           # GitHub Release 中英双语更新日志生成脚本（提交分组 + 自动翻译）
 └── .github/workflows/release.yml # GitHub Actions CI 与 Tag 自动发布
 ```
 
