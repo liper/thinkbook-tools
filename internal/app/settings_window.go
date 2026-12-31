@@ -67,6 +67,18 @@ func readSettingsHTML(devUIPath string) (string, error) {
 }
 
 func prepareSettingsHTML(raw, theme, backdrop string, sidebarCollapsed bool) string {
+	return prepareSettingsHTMLWithBootstrap(raw, theme, backdrop, sidebarCollapsed, nil, nil)
+}
+
+func escapeInlineScriptJSON(b []byte) string {
+	s := string(b)
+	s = strings.ReplaceAll(s, "</", `<\/`)
+	s = strings.ReplaceAll(s, "\u2028", `\u2028`)
+	s = strings.ReplaceAll(s, "\u2029", `\u2029`)
+	return s
+}
+
+func prepareSettingsHTMLWithBootstrap(raw, theme, backdrop string, sidebarCollapsed bool, initialState *uiStateSnapshot, initialNotice *uiNoticePayload) string {
 	sidebar := "expanded"
 	if sidebarCollapsed {
 		sidebar = "collapsed"
@@ -75,7 +87,28 @@ func prepareSettingsHTML(raw, theme, backdrop string, sidebarCollapsed bool) str
 		backdrop = "solid"
 	}
 	attrs := fmt.Sprintf(`<html lang="zh-CN" data-theme="%s" data-backdrop="%s" data-sidebar="%s">`, theme, backdrop, sidebar)
-	return strings.Replace(raw, `<html lang="zh-CN">`, attrs, 1)
+	out := strings.Replace(raw, `<html lang="zh-CN">`, attrs, 1)
+	if initialState != nil || initialNotice != nil {
+		var sb strings.Builder
+		sb.WriteString("<script>")
+		if initialState != nil {
+			if b, err := json.Marshal(initialState); err == nil {
+				sb.WriteString("window.__INITIAL_STATE__=")
+				sb.WriteString(escapeInlineScriptJSON(b))
+				sb.WriteString(";")
+			}
+		}
+		if initialNotice != nil {
+			if b, err := json.Marshal(initialNotice); err == nil {
+				sb.WriteString("window.__INITIAL_NOTICE__=")
+				sb.WriteString(escapeInlineScriptJSON(b))
+				sb.WriteString(";")
+			}
+		}
+		sb.WriteString("</script></head>")
+		out = strings.Replace(out, "</head>", sb.String(), 1)
+	}
+	return out
 }
 
 //go:embed webui/index.html
@@ -142,6 +175,9 @@ const (
 
 	timerSettingsShowFallbackID = 101
 	timerSettingsPollID         = 102
+	timerSettingsIdleExitID     = 103
+	settingsShowFallbackMs      = 2500
+	settingsIdleKeepaliveMs     = 5 * 60 * 1000 // 关闭后隐藏保活 5 分钟，超时自动退出释放 WebView2 内存
 
 	settingsDefaultWidthDIP      = 1000
 	settingsDefaultHeightDIP     = 680
@@ -157,10 +193,11 @@ const (
 )
 
 var (
-	procGetClientRect      = modUser32.NewProc("GetClientRect")
-	procGetWindowPlacement = modUser32.NewProc("GetWindowPlacement")
-	procIsZoomed           = modUser32.NewProc("IsZoomed")
-	procGetStockObject     = modGdi32.NewProc("GetStockObject")
+	procGetClientRect            = modUser32.NewProc("GetClientRect")
+	procGetWindowPlacement       = modUser32.NewProc("GetWindowPlacement")
+	procIsZoomed                 = modUser32.NewProc("IsZoomed")
+	procGetStockObject           = modGdi32.NewProc("GetStockObject")
+	procSetProcessWorkingSetSize = modKernel32.NewProc("SetProcessWorkingSetSize")
 )
 
 type ncCalcSizeParams struct {
@@ -410,20 +447,32 @@ type settingsTrackMouseEvent struct {
 }
 
 type settingsWindow struct {
-	hwnd             uintptr
-	dpi              int
-	themePref        string // 用户偏好：system / light / dark
-	backdropPref     string // 用户偏好：acrylic / mica / solid
-	activeBackdrop   string // 实际生效：acrylic / mica / solid
-	micaSupported    bool   // 系统是否支持 Win11 DWM SystemBackdrop
-	shown            bool
-	sizeSaved        bool
-	initialPage      string
-	sidebarCollapsed atomic.Bool
-	dragDropEnabled  atomic.Bool
-	statePushSeq     atomic.Uint64
-	trackingMouse    bool
-	curCursor        uintptr
+	hwnd                uintptr
+	dpi                 int
+	themePref           string // 用户偏好：system / light / dark
+	backdropPref        string // 用户偏好：acrylic / mica / solid
+	activeBackdrop      string // 实际生效：acrylic / mica / solid
+	micaSupported       bool   // 系统是否支持 Win11 DWM SystemBackdrop
+	shown               bool
+	sizeSaved           bool
+	initialPage         string
+	sidebarCollapsed    atomic.Bool
+	dragDropEnabled     atomic.Bool
+	hiddenIdle          atomic.Bool
+	telemetryInFlight   atomic.Bool
+	statePushSeq        atomic.Uint64
+	wasMaximized        bool
+	lastAppliedTheme    string
+	lastAppliedBackdrop string
+	lastAppliedComp     bool
+	trackingMouse       bool
+	curCursor           uintptr
+
+	preloadMu       sync.Mutex
+	preloadDone     chan struct{}
+	preloadSnap     *uiStateSnapshot
+	preloadNotice   *uiNoticePayload
+	preloadConsumed bool
 
 	titleBigIcon   uintptr // 标题栏图标（随窗口深浅主题重绘）
 	titleSmallIcon uintptr
@@ -562,6 +611,9 @@ func (w *settingsWindow) applyWindowBackdropAndTheme() {
 	}
 
 	w.activeBackdrop = active
+	w.lastAppliedTheme = w.currentTheme()
+	w.lastAppliedBackdrop = pref
+	w.lastAppliedComp = compReady
 	if w.wv != nil && w.wv.IsReady() {
 		w.applyWebViewBgColor(darkTheme)
 	}
@@ -807,16 +859,154 @@ func (w *settingsWindow) persistCurrentWindowSize() {
 	}
 }
 
+func (w *settingsWindow) startPreloadState(themeMode, theme, backdrop, activeBackdrop, page string, sidebarCollapsed, devMode bool) {
+	w.preloadDone = make(chan struct{})
+	upd := w.getUpdateState()
+	go func() {
+		defer recoverAndLogPanic("settings-preload-state")
+		defer close(w.preloadDone)
+		snap := collectUIState(themeMode, theme, w.micaSupported, backdrop, activeBackdrop, true, page, sidebarCollapsed, devMode, false, upd)
+		notice := consumePendingUINotice()
+		w.preloadMu.Lock()
+		w.preloadSnap = &snap
+		w.preloadNotice = notice
+		w.preloadMu.Unlock()
+	}()
+}
+
+// takePreloadedState 获取与 WebView2 启动并行采集的首屏快照；wait=false 时非阻塞（用于 OnReady 直接内联注入 HTML）。
+func (w *settingsWindow) takePreloadedState(wait bool) (*uiStateSnapshot, *uiNoticePayload) {
+	if w.preloadDone == nil {
+		return nil, nil
+	}
+	if wait {
+		<-w.preloadDone
+	} else {
+		select {
+		case <-w.preloadDone:
+		default:
+			return nil, nil
+		}
+	}
+	w.preloadMu.Lock()
+	defer w.preloadMu.Unlock()
+	if w.preloadConsumed || w.preloadSnap == nil {
+		return nil, nil
+	}
+	w.preloadConsumed = true
+	snap := *w.preloadSnap
+	snap.ThemeMode = normalizeThemeMode(w.themePref)
+	snap.Theme = w.currentTheme()
+	snap.MicaSupported = w.micaSupported
+	snap.Backdrop = normalizeBackdropMode(w.backdropPref)
+	snap.ActiveBackdrop = w.activeBackdrop
+	if w.wv != nil {
+		snap.IsComposition = w.wv.IsComposition()
+	}
+	snap.InitialPage = w.initialPage
+	snap.SidebarCollapsed = w.sidebarCollapsed.Load()
+	snap.Maximized = isWindowZoomed(w.hwnd)
+	notice := w.preloadNotice
+	w.preloadSnap = nil
+	w.preloadNotice = nil
+	return &snap, notice
+}
+
 func (w *settingsWindow) revealWindow() {
 	if w.shown || w.hwnd == 0 {
 		return
 	}
 	w.shown = true
+	w.hiddenIdle.Store(false)
 	procKillTimer.Call(w.hwnd, timerSettingsShowFallbackID)
 	w.syncWebViewBounds()
 	// 使用 SW_SHOW 而非 SW_SHOWNORMAL，避免受父进程 STARTUPINFO.wShowWindow 影响。
 	procShowWindow.Call(w.hwnd, swShow)
 	procSetForegroundWindow.Call(w.hwnd)
+	if w.wv != nil && w.wv.IsComposition() {
+		w.wv.MoveFocus()
+	}
+}
+
+func (w *settingsWindow) hideToKeepalive() {
+	if w.hwnd == 0 || w.hiddenIdle.Load() {
+		return
+	}
+	w.persistCurrentWindowSize()
+	w.wasMaximized = isWindowZoomed(w.hwnd)
+	w.hiddenIdle.Store(true)
+	procKillTimer.Call(w.hwnd, timerSettingsShowFallbackID)
+	procKillTimer.Call(w.hwnd, timerSettingsPollID)
+	if w.wv != nil {
+		w.wv.SetVisible(false)
+	}
+	procShowWindow.Call(w.hwnd, swHide)
+	procSetTimer.Call(w.hwnd, timerSettingsIdleExitID, settingsIdleKeepaliveMs, 0)
+	if procSetProcessWorkingSetSize.Find() == nil {
+		procSetProcessWorkingSetSize.Call(^uintptr(0), ^uintptr(0), ^uintptr(0))
+	}
+	applog.Infof("ui", "settings window hidden for keepalive (5m)")
+}
+
+func (w *settingsWindow) reopenFromKeepalive(pageParam uintptr) {
+	if w.hwnd == 0 {
+		return
+	}
+	wasHidden := w.hiddenIdle.Swap(false)
+	procKillTimer.Call(w.hwnd, timerSettingsIdleExitID)
+	procKillTimer.Call(w.hwnd, timerSettingsShowFallbackID)
+	procSetTimer.Call(w.hwnd, timerSettingsPollID, 5000, 0)
+
+	curTheme := w.currentTheme()
+	curBackdrop := normalizeBackdropMode(w.backdropPref)
+	curComp := w.wv != nil && w.wv.IsComposition()
+	if curTheme != w.lastAppliedTheme || curBackdrop != w.lastAppliedBackdrop || curComp != w.lastAppliedComp {
+		w.applyWindowBackdropAndTheme()
+	}
+	if w.wv != nil {
+		w.wv.SetVisible(true)
+	}
+	if wasHidden {
+		if w.wasMaximized {
+			procShowWindow.Call(w.hwnd, swMaximize)
+		} else {
+			procShowWindow.Call(w.hwnd, swShow)
+		}
+	} else if ret, _, _ := procIsIconic.Call(w.hwnd); ret != 0 {
+		procShowWindow.Call(w.hwnd, swRestore)
+	} else {
+		procShowWindow.Call(w.hwnd, swShow)
+	}
+	w.shown = true
+	w.syncWebViewBounds()
+	procSetForegroundWindow.Call(w.hwnd)
+	if w.wv != nil && w.wv.IsComposition() {
+		w.wv.MoveFocus()
+	}
+	if pageParam > 0 {
+		page := pageIDToName(pageParam - 1)
+		w.initialPage = page
+		w.sendJSON(rpcEvent{Event: "navigate", Data: map[string]string{"page": page}})
+	}
+	w.pushStateAsync()
+}
+
+func (w *settingsWindow) pushTelemetryPollAsync() {
+	if !w.telemetryInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	seq := w.statePushSeq.Load()
+	go func() {
+		defer recoverAndLogPanic("settings-telemetry-poll")
+		defer w.telemetryInFlight.Store(false)
+		patch := collectLiveTelemetryPatch()
+		w.postUI(func() {
+			if w.hiddenIdle.Load() || w.statePushSeq.Load() != seq {
+				return
+			}
+			w.sendJSON(rpcEvent{Event: "statePatch", Data: patch})
+		})
+	}()
 }
 
 func (w *settingsWindow) pushReloadAsync(mask uintptr) {
@@ -952,8 +1142,18 @@ func settingsWorkAreaAndDPI() (rect, int) {
 func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	w := activeSettingsWin
 	if w != nil {
+		if ipcForceCloseMsg != 0 && message == ipcForceCloseMsg {
+			procDestroyWindow.Call(hwnd)
+			return 0
+		}
+		if ipcRevealMsg != 0 && message == ipcRevealMsg {
+			w.reopenFromKeepalive(wParam)
+			return 0
+		}
 		if ipcReloadMsg != 0 && message == ipcReloadMsg {
-			w.pushReloadAsync(wParam)
+			if !w.hiddenIdle.Load() {
+				w.pushReloadAsync(wParam)
+			}
 			return 0
 		}
 		if ipcNavigateMsg != 0 && message == ipcNavigateMsg {
@@ -1109,11 +1309,15 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 			}
 
 		case wmDisplayChange:
-			w.pushStateAsync()
+			if !w.hiddenIdle.Load() {
+				w.pushStateAsync()
+			}
 			return 0
 
 		case wmPowerBroadcast:
-			w.pushStateAsync()
+			if !w.hiddenIdle.Load() {
+				w.pushStateAsync()
+			}
 			return 1
 
 		case wmTimer:
@@ -1121,9 +1325,19 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 				w.revealWindow()
 				return 0
 			}
+			if wParam == timerSettingsIdleExitID {
+				procKillTimer.Call(hwnd, timerSettingsIdleExitID)
+				if w.hiddenIdle.Load() {
+					applog.Infof("ui", "settings window idle keepalive expired (5m), exiting to release memory")
+					procDestroyWindow.Call(hwnd)
+				}
+				return 0
+			}
 			if wParam == timerSettingsPollID {
-				if ret, _, _ := procIsIconic.Call(hwnd); ret == 0 && w.shown {
-					w.pushStateAsync()
+				if !w.hiddenIdle.Load() && w.shown {
+					if ret, _, _ := procIsIconic.Call(hwnd); ret == 0 {
+						w.pushTelemetryPollAsync()
+					}
 				}
 				return 0
 			}
@@ -1134,14 +1348,25 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 				return 0
 			}
 
+		case wmEndSession:
+			if wParam != 0 {
+				procDestroyWindow.Call(hwnd)
+			}
+			return 0
+
 		case wmClose:
-			w.persistCurrentWindowSize()
+			// 点击关闭按钮改为隐藏保活 5 分钟，期间再次点击托盘秒开；超时或托盘退出时自动销毁进程。
+			w.hideToKeepalive()
+			return 0
 
 		case wmDestroy:
-			w.persistCurrentWindowSize()
+			if !w.hiddenIdle.Load() {
+				w.persistCurrentWindowSize()
+			}
 			w.stopDevWatcher()
 			procKillTimer.Call(hwnd, timerSettingsShowFallbackID)
 			procKillTimer.Call(hwnd, timerSettingsPollID)
+			procKillTimer.Call(hwnd, timerSettingsIdleExitID)
 			if w.wv != nil {
 				w.wv.Close()
 				w.wv = nil
@@ -1282,6 +1507,8 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, uintptr(swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate))
 
 	sw.applyWindowBackdropAndTheme()
+	// 与 WebView2 冷启动完全并行预采集首屏硬件快照，减少首次打开等待时间。
+	sw.startPreloadState(savedThemeMode, initTheme, sw.backdropPref, sw.activeBackdrop, page, savedSidebarCollapsed, devUIPath != "")
 
 	var clientRC rect
 	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&clientRC)))
@@ -1308,7 +1535,8 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 			}
 			sw.applyWindowBackdropAndTheme()
 			sw.syncWebViewBounds()
-			renderedHTML := prepareSettingsHTML(htmlContent, initTheme, sw.activeBackdrop, savedSidebarCollapsed)
+			initSnap, initNotice := sw.takePreloadedState(false)
+			renderedHTML := prepareSettingsHTMLWithBootstrap(htmlContent, initTheme, sw.activeBackdrop, savedSidebarCollapsed, initSnap, initNotice)
 			if navErr := w.NavigateToString(renderedHTML); navErr != nil {
 				applog.Warnf("ui", "NavigateToString failed: %v", navErr)
 				showMessageBox("ThinkBook Tools", "加载界面失败：\n"+navErr.Error(), mbOK|mbIconError)
@@ -1359,7 +1587,7 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		applog.Debugf("ui", "vpc hardware event mask=0x%08X", ev.Mask)
 		// 短暂等待 EC/系统完成状态写入后再推送最新快照
 		time.AfterFunc(120*time.Millisecond, func() {
-			if activeSettingsWin == sw {
+			if activeSettingsWin == sw && !sw.hiddenIdle.Load() {
 				sw.pushStateAsync()
 			}
 		})
@@ -1367,8 +1595,8 @@ func runSettingsWindow(initialPage string) (exitCode int) {
 		defer vpcWatcher.Stop()
 	}
 
-	// 兜底显示定时器（600ms 内若前端未主动发 ready 也显示窗口）+ 5 秒静默状态轮询。
-	procSetTimer.Call(hwnd, timerSettingsShowFallbackID, 600, 0)
+	// 兜底显示定时器（2500ms 仅防异常死等；正常由前端首帧绘制完成后双 rAF 精准触发 ready，避免先闪空框）+ 5 秒静默状态轮询。
+	procSetTimer.Call(hwnd, timerSettingsShowFallbackID, settingsShowFallbackMs, 0)
 	procSetTimer.Call(hwnd, timerSettingsPollID, 5000, 0)
 
 	var m msg

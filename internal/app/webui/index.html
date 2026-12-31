@@ -2374,10 +2374,41 @@
     if (brandCard) brandCard.dataset.tip = `ThinkBook ${verText} · ${subText}`;
   }
 
+  function setHtmlIfChanged(el, html) {
+    if (!el || el.dataset.renderHtml === html) return false;
+    el.dataset.renderHtml = html;
+    el.innerHTML = html;
+    return true;
+  }
+
+  function setSelectOptionsIfChanged(sel, optsHtml, value) {
+    if (!sel) return;
+    if (openCombo && openCombo.sel === sel) return;
+    if (sel.dataset.optsHtml !== optsHtml) {
+      sel.dataset.optsHtml = optsHtml;
+      sel.innerHTML = optsHtml;
+    }
+    if (value !== undefined && value !== null) {
+      sel.value = String(value);
+    }
+  }
+
   function applyStatePatch(patch) {
     if (!appState || !patch) return;
     let powerDirty = false;
     let biosDirty = false;
+    let sidebarDirty = false;
+    let taskbarSimDirty = false;
+
+    const liveKeys = ['power', 'charge', 'nightCharge', 'perf', 'usb', 'backlight', 'display', 'health'];
+    for (const k of liveKeys) {
+      if (patch[k] !== undefined) {
+        appState[k] = patch[k];
+        powerDirty = true;
+        if (k === 'power' || k === 'perf') sidebarDirty = true;
+        if (k === 'power' || k === 'health') taskbarSimDirty = true;
+      }
+    }
     if (patch.bios) {
       appState.bios = patch.bios;
       biosDirty = true;
@@ -2396,9 +2427,18 @@
       powerDirty = true;
       clearFlipBusyState();
     }
+
+    applyOptimisticLocks(appState);
+
+    if (sidebarDirty) {
+      updateSidebarSummary(appState);
+    }
     if (powerDirty) {
       renderPowerPage(appState);
       syncAllWinUISelects();
+    }
+    if (taskbarSimDirty) {
+      renderTaskbarSim(appState);
     }
     if (biosDirty) {
       renderBiosPage(appState);
@@ -2464,11 +2504,11 @@
 
     renderPowerPage(st);
     renderBiosPage(st);
-    renderScenePage(st);
-    renderTaskbarPage(st);
+    renderScenePage(st, false);
+    renderTaskbarPage(st, false);
     renderReminderList(st.reminders || []);
     renderFileLockerPage(st);
-    renderSystemPage(st);
+    renderSystemPage(st, false);
     syncAllWinUISelects();
     if (pendingStartupNotice) {
       const n = pendingStartupNotice;
@@ -2530,7 +2570,7 @@
       const fullWh = (h.fullChargedCapacityMWh / 1000).toFixed(1);
       metrics.push(`<span>容量 <strong>${curWh} / ${fullWh} Wh</strong></span>`);
     }
-    document.getElementById('heroMetrics').innerHTML = metrics.join('');
+    setHtmlIfChanged(document.getElementById('heroMetrics'), metrics.join(''));
 
     // Charge Mode
     document.getElementById('chargeBadge').textContent = CHARGE_LABELS[st.charge.mode] || '未知';
@@ -2663,12 +2703,13 @@
     const dispSub = document.getElementById('dispSub');
     if (disp.error || !disp.availableHz || disp.availableHz.length === 0) {
       dispSub.textContent = disp.error ? ('读取失败：' + disp.error) : '未检测到内置屏可选刷新率';
-      hzSel.innerHTML = `<option value="0">${disp.currentHz ? disp.currentHz + ' Hz' : '不可用'}</option>`;
+      setSelectOptionsIfChanged(hzSel, `<option value="0">${disp.currentHz ? disp.currentHz + ' Hz' : '不可用'}</option>`, '0');
       hzSel.disabled = true;
     } else {
       dispSub.textContent = `${disp.width}×${disp.height} · 当前 ${disp.currentHz} Hz${disp.dynamicRefreshEnabled ? '（动态刷新率已开启）' : ''} · 仅作用于内置屏`;
       hzSel.disabled = false;
-      hzSel.innerHTML = disp.availableHz.map(hz => `<option value="${hz}" ${hz === disp.currentHz ? 'selected' : ''}>${hz} Hz</option>`).join('');
+      const hzHtml = disp.availableHz.map(hz => `<option value="${hz}">${hz} Hz</option>`).join('');
+      setSelectOptionsIfChanged(hzSel, hzHtml, String(disp.currentHz || ''));
     }
 
     // Display HDR
@@ -2703,16 +2744,16 @@
     const profiles = clr.profiles || [];
     if (clr.error || !clr.available || profiles.length === 0) {
       clrSub.textContent = clr.error ? ('读取失败：' + clr.error) : '未检测到可用的内置屏色彩配置';
-      clrSel.innerHTML = '<option value="">不可用</option>';
+      setSelectOptionsIfChanged(clrSel, '<option value="">不可用</option>', '');
       clrSel.disabled = true;
     } else {
       const monTitle = clr.monitorName ? `${clr.monitorName} · ` : '';
       clrSub.textContent = `${monTitle}共 ${profiles.length} 套可用色彩配置`;
       clrSel.disabled = false;
       const activeLower = (clr.activeProfile || '').toLowerCase();
-      clrSel.innerHTML = profiles.map(p =>
-        `<option value="${esc(p.fileName)}" ${p.fileName.toLowerCase() === activeLower ? 'selected' : ''}>${esc(p.label)}</option>`
-      ).join('');
+      const matchedProfile = profiles.find(p => p.fileName.toLowerCase() === activeLower);
+      const clrHtml = profiles.map(p => `<option value="${esc(p.fileName)}">${esc(p.label)}</option>`).join('');
+      setSelectOptionsIfChanged(clrSel, clrHtml, matchedProfile ? matchedProfile.fileName : (profiles[0] ? profiles[0].fileName : ''));
     }
 
     // Dolby Audio
@@ -2994,10 +3035,12 @@
         </div>
       `);
     }
-    host.innerHTML = htmlParts.join('');
+    if (setHtmlIfChanged(host, htmlParts.join('')) && activeBiosBusyName) {
+      applyBiosToggleBusyVisual(activeBiosBusyName, true);
+    }
   }
 
-  function renderScenePage(st) {
+  function renderScenePage(st, syncSelects = true) {
     const sc = st.autoScene;
     document.getElementById('sceneEnToggle').setAttribute('aria-checked', String(sc.enabled));
     document.getElementById('sceneEnText').textContent = sc.enabled ? '已开启' : '已关闭';
@@ -3005,8 +3048,12 @@
 
     document.getElementById('acSummary').textContent = sc.acSummary || '不切换';
     document.getElementById('dcSummary').textContent = sc.dcSummary || '不切换';
-    document.getElementById('acPerfSel').value = sc.acPerf || 'none';
-    document.getElementById('dcPerfSel').value = sc.dcPerf || 'none';
+    if (!openCombo || openCombo.sel !== document.getElementById('acPerfSel')) {
+      document.getElementById('acPerfSel').value = sc.acPerf || 'none';
+    }
+    if (!openCombo || openCombo.sel !== document.getElementById('dcPerfSel')) {
+      document.getElementById('dcPerfSel').value = sc.dcPerf || 'none';
+    }
 
     const avail = (st.display && st.display.availableHz && st.display.availableHz.length) ? st.display.availableHz : [60, 120];
     const fillHz = (sel, val) => {
@@ -3021,42 +3068,46 @@
       if (val > 0 && !seen.has(val)) {
         opts.push(`<option value="${val}">${val} Hz</option>`);
       }
-      sel.innerHTML = opts.join('');
-      sel.value = String(val || 0);
+      setSelectOptionsIfChanged(sel, opts.join(''), String(val || 0));
     };
     fillHz(document.getElementById('acHzSel'), sc.acHz);
     fillHz(document.getElementById('dcHzSel'), sc.dcHz);
 
     document.getElementById('dynHzToggle').setAttribute('aria-checked', String(sc.autoDynamicHz));
     document.getElementById('dynHzText').textContent = sc.autoDynamicHz ? '已开启' : '已关闭';
-    syncAllWinUISelects();
+    if (syncSelects) syncAllWinUISelects();
   }
 
-  function renderTaskbarPage(st) {
+  function renderTaskbarPage(st, syncSelects = true) {
     const tb = st.taskbar;
     document.getElementById('tbVerticalWarn').classList.toggle('hidden', !tb.hasVerticalTaskbar);
     document.getElementById('tbEnToggle').setAttribute('aria-checked', String(tb.enabled));
     document.getElementById('tbEnText').textContent = tb.enabled ? '已开启' : '已关闭';
-    document.getElementById('tbDisplayModeSel').value = tb.displayMode || 'primary';
+    if (!openCombo || openCombo.sel !== document.getElementById('tbDisplayModeSel')) {
+      document.getElementById('tbDisplayModeSel').value = tb.displayMode || 'primary';
+    }
 
     const secSel = document.getElementById('tbSecondarySel');
     const secondaries = (tb.displays || []).filter(d => !d.isPrimary);
     secSel.classList.toggle('hidden', tb.displayMode !== 'secondary');
     if (secondaries.length === 0) {
-      secSel.innerHTML = '<option value="0">未检测到副屏（将回退主屏）</option>';
+      setSelectOptionsIfChanged(secSel, '<option value="0">未检测到副屏（将回退主屏）</option>', '0');
     } else {
-      secSel.innerHTML = secondaries.map(d =>
-        `<option value="${d.secondaryIdx}" ${d.secondaryIdx === tb.secondaryIndex ? 'selected' : ''}>${esc(d.label)}</option>`
+      const secHtml = secondaries.map(d =>
+        `<option value="${d.secondaryIdx}">${esc(d.label)}</option>`
       ).join('');
+      setSelectOptionsIfChanged(secSel, secHtml, String(tb.secondaryIndex || 0));
     }
 
-    const order = (tb.order && tb.order.length === 3) ? tb.order : ['net', 'perf', 'battery'];
-    const showMap = { net: tb.showNet, perf: tb.showPerf, battery: tb.showBattery };
-    const listEl = document.getElementById('tbItemsList');
-    listEl.innerHTML = order.map((key, idx) => {
-      const m = TB_META[key] || { title: key, desc: '' };
-      const on = !!showMap[key];
-      return `
+    // 拖拽排序进行中绝不重建列表 DOM，避免打断手势
+    if (!tbDrag) {
+      const order = (tb.order && tb.order.length === 3) ? tb.order : ['net', 'perf', 'battery'];
+      const showMap = { net: tb.showNet, perf: tb.showPerf, battery: tb.showBattery };
+      const listEl = document.getElementById('tbItemsList');
+      const listHtml = order.map((key, idx) => {
+        const m = TB_META[key] || { title: key, desc: '' };
+        const on = !!showMap[key];
+        return `
         <div class="card tb-card" data-tb-card="${key}" style="overflow:hidden;">
           <div class="card-row">
             <div class="item-left">
@@ -3074,10 +3125,12 @@
             <button type="button" class="toggle" role="switch" aria-checked="${on}" data-tb-item="${key}"></button>
           </div>
         </div>`;
-    }).join('');
+      }).join('');
+      setHtmlIfChanged(listEl, listHtml);
+    }
 
     renderTaskbarSim(st);
-    syncAllWinUISelects();
+    if (syncSelects) syncAllWinUISelects();
   }
 
   function renderTaskbarSim(st) {
@@ -3144,11 +3197,9 @@
     if (remNav) remNav.dataset.tip = list.length > 0 ? `定时提醒（${list.length}）` : '定时提醒';
     document.getElementById('remTotalHint').textContent = `${list.length} 条`;
     const container = document.getElementById('remList');
-    if (!list.length) {
-      container.innerHTML = '<div class="card card-pad" style="text-align:center;font-size:12.5px;color:var(--text-sec);">暂无定时提醒，可在上方新建一条。</div>';
-      return;
-    }
-    container.innerHTML = list.map(r => `
+    const remHtml = !list.length
+      ? '<div class="card card-pad" style="text-align:center;font-size:12.5px;color:var(--text-sec);">暂无定时提醒，可在上方新建一条。</div>'
+      : list.map(r => `
       <div class="card hoverable card-row">
         <div style="display:flex;align-items:center;gap:14px;min-width:0;">
           <div class="rem-time">${esc(r.time)}</div>
@@ -3164,9 +3215,10 @@
           <button type="button" class="btn btn-sm btn-danger" data-rem-del="${esc(r.id)}">删除</button>
         </div>
       </div>`).join('');
+    setHtmlIfChanged(container, remHtml);
   }
 
-  function renderSystemPage(st) {
+  function renderSystemPage(st, syncSelects = true) {
     const sys = st.system;
     document.getElementById('themeModeSel').value = st.themeMode || 'system';
     document.getElementById('backdropSel').value = st.backdrop || 'acrylic';
@@ -3183,12 +3235,14 @@
     const bar = document.getElementById('updateInfoBar');
     if (sys.update && sys.update.latestTag) {
       bar.classList.remove('hidden');
-      document.getElementById('updateInfoText').innerHTML =
-        `发现新版本 <strong>${esc(sys.update.latestTag)}</strong>（当前 ${esc(st.version)}），可前往下载页更新。`;
+      setHtmlIfChanged(
+        document.getElementById('updateInfoText'),
+        `发现新版本 <strong>${esc(sys.update.latestTag)}</strong>（当前 ${esc(st.version)}），可前往下载页更新。`
+      );
     } else {
       bar.classList.add('hidden');
     }
-    syncAllWinUISelects();
+    if (syncSelects) syncAllWinUISelects();
   }
 
   // ---------- Actions & Event Listeners ----------
@@ -3709,6 +3763,7 @@
   // BIOS Firmware Center Actions
   let biosProbeTimer = null;
   let biosEditTimer = null;
+  let activeBiosBusyName = '';
 
   function setBiosProbeBusy(busy) {
     if (biosProbeTimer) { clearTimeout(biosProbeTimer); biosProbeTimer = null; }
@@ -3728,8 +3783,7 @@
     }
   }
 
-  function setBiosToggleBusy(name, busy) {
-    if (biosEditTimer) { clearTimeout(biosEditTimer); biosEditTimer = null; }
+  function applyBiosToggleBusyVisual(name, busy) {
     document.querySelectorAll('#biosGroupsHost button[data-bios-name]').forEach(btn => {
       if (!name || btn.dataset.biosName === name) {
         btn.classList.toggle('is-busy', busy);
@@ -3746,6 +3800,12 @@
         }
       }
     });
+  }
+
+  function setBiosToggleBusy(name, busy) {
+    if (biosEditTimer) { clearTimeout(biosEditTimer); biosEditTimer = null; }
+    activeBiosBusyName = (busy && name) ? name : '';
+    applyBiosToggleBusyVisual(name, busy);
     if (busy && name) {
       biosEditTimer = setTimeout(() => setBiosToggleBusy(name, false), 15000);
     }
@@ -4676,12 +4736,26 @@
   async function boot() {
     if (!hasWebView) return;
     try {
-      const st = await callRPC('getState');
+      let st = window.__INITIAL_STATE__ || null;
+      window.__INITIAL_STATE__ = null;
+      if (!st) {
+        st = await callRPC('getState');
+      }
       applyState(st, true);
+      if (window.__INITIAL_NOTICE__) {
+        const n = window.__INITIAL_NOTICE__;
+        window.__INITIAL_NOTICE__ = null;
+        handleIncomingNotice(n);
+      }
     } catch (e) {
       showToast('初始化状态失败：' + e.message, true);
     } finally {
-      window.chrome.webview.postMessage({ type: 'ready' });
+      // 等待两帧 rAF，确保 Chromium 合成器将首屏画面真正提交到 DirectComposition 后再现身窗口，彻底消除空框闪现
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.chrome.webview.postMessage({ type: 'ready' });
+        });
+      });
     }
   }
   boot();

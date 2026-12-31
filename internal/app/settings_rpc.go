@@ -501,6 +501,124 @@ func collectTargetedPatch(mask uintptr) map[string]any {
 	return patch
 }
 
+// collectLiveTelemetryPatch 仅采集 5 秒定时轮询真正会随时间变化的动态遥测项（电池/功率/温度、充放电与性能模式、背光、刷新率/HDR），
+// 跳过 BIOS WMI（53 实例）、Dolby RPC、WCS 色彩配置、HPD/OSD 服务与自启注册表，大幅降低后台 CPU 与零 SSD 写入。
+func collectLiveTelemetryPatch() map[string]any {
+	patch := make(map[string]any, 8)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		pwr := hw.GetSystemPowerInfo()
+		charge, chargeErr := hw.GetBatteryMode()
+		chSt := uiChargeState{
+			Mode:           chargeModeToKey(charge.Mode),
+			Raw:            charge.Raw,
+			Conservation:   charge.Conservation,
+			RapidCharge:    charge.RapidCharge,
+			RapidSupported: charge.RapidSupported,
+		}
+		if chargeErr != nil {
+			chSt.Error = chargeErr.Error()
+		}
+		ncSt := collectNightChargeUIState()
+		perf, perfErr := hw.GetPerformanceMode()
+		perfSt := uiPerfState{
+			Mode:      perfModeToKey(perf.Mode),
+			DYTCRaw:   perf.DYTCRaw,
+			DYTCAvail: perf.DYTCAvail,
+		}
+		if perfErr != nil {
+			perfSt.Error = perfErr.Error()
+		}
+		usb, usbErr := hw.GetUSBCharging()
+		usbSt := uiUSBState{Supported: usb.Supported, Enabled: usb.Enabled}
+		if usbErr != nil {
+			usbSt.Error = usbErr.Error()
+		}
+		kbl, kblErr := hw.GetKeyboardBacklight()
+		kblSt := uiBacklightState{
+			Supported:   kbl.Supported,
+			Mode:        kbl.Mode.Key(),
+			AutoSupport: kbl.AutoSupport,
+			MaxLevel:    kbl.MaxLevel,
+			DisabledOff: kbl.DisabledOff,
+		}
+		if kblErr != nil {
+			kblSt.Error = kblErr.Error()
+		}
+
+		mu.Lock()
+		patch["power"] = uiPowerState{PluggedIn: pwr.PluggedIn, Percent: pwr.Percent}
+		patch["charge"] = chSt
+		patch["nightCharge"] = ncSt
+		patch["perf"] = perfSt
+		patch["usb"] = usbSt
+		patch["backlight"] = kblSt
+		mu.Unlock()
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		disp, dispErr := hw.GetInternalDisplayRefresh()
+		dispSt := uiDisplayState{
+			DeviceName:            disp.DeviceName,
+			Width:                 disp.Width,
+			Height:                disp.Height,
+			CurrentHz:             disp.CurrentHz,
+			PhysicalHz:            disp.PhysicalHz,
+			AvailableHz:           disp.AvailableHz,
+			DynamicRefreshEnabled: disp.DynamicRefreshEnabled,
+			IsInternal:            disp.IsInternal,
+			HDRSupported:          disp.HDRSupported,
+			HDREnabled:            disp.HDREnabled,
+			BitsPerColor:          disp.BitsPerColor,
+		}
+		if dispErr != nil {
+			dispSt.Error = dispErr.Error()
+		}
+		mu.Lock()
+		patch["display"] = dispSt
+		mu.Unlock()
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		health, healthErr := hw.GetBatteryHealth()
+		hSt := uiHealthState{
+			DesignCapacityMWh:      health.DesignCapacityMWh,
+			FullChargedCapacityMWh: health.FullChargedCapacityMWh,
+			CurrentCapacityMWh:     health.CurrentCapacityMWh,
+			HealthPercent:          health.HealthPercent,
+			CycleCount:             health.CycleCount,
+			HasCycleCount:          health.HasCycleCount,
+			VoltageMV:              health.VoltageMV,
+			RateMW:                 health.RateMW,
+			HasRate:                health.HasRate,
+			TempC:                  health.TempC,
+			HasTemp:                health.HasTemp,
+			Chemistry:              health.Chemistry,
+			Manufacturer:           health.Manufacturer,
+			Serial:                 health.Serial,
+			ManufactureDate:        health.ManufactureDate,
+			FirstUseDate:           health.FirstUseDate,
+		}
+		if healthErr != nil {
+			hSt.Error = healthErr.Error()
+		}
+		mu.Lock()
+		patch["health"] = hSt
+		mu.Unlock()
+	}()
+
+	wg.Wait()
+	return patch
+}
+
 func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activeBackdrop string, isComposition bool, initialPage string, sidebarCollapsed, devMode, maximized bool, upd uiUpdateState) uiStateSnapshot {
 	snap := uiStateSnapshot{
 		Version:          appVersion,
@@ -740,6 +858,10 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 }
 
 func collectBiosUIState() uiBiosState {
+	return collectBiosUIStateWithForceSave(false)
+}
+
+func collectBiosUIStateWithForceSave(forceSave bool) uiBiosState {
 	st := uiBiosState{
 		Items:       []hw.BiosSettingItem{},
 		IsAdmin:     hw.IsCurrentProcessAdmin(),
@@ -757,7 +879,11 @@ func collectBiosUIState() uiBiosState {
 			items = []hw.BiosSettingItem{}
 		}
 		st.Items = items
-		st.CachedAt = hw.SaveBiosCache(st.Items)
+		if forceSave {
+			st.CachedAt = hw.SaveBiosCache(st.Items)
+		} else {
+			st.CachedAt = hw.SaveBiosCacheIfChanged(st.Items)
+		}
 	} else if errors.Is(err, hw.ErrNeedAdminPrivilege) {
 		st.NeedAdmin = true
 		if snap, cacheErr := hw.LoadBiosCache(); cacheErr == nil && len(snap.Items) > 0 {
@@ -820,6 +946,17 @@ func loadUIReminders() []uiReminderItem {
 func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 	switch req.Method {
 	case "getState":
+		if snap, notice := w.takePreloadedState(true); snap != nil {
+			if notice == nil {
+				notice = consumePendingUINotice()
+			}
+			if notice != nil {
+				w.postUI(func() {
+					w.sendJSON(rpcEvent{Event: "notice", Data: notice})
+				})
+			}
+			return *snap, nil
+		}
 		isComp := w.wv != nil && w.wv.IsComposition()
 		snap := collectUIState(w.themePref, w.currentTheme(), w.micaSupported, w.backdropPref, w.activeBackdrop, isComp, w.initialPage, w.sidebarCollapsed.Load(), w.devUIPath != "", isWindowZoomed(w.hwnd), w.getUpdateState())
 		if notice := consumePendingUINotice(); notice != nil {
@@ -1251,7 +1388,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		return map[string]any{"elevated": false, "osd": collectOSDUIState(true)}, nil
 
 	case "refreshBios":
-		return collectBiosUIState(), nil
+		return collectBiosUIStateWithForceSave(true), nil
 
 	case "probeBiosCapabilities":
 		if hw.IsCurrentProcessAdmin() {

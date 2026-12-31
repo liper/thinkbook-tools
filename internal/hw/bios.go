@@ -991,10 +991,36 @@ func biosCachePath() string {
 	return filepath.Join(appData, "ThinkBookTools", "bios-cache.json")
 }
 
-// SaveBiosCache 将最新读取到的 BIOS 列表写入本地快照缓存，并返回本次记录的时间戳。
+func biosItemsEqual(a, b []BiosSettingItem) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].Value != b[i].Value || a[i].Editable != b[i].Editable || a[i].Enabled != b[i].Enabled {
+			return false
+		}
+	}
+	return true
+}
+
+// SaveBiosCache 将最新读取到的 BIOS 列表强制写入本地快照缓存并刷新时间戳（用于显式刷新/探测/写入）。
 func SaveBiosCache(items []BiosSettingItem) string {
+	return saveBiosCache(items, true)
+}
+
+// SaveBiosCacheIfChanged 仅当本地缓存不存在或内容发生变化时才落盘，避免定时刷新产生无谓 SSD 写入。
+func SaveBiosCacheIfChanged(items []BiosSettingItem) string {
+	return saveBiosCache(items, false)
+}
+
+func saveBiosCache(items []BiosSettingItem, force bool) string {
 	if len(items) == 0 {
 		return ""
+	}
+	if !force {
+		if prev, err := LoadBiosCache(); err == nil && prev.Timestamp != "" && biosItemsEqual(prev.Items, items) {
+			return prev.Timestamp
+		}
 	}
 	ts := time.Now().Format("2006-01-02 15:04:05")
 	p := biosCachePath()

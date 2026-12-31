@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -254,6 +255,9 @@ type trayApp struct {
 	autoScenePendingPlug   bool
 	autoScenePendingNotify bool
 	menuOpen               bool
+	refreshInFlight        atomic.Bool
+	refreshPending         atomic.Bool
+	refreshPendingNotify   atomic.Bool
 	uiMu                   sync.Mutex
 	uiCalls                []func()
 
@@ -454,11 +458,11 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	if app != nil {
 		if app.taskbarCreatedID != 0 && message == app.taskbarCreatedID {
 			applog.Infof("tray", "TaskbarCreated received (explorer restarted), re-adding tray icon and taskbar monitor")
-			app.refreshState()
 			_ = app.addTrayIcon()
 			if app.taskbarMon != nil {
 				app.taskbarMon.OnDisplayOrTaskbarChanged()
 			}
+			app.refreshStateAsync(false)
 			return 0
 		}
 		if ipcReloadMsg != 0 && message == ipcReloadMsg {
@@ -509,9 +513,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmTimer:
 			if wParam == timerRefreshID {
-				app.refreshState()
-				app.checkPowerTransition()
-				app.updateTrayIcon("", "", 0)
+				app.refreshStateAsync(false)
 				app.checkReminders()
 				if app.taskbarMon != nil {
 					app.taskbarMon.SyncPlacement()
@@ -521,10 +523,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 		case wmPowerBroadcast:
 			applog.Debugf("tray", "WM_POWERBROADCAST event=0x%X", wParam)
-			app.refreshState()
-			app.checkPowerTransition()
-			app.updateTrayIcon("", "", 0)
-			notifySettingsWindowReload(reloadMaskHardware)
+			app.refreshStateAsync(true)
 			return 1
 
 		case wmEndSession:
@@ -658,26 +657,116 @@ func (a *trayApp) syncTaskbarChargeTarget() {
 	a.taskbarMon.SetChargeTargetPercent(target)
 }
 
-func (a *trayApp) refreshState() {
-	info, err := hw.GetBatteryMode()
-	a.state = info
-	a.lastErr = err
-	if err != nil {
-		applog.Throttledf("hw-battery-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetBatteryMode failed: %v", err)
+type trayHardwareSnapshot struct {
+	state          hw.BatteryModeInfo
+	lastErr        error
+	nightCharge    hw.NightChargeInfo
+	nightChargeErr error
+	perf           hw.PerfModeInfo
+	perfErr        error
+	usb            hw.USBChargingInfo
+	usbErr         error
+	backlight      hw.KeyboardBacklightInfo
+	backlightErr   error
+	dolby          hw.DolbyStatusInfo
+	dolbyErr       error
+	health         hw.BatteryHealthInfo
+	healthErr      error
+	flip           hw.FlipToBootInfo
+	flipErr        error
+	disp           hw.DisplayRefreshInfo
+	dispErr        error
+	power          hw.SystemPowerInfo
+}
+
+func collectTraySnapshot() trayHardwareSnapshot {
+	var snap trayHardwareSnapshot
+	var wg sync.WaitGroup
+
+	// 组 1：EnergyDrv IOCTL（组内顺序防驱动冲突）
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		snap.state, snap.lastErr = hw.GetBatteryMode()
+		snap.nightCharge, snap.nightChargeErr = hw.GetNightCharge()
+		snap.perf, snap.perfErr = hw.GetPerformanceMode()
+		snap.usb, snap.usbErr = hw.GetUSBCharging()
+		snap.backlight, snap.backlightErr = hw.GetKeyboardBacklight()
+		snap.power = hw.GetSystemPowerInfo()
+	}()
+
+	// 组 2：Dolby RPC + 电池健康 IOCTL
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		snap.dolby, snap.dolbyErr = hw.GetDolbyStatus()
+		snap.health, snap.healthErr = hw.GetBatteryHealth()
+	}()
+
+	// 组 3：UEFI FlipToBoot + 显示刷新率
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		snap.flip, snap.flipErr = hw.GetFlipToBoot()
+		snap.disp, snap.dispErr = hw.GetInternalDisplayRefresh()
+	}()
+
+	wg.Wait()
+	return snap
+}
+
+func (a *trayApp) applyTraySnapshot(snap trayHardwareSnapshot) {
+	a.state = snap.state
+	a.lastErr = snap.lastErr
+	if a.lastErr != nil {
+		applog.Throttledf("hw-battery-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetBatteryMode failed: %v", a.lastErr)
 	}
 	a.syncTaskbarChargeTarget()
-	a.nightCharge, a.nightChargeErr = hw.GetNightCharge()
-	a.perf, a.perfErr = hw.GetPerformanceMode()
+	a.nightCharge, a.nightChargeErr = snap.nightCharge, snap.nightChargeErr
+	a.perf, a.perfErr = snap.perf, snap.perfErr
 	if a.perfErr != nil {
 		applog.Throttledf("hw-perf-mode", 5*time.Minute, applog.LevelWarn, "hw", "GetPerformanceMode failed: %v", a.perfErr)
 	}
-	a.usb, a.usbErr = hw.GetUSBCharging()
-	a.backlight, a.backlightErr = hw.GetKeyboardBacklight()
-	a.dolby, a.dolbyErr = hw.GetDolbyStatus()
-	a.health, a.healthErr = hw.GetBatteryHealth()
-	a.flip, a.flipErr = hw.GetFlipToBoot()
-	a.disp, a.dispErr = hw.GetInternalDisplayRefresh()
-	a.power = hw.GetSystemPowerInfo()
+	a.usb, a.usbErr = snap.usb, snap.usbErr
+	a.backlight, a.backlightErr = snap.backlight, snap.backlightErr
+	a.dolby, a.dolbyErr = snap.dolby, snap.dolbyErr
+	a.health, a.healthErr = snap.health, snap.healthErr
+	a.flip, a.flipErr = snap.flip, snap.flipErr
+	a.disp, a.dispErr = snap.disp, snap.dispErr
+	a.power = snap.power
+}
+
+func (a *trayApp) refreshState() {
+	a.applyTraySnapshot(collectTraySnapshot())
+}
+
+// refreshStateAsync 在后台并发采集托盘硬件状态（单飞去重），完成后回到主线程刷新图标与电源切换检测，
+// 避免 Dolby RPC 或电池 IOCTL 阻塞托盘 Win32 消息循环导致点击卡顿。
+func (a *trayApp) refreshStateAsync(notifySettings bool) {
+	if notifySettings {
+		a.refreshPendingNotify.Store(true)
+	}
+	if !a.refreshInFlight.CompareAndSwap(false, true) {
+		a.refreshPending.Store(true)
+		return
+	}
+	go func() {
+		defer recoverAndLogPanic("tray-refresh-state")
+		snap := collectTraySnapshot()
+		shouldNotify := a.refreshPendingNotify.Swap(false)
+		a.postMainUI(func() {
+			a.applyTraySnapshot(snap)
+			a.checkPowerTransition()
+			a.updateTrayIcon("", "", 0)
+			if shouldNotify {
+				notifySettingsWindowReload(reloadMaskHardware)
+			}
+			a.refreshInFlight.Store(false)
+			if a.refreshPending.Swap(false) {
+				a.refreshStateAsync(a.refreshPendingNotify.Swap(false))
+			}
+		})
+	}()
 }
 
 func (a *trayApp) tooltipText() string {
@@ -1158,8 +1247,7 @@ func (a *trayApp) handleExternalReload(mask uintptr) {
 		mask = reloadMaskAll
 	}
 	if mask&reloadMaskHardware != 0 {
-		a.refreshState()
-		a.updateTrayIcon("", "", 0)
+		a.refreshStateAsync(false)
 	}
 	if mask&reloadMaskAutoScene != 0 {
 		a.autoScene = hw.LoadAutoSceneConfig(a.disp)

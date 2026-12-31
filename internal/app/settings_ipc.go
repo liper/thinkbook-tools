@@ -17,8 +17,10 @@ const (
 	trayWindowClassName     = "ThinkBookToolsClass"
 	settingsWindowClassName = "ThinkBookToolsSettingsWindow"
 
-	ipcReloadMsgName   = "ThinkBookTools_ReloadState"
-	ipcNavigateMsgName = "ThinkBookTools_NavigatePage"
+	ipcReloadMsgName     = "ThinkBookTools_ReloadState"
+	ipcNavigateMsgName   = "ThinkBookTools_NavigatePage"
+	ipcRevealMsgName     = "ThinkBookTools_RevealSettings"
+	ipcForceCloseMsgName = "ThinkBookTools_ForceCloseSettings"
 
 	reloadMaskHardware  uintptr = 1 << 0
 	reloadMaskAutoScene uintptr = 1 << 1
@@ -49,12 +51,15 @@ const (
 )
 
 var (
-	ipcMsgOnce     sync.Once
-	ipcReloadMsg   uint32
-	ipcNavigateMsg uint32
+	ipcMsgOnce       sync.Once
+	ipcReloadMsg     uint32
+	ipcNavigateMsg   uint32
+	ipcRevealMsg     uint32
+	ipcForceCloseMsg uint32
 
 	procIsIconic                 = modUser32.NewProc("IsIconic")
 	procAllowSetForegroundWindow = modUser32.NewProc("AllowSetForegroundWindow")
+	procGetWindowThreadProcessId = modUser32.NewProc("GetWindowThreadProcessId")
 )
 
 func ensureIPCMessages() {
@@ -66,6 +71,14 @@ func ensureIPCMessages() {
 		p2, _ := syscall.UTF16PtrFromString(ipcNavigateMsgName)
 		r2, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(p2)))
 		ipcNavigateMsg = uint32(r2)
+
+		p3, _ := syscall.UTF16PtrFromString(ipcRevealMsgName)
+		r3, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(p3)))
+		ipcRevealMsg = uint32(r3)
+
+		p4, _ := syscall.UTF16PtrFromString(ipcForceCloseMsgName)
+		r4, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(p4)))
+		ipcForceCloseMsg = uint32(r4)
 	})
 }
 
@@ -155,12 +168,27 @@ func notifySettingsWindowReload(mask uintptr) {
 	}
 }
 
-// focusExistingSettingsWindow 若独立设置窗口已打开，则将其恢复置顶并跳转到目标页。
+// focusExistingSettingsWindow 若独立设置窗口已存在（包括隐藏保活态），则瞬间唤醒置顶并跳转到目标页。
 func focusExistingSettingsWindow(page string) bool {
 	ensureIPCMessages()
 	hwnd := findWindowByClass(currentSettingsWindowClassName())
 	if hwnd == 0 {
 		return false
+	}
+	var pid uint32
+	if procGetWindowThreadProcessId.Find() == nil {
+		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	}
+	if pid != 0 && procAllowSetForegroundWindow.Find() == nil {
+		procAllowSetForegroundWindow.Call(uintptr(pid))
+	}
+	var pageParam uintptr
+	if strings.TrimSpace(page) != "" {
+		pageParam = pageNameToID(page) + 1
+	}
+	if ipcRevealMsg != 0 {
+		procPostMessageW.Call(hwnd, uintptr(ipcRevealMsg), pageParam, 0)
+		return true
 	}
 	if ret, _, _ := procIsIconic.Call(hwnd); ret != 0 {
 		procShowWindow.Call(hwnd, swRestore)
@@ -174,10 +202,17 @@ func focusExistingSettingsWindow(page string) bool {
 	return true
 }
 
-// closeSettingsWindow 通知已打开的独立设置窗口优雅关闭（托盘退出时调用）。
+// closeSettingsWindow 通知已存在（含隐藏保活态）的独立设置窗口彻底退出（托盘退出时调用）。
 func closeSettingsWindow() {
-	if hwnd := findWindowByClass(currentSettingsWindowClassName()); hwnd != 0 {
-		procPostMessageW.Call(hwnd, wmClose, 0, 0)
+	ensureIPCMessages()
+	for _, cls := range []string{settingsWindowClassName, settingsWindowClassName + "Dev"} {
+		if hwnd := findWindowByClass(cls); hwnd != 0 {
+			if ipcForceCloseMsg != 0 {
+				procPostMessageW.Call(hwnd, uintptr(ipcForceCloseMsg), 0, 0)
+			} else {
+				procPostMessageW.Call(hwnd, wmClose, 0, 0)
+			}
+		}
 	}
 }
 

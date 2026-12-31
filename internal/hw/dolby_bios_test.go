@@ -84,6 +84,10 @@ func TestSaveAndLoadBiosCacheTimestamp(t *testing.T) {
 	if snap.Timestamp != ts || len(snap.Items) != 1 || snap.Items[0].Name != "FnAndCtrlKeySwap" {
 		t.Fatalf("unexpected cache round-trip: %+v (want ts=%q)", snap, ts)
 	}
+	// 内容未变化时 SaveBiosCacheIfChanged 应跳过落盘并沿用原时间戳
+	if ts2 := SaveBiosCacheIfChanged(items); ts2 != ts {
+		t.Fatalf("SaveBiosCacheIfChanged should reuse timestamp %q when unchanged, got %q", ts, ts2)
+	}
 }
 
 func TestBiosPendingRebootTracking(t *testing.T) {

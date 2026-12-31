@@ -248,3 +248,25 @@ func TestPublishAndConsumeUINotice(t *testing.T) {
 		t.Fatalf("expected stale notice dropped, got %+v", stale)
 	}
 }
+
+func TestPrepareSettingsHTMLWithBootstrapAndKeepalive(t *testing.T) {
+	if settingsIdleKeepaliveMs != 5*60*1000 {
+		t.Fatalf("settingsIdleKeepaliveMs = %d, want 300000 (5m)", settingsIdleKeepaliveMs)
+	}
+	raw := `<html lang="zh-CN"><head><title>t</title></head><body></body></html>`
+	snap := &uiStateSnapshot{
+		Version: "v2.3.3",
+		System:  uiSystemState{LogPath: `C:\tmp\</script><script>alert(1)</script>`},
+	}
+	notice := &uiNoticePayload{Title: "BIOS 设置", Message: "已保存"}
+	out := prepareSettingsHTMLWithBootstrap(raw, "dark", "acrylic", true, snap, notice)
+	if !strings.Contains(out, `data-theme="dark" data-backdrop="acrylic" data-sidebar="collapsed"`) {
+		t.Fatalf("missing initial html attrs in output")
+	}
+	if !strings.Contains(out, `window.__INITIAL_STATE__=`) || !strings.Contains(out, `window.__INITIAL_NOTICE__=`) {
+		t.Fatalf("missing bootstrap scripts in output")
+	}
+	if strings.Contains(out, `</script><script>alert(1)`) {
+		t.Fatalf("inline script tag was not escaped")
+	}
+}
