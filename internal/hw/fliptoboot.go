@@ -176,14 +176,20 @@ func SetFlipToBoot(enable bool) (FlipToBootInfo, error) {
 	return GetFlipToBoot()
 }
 
-func LaunchElevatedFlipDialog() error {
+// LaunchElevatedFlipSet 以 UAC 提权方式静默设置或切换「开盖开机」（mode: on | off | toggle）。
+func LaunchElevatedFlipSet(mode string) error {
+	switch mode {
+	case "on", "off", "toggle":
+	default:
+		mode = "toggle"
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	verb, _ := syscall.UTF16PtrFromString("runas")
 	file, _ := syscall.UTF16PtrFromString(exePath)
-	params, _ := syscall.UTF16PtrFromString("flip gui")
+	params, _ := syscall.UTF16PtrFromString("flip set-silent " + mode)
 
 	ret, _, callErr := procShellExecuteW.Call(
 		0,
@@ -191,11 +197,17 @@ func LaunchElevatedFlipDialog() error {
 		uintptr(unsafe.Pointer(file)),
 		uintptr(unsafe.Pointer(params)),
 		0,
-		swShowNormal,
+		0, // SW_HIDE
 	)
-	// ShellExecuteW 返回值 > 32 表示成功
 	if ret <= 32 {
+		if errors.Is(callErr, syscall.Errno(1223)) {
+			return fmt.Errorf("已取消管理员提权授权")
+		}
 		return fmt.Errorf("请求管理员权限失败（code=%d）: %w", ret, callErr)
 	}
 	return nil
+}
+
+func LaunchElevatedFlipDialog() error {
+	return LaunchElevatedFlipSet("toggle")
 }

@@ -55,45 +55,66 @@ func attachParentConsole() {
 	}
 }
 
-func runFlipGUIDialog() int {
-	enableDPIAwareness()
-	info, err := hw.GetFlipToBoot()
+func runFlipSetSilent(mode string) int {
+	_ = applog.Init()
+	var target bool
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "on", "1", "true", "enable":
+		target = true
+	case "off", "0", "false", "disable":
+		target = false
+	default:
+		info, err := hw.GetFlipToBoot()
+		if err != nil {
+			applog.Warnf("flip", "elevated read failed: %v", err)
+			publishUINotice(uiNoticePayload{
+				Title:    "开盖开机",
+				PillText: "读取失败",
+				PillTone: "danger",
+				Message:  "无法读取开盖开机状态：" + err.Error(),
+			})
+			return 1
+		}
+		target = !info.Enabled
+	}
+
+	next, err := hw.SetFlipToBoot(target)
 	if err != nil {
-		showMessageBox("ThinkBook Tools - 开盖开机", "无法读取开盖开机状态：\n"+err.Error(), mbOK|mbIconError)
+		applog.Warnf("flip", "elevated set target=%v failed: %v", target, err)
+		publishUINotice(uiNoticePayload{
+			Title:    "开盖开机",
+			PillText: "切换失败",
+			PillTone: "danger",
+			Message:  "切换失败：" + err.Error(),
+		})
 		return 1
 	}
-
-	curLabel := "已关闭"
-	nextLabel := "开启"
-	if info.Enabled {
-		curLabel = "已开启"
-		nextLabel = "关闭"
-	}
-
-	prompt := fmt.Sprintf("当前「开盖开机」状态：%s\n\n是否立即切换为「%s」？", curLabel, nextLabel)
-	ans := showMessageBox("ThinkBook Tools - 开盖开机", prompt, mbYesNo|mbIconQuestion)
-	if ans != idYes {
-		return 0
-	}
-
-	next, err := hw.SetFlipToBoot(!info.Enabled)
-	if err != nil {
-		showMessageBox("ThinkBook Tools - 开盖开机", "切换失败：\n"+err.Error(), mbOK|mbIconError)
-		return 1
-	}
+	applog.Infof("flip", "elevated updated flipToBoot=%v", next.Enabled)
+	notifyTrayReload(reloadMaskHardware)
+	action := "关闭"
 	if next.Enabled {
-		showMessageBox("ThinkBook Tools - 开盖开机", "已成功开启「开盖开机」。", mbOK|mbIconInformation)
-	} else {
-		showMessageBox("ThinkBook Tools - 开盖开机", "已成功关闭「开盖开机」。", mbOK|mbIconInformation)
+		action = "开启"
 	}
+	publishUINotice(uiNoticePayload{
+		Title:    "开盖开机",
+		PillText: "已更新",
+		PillTone: "success",
+		Message:  fmt.Sprintf("已将「开盖开机」设为%s。", action),
+	})
 	return 0
 }
 
 func runBiosSetGUIDialog(name, value string) int {
-	enableDPIAwareness()
+	_ = applog.Init()
 	meta, err := hw.ValidateBiosEdit(name, value)
 	if err != nil {
-		showMessageBox("ThinkBook Tools - BIOS 固件设置", "无法修改该 BIOS 设置项：\n"+err.Error(), mbOK|mbIconError)
+		applog.Warnf("bios", "elevated validate %s=%s failed: %v", name, value, err)
+		publishUINotice(uiNoticePayload{
+			Title:    "BIOS 设置",
+			PillText: "无法修改",
+			PillTone: "danger",
+			Message:  err.Error(),
+		})
 		return 1
 	}
 
@@ -108,32 +129,31 @@ func runBiosSetGUIDialog(name, value string) int {
 	}
 
 	targetAction := "关闭"
-	if value == meta.OnValue {
+	if strings.EqualFold(value, meta.OnValue) || (value != meta.OffValue && !strings.EqualFold(value, "Disable") && !strings.EqualFold(value, "Disabled")) {
 		targetAction = "开启"
-	}
-	prompt := fmt.Sprintf(
-		"即将修改 BIOS 设置：\n\n"+
-			"设置项：%s\n"+
-			"目标状态：%s\n\n"+
-			"修改前会自动备份当前配置，保存后需重启电脑生效，确认继续吗？",
-		meta.Label, targetAction,
-	)
-	if showMessageBox("ThinkBook Tools - BIOS 设置", prompt, mbYesNo|mbIconQuestion) != idYes {
-		return 0
 	}
 
 	item, err := hw.SetBiosSetting(name, value)
 	if err != nil {
-		showMessageBox("ThinkBook Tools - BIOS 设置", "修改 BIOS 失败：\n"+err.Error(), mbOK|mbIconError)
+		applog.Warnf("bios", "elevated set %s=%s failed: %v", name, value, err)
+		publishUINotice(uiNoticePayload{
+			Title:    "修改 BIOS 失败",
+			PillText: "操作失败",
+			PillTone: "danger",
+			Message:  err.Error(),
+		})
 		return 1
 	}
-	applog.Infof("bios", "elevated updated %s: %s -> %s", name, curVal, item.Value)
-	notifySettingsWindowReload(reloadMaskHardware)
-	showMessageBox(
-		"ThinkBook Tools - BIOS 设置",
-		fmt.Sprintf("已将「%s」设为%s。\n\n请重启电脑使设置生效。", meta.Label, targetAction),
-		mbOK|mbIconInformation,
-	)
+	applog.Infof("bios", "elevated updated %s: %s -> %s (pendingReboot=%v)", name, curVal, item.Value, item.PendingReboot)
+	publishUINotice(uiNoticePayload{
+		Title:       "BIOS 设置",
+		PillText:    "需重启生效",
+		PillTone:    "accent",
+		Message:     fmt.Sprintf("已将「%s」设为%s。", meta.Label, targetAction),
+		Detail:      "请重启电脑使设置生效。",
+		Action:      "biosReboot",
+		ActionLabel: "立即重启",
+	})
 	return 0
 }
 
@@ -147,18 +167,48 @@ func runCLI(args []string) int {
 		return runSettingsWindow(page)
 	}
 	if cmd == "flip" && len(args) > 1 && strings.ToLower(strings.TrimSpace(args[1])) == "gui" {
-		return runFlipGUIDialog()
+		return runFlipSetSilent("toggle")
+	}
+	if cmd == "flip" && len(args) >= 3 && strings.ToLower(strings.TrimSpace(args[1])) == "set-silent" {
+		return runFlipSetSilent(args[2])
 	}
 	if cmd == "bios" && len(args) >= 4 && strings.ToLower(strings.TrimSpace(args[1])) == "set-gui" {
 		return runBiosSetGUIDialog(strings.TrimSpace(args[2]), strings.TrimSpace(args[3]))
 	}
+	if cmd == "bios" && len(args) >= 2 && strings.ToLower(strings.TrimSpace(args[1])) == "probe-silent" {
+		_ = applog.Init()
+		cache, err := hw.ProbeBiosCapabilities()
+		if err != nil {
+			applog.Warnf("bios", "elevated probe failed: %v", err)
+			publishUINotice(uiNoticePayload{
+				Title:    "BIOS 探测失败",
+				PillText: "探测失败",
+				PillTone: "danger",
+				Message:  err.Error(),
+			})
+			return 1
+		}
+		writable, unsupported := 0, 0
+		for _, c := range cache.Items {
+			if c.Writable {
+				writable++
+			} else {
+				unsupported++
+			}
+		}
+		applog.Infof("bios", "elevated probe finished version=%s writable=%d unsupported=%d", cache.BiosVersion, writable, unsupported)
+		notifySettingsWindowReload(reloadMaskHardware)
+		return 0
+	}
 	if cmd == "bios" && len(args) >= 2 && strings.ToLower(strings.TrimSpace(args[1])) == "snapshot" {
+		_ = applog.Init()
 		items, err := hw.ListBiosSettings()
 		if err != nil {
 			applog.Warnf("bios", "elevated snapshot failed: %v", err)
 			return 1
 		}
 		hw.SaveBiosCache(items)
+		applog.Infof("bios", "elevated snapshot saved %d items", len(items))
 		notifySettingsWindowReload(reloadMaskHardware)
 		return 0
 	}
@@ -746,6 +796,35 @@ func runCLI(args []string) int {
 				}
 				fmt.Printf("  [%s][%-8s] %-34s = %-12s  %s\n", tag, it.Category, it.Name, it.Value, it.Label)
 			}
+			return 0
+		case "probe":
+			cache, err := hw.ProbeBiosCapabilities()
+			if err != nil {
+				if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+					fmt.Fprintln(os.Stderr, "探测 BIOS 可写能力需要管理员权限（ROOT\\WMI）；请以管理员身份运行或在主界面点击「检测可修改项」")
+				} else {
+					fmt.Fprintf(os.Stderr, "探测 BIOS 可写能力失败: %v\n", err)
+				}
+				return 1
+			}
+			items, _ := hw.ListBiosSettings()
+			writable, unsupported := 0, 0
+			fmt.Printf("BIOS 版本: %s（探测时间: %s，仅测试并已 Discard，未写入 NVRAM）\n", cache.BiosVersion, cache.ProbedAt)
+			for _, it := range items {
+				c, ok := cache.Items[it.Name]
+				if !ok {
+					continue
+				}
+				tag := "不支持"
+				if c.Writable {
+					tag = "可修改"
+					writable++
+				} else {
+					unsupported++
+				}
+				fmt.Printf("  [%s] %-26s 当前=%-10s 开关=%s/%s (%s)\n", tag, it.Name, it.Value, c.OnValue, c.OffValue, c.Reason)
+			}
+			fmt.Printf("汇总: %d 项可修改，%d 项固件不支持（界面将自动隐藏不支持项）\n", writable, unsupported)
 			return 0
 		case "set":
 			if len(args) < 4 {

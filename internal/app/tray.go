@@ -110,6 +110,8 @@ const (
 	mbIconInformation  = 0x00000040
 	mbIconQuestion     = 0x00000020
 	mbIconError        = 0x00000010
+	mbSetForeground    = 0x00010000
+	mbTopmost          = 0x00040000
 	idYes              = 6
 )
 
@@ -337,8 +339,8 @@ func runTray() (retErr error) {
 
 	mutexHandle, ok := acquireSingleInstance()
 	if !ok {
-		applog.Infof("tray", "another instance is already running, exiting")
-		showMessageBox("ThinkBook Tools", "程序已在系统托盘中运行，请点击右下角托盘图标进行操作。", mbOK|mbIconInformation)
+		applog.Infof("tray", "another instance is already running, opening settings window")
+		openSettingsWindow("")
 		return nil
 	}
 	if mutexHandle != 0 {
@@ -1058,9 +1060,8 @@ func (a *trayApp) showContextMenu() {
 	case menuIDOpenUI:
 		openSettingsWindow("")
 	case menuIDBatteryHealth:
-		if a.healthErr == nil {
-			showMessageBox("ThinkBook 电池健康详情", a.health.DetailReport(), mbOK|mbIconInformation)
-		}
+		publishUINotice(uiNoticePayload{Action: "openBatteryModal"})
+		openSettingsWindow("power")
 	case menuIDConservation:
 		a.switchMode(hw.ModeConservation)
 	case menuIDNormal:
@@ -1230,7 +1231,7 @@ func (a *trayApp) toggleUSBCharging() {
 
 func (a *trayApp) toggleFlipToBoot() {
 	if errors.Is(a.flipErr, hw.ErrNeedAdminPrivilege) {
-		if err := hw.LaunchElevatedFlipDialog(); err != nil {
+		if err := hw.LaunchElevatedFlipSet("toggle"); err != nil {
 			a.updateTrayIcon("无法请求管理员权限", err.Error(), niifError|niifNoSound)
 		}
 		return

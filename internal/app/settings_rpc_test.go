@@ -212,3 +212,39 @@ func TestDevUIHelpers(t *testing.T) {
 		t.Fatalf("maximized top hit = %d, want htCaption(%d)", got, htCaption)
 	}
 }
+
+func TestPublishAndConsumeUINotice(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+
+	if got := consumePendingUINotice(); got != nil {
+		t.Fatalf("expected nil initially, got %+v", got)
+	}
+
+	publishUINotice(uiNoticePayload{
+		Title:       "BIOS 设置",
+		PillText:    "需重启生效",
+		PillTone:    "accent",
+		Message:     "已将「Fn 与 Ctrl 键互换」设为开启。",
+		Detail:      "请重启电脑使设置生效。",
+		Action:      "biosReboot",
+		ActionLabel: "立即重启",
+	})
+
+	got := consumePendingUINotice()
+	if got == nil || got.Title != "BIOS 设置" || got.Action != "biosReboot" {
+		t.Fatalf("unexpected consumed notice: %+v", got)
+	}
+	if second := consumePendingUINotice(); second != nil {
+		t.Fatalf("notice should be consumed once, got %+v", second)
+	}
+
+	// 超过 30 秒的陈旧消息应自动丢弃
+	publishUINotice(uiNoticePayload{
+		Title:       "stale",
+		Message:     "old",
+		CreatedUnix: 1,
+	})
+	if stale := consumePendingUINotice(); stale != nil {
+		t.Fatalf("expected stale notice dropped, got %+v", stale)
+	}
+}

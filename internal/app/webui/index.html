@@ -1595,24 +1595,33 @@
     <section id="page-bios" class="page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">BIOS 设置</h1>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h1 class="page-title">BIOS 设置</h1>
+            <span id="biosUacPill" class="pill warn hidden">需管理员权限</span>
+          </div>
           <p class="page-desc">安全调整常用 BIOS 开关，修改后需重启电脑生效</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
           <span id="biosAdminPill" class="pill neutral">--</span>
-          <button type="button" class="btn btn-accent" id="btnBiosAction">授权读取</button>
+          <button type="button" class="btn btn-accent hidden" id="btnBiosReboot">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.4v2.8h-2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>立即重启</span>
+          </button>
+          <button type="button" class="btn hidden" id="btnBiosProbe">重新探测</button>
+          <button type="button" class="btn hidden" id="btnBiosAction">刷新状态</button>
         </div>
       </div>
 
-      <div id="biosInfoBar" class="infobar"></div>
+      <div id="biosInfoBar" class="infobar hidden"></div>
 
-      <div id="biosEmptyCard" class="card card-pad hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
-          <div>
-            <div class="card-title">尚未读取 BIOS 设置</div>
-            <div id="biosEmptySub" class="card-subtitle">读取主板 BIOS 设置需要管理员授权，授权一次后即可在此查看和调整常用开关。</div>
+      <div id="biosEmptyCard" class="card hidden" style="padding:48px 28px;text-align:center;">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:12px;max-width:440px;margin:0 auto;">
+          <div style="width:44px;height:44px;border-radius:12px;background:var(--accent-soft, rgba(96,205,255,0.12));color:var(--accent);display:flex;align-items:center;justify-content:center;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
           </div>
-          <button type="button" class="btn btn-accent" id="btnBiosEmptyRead">立即授权读取</button>
+          <div id="biosEmptyTitle" class="card-title" style="font-size:15px;">尚未探测本机可修改的 BIOS 设置</div>
+          <div id="biosEmptySub" class="card-subtitle" style="line-height:1.6;">点击下方按钮探测主板支持直接修改的开关（仅安全探测，不会修改任何 BIOS 设置），探测完成后将仅展示可调整的项并缓存结果。</div>
+          <button type="button" class="btn btn-accent" id="btnBiosEmptyProbe" style="margin-top:6px;padding:8px 22px;">立即探测</button>
         </div>
       </div>
 
@@ -1989,19 +1998,20 @@
   </div>
 </div>
 
-<!-- BIOS Confirm ContentDialog -->
-<div id="biosConfirmModal" class="modal-backdrop">
-  <div class="modal">
+<!-- App Notice ContentDialog (WinUI 3) -->
+<div id="appNoticeModal" class="modal-backdrop">
+  <div class="modal" style="width:420px;max-width:92vw;">
     <div class="modal-body">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <h2 style="margin:0;font-size:16px;font-weight:600;">确认修改 BIOS 设置</h2>
-        <span class="pill warn">需重启生效</span>
+        <h2 id="appNoticeTitle" style="margin:0;font-size:16px;font-weight:600;">提示</h2>
+        <span id="appNoticePill" class="pill accent hidden">--</span>
       </div>
-      <div id="biosConfirmBody" style="margin-top:12px;font-size:13px;line-height:1.6;color:var(--text-sec);"></div>
+      <div id="appNoticeMessage" style="margin-top:12px;font-size:13.5px;line-height:1.65;color:var(--text);white-space:pre-line;"></div>
+      <div id="appNoticeDetail" style="margin-top:6px;font-size:12.5px;line-height:1.6;color:var(--text-sec);white-space:pre-line;display:none;"></div>
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn" id="btnCancelBiosModal">取消</button>
-      <button type="button" class="btn btn-accent" id="btnConfirmBiosModal">确认修改</button>
+      <button type="button" class="btn hidden" id="btnAppNoticeAction">立即重启</button>
+      <button type="button" class="btn btn-accent" id="btnCloseAppNotice">确定</button>
     </div>
   </div>
 </div>
@@ -2042,6 +2052,23 @@
   </div>
 </div>
 
+<!-- BIOS Reboot Confirm -->
+<div id="biosRebootModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <h2 style="margin:0;font-size:16px;font-weight:600;">立即重启电脑</h2>
+        <span class="pill warn">BIOS 修改待生效</span>
+      </div>
+      <div id="biosRebootBody" style="margin-top:12px;font-size:13px;line-height:1.6;color:var(--text-sec);"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="btnCancelBiosReboot">稍后重启</button>
+      <button type="button" class="btn btn-accent" id="btnConfirmBiosReboot">立即重启</button>
+    </div>
+  </div>
+</div>
+
 <!-- Toast -->
 <div id="toast" class="toast"></div>
 <div id="flDragOverlay" class="fl-drag-overlay">
@@ -2072,7 +2099,7 @@
   const PERF_SHORT = { quiet: '节能', balanced: '智能', performance: '性能', none: '未知' };
   const KBL_LABELS = { off: '关闭', low: '低亮', high: '高亮', auto: '自动', unknown: '未知' };
   const DOLBY_LABELS = { dynamic: '动态', game: '游戏', movie: '电影', music: '音乐', voice: '语音', custom: '自定义' };
-  let pendingBiosEdit = null;
+  let pendingStartupNotice = null;
   const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
   const TB_META = {
     net: { title: '网速', desc: '显示实时上传与下载速度' },
@@ -2147,6 +2174,8 @@
         showToast('正在检查文件占用…');
       } else if (msg.event === 'fileLockerResult' && msg.data) {
         showFlResult(msg.data);
+      } else if (msg.event === 'notice' && msg.data) {
+        handleIncomingNotice(msg.data);
       }
     });
   }
@@ -2364,6 +2393,11 @@
     renderFileLockerPage(st);
     renderSystemPage(st);
     syncAllWinUISelects();
+    if (pendingStartupNotice) {
+      const n = pendingStartupNotice;
+      pendingStartupNotice = null;
+      handleIncomingNotice(n);
+    }
   }
 
   function renderPowerPage(st) {
@@ -2734,53 +2768,98 @@
   }
 
   function renderBiosPage(st) {
-    const bios = st.bios || { items: [], isAdmin: false, needAdmin: true };
+    const bios = st.bios || { items: [], isAdmin: false, needAdmin: false, probed: false };
     const items = Array.isArray(bios.items) ? bios.items : [];
     const editableItems = items.filter(it => it.editable);
     const pill = document.getElementById('biosAdminPill');
+    const uacPill = document.getElementById('biosUacPill');
+    const rebootBtn = document.getElementById('btnBiosReboot');
+    const probeBtn = document.getElementById('btnBiosProbe');
     const actBtn = document.getElementById('btnBiosAction');
     const infoBar = document.getElementById('biosInfoBar');
     const emptyCard = document.getElementById('biosEmptyCard');
+    const emptyTitle = document.getElementById('biosEmptyTitle');
     const emptySub = document.getElementById('biosEmptySub');
+    const emptyProbeBtn = document.getElementById('btnBiosEmptyProbe');
     const host = document.getElementById('biosGroupsHost');
 
+    if (uacPill) {
+      uacPill.classList.toggle('hidden', !!bios.isAdmin);
+    }
+
+    if (!bios.probed) {
+      pill.className = 'pill hidden';
+      if (rebootBtn) rebootBtn.classList.add('hidden');
+      if (probeBtn) probeBtn.classList.add('hidden');
+      if (actBtn) actBtn.classList.add('hidden');
+      infoBar.className = 'infobar hidden';
+      infoBar.textContent = '';
+      if (emptyTitle) emptyTitle.textContent = '尚未探测本机可修改的 BIOS 设置';
+      if (emptySub) emptySub.textContent = '点击下方按钮探测主板支持直接修改的开关（仅安全探测，不会修改任何 BIOS 设置），探测完成后将仅展示可调整的项并缓存结果。';
+      if (emptyProbeBtn) emptyProbeBtn.textContent = '立即探测';
+      emptyCard.classList.remove('hidden');
+      host.innerHTML = '';
+      return;
+    }
+
+    if (rebootBtn) {
+      const pendingReboot = !!bios.pendingReboot;
+      const changes = Array.isArray(bios.pendingChanges) ? bios.pendingChanges : [];
+      rebootBtn.classList.toggle('hidden', !pendingReboot);
+      rebootBtn.title = changes.length > 0 ? ('已修改待生效：' + changes.join('、')) : '重启电脑使 BIOS 修改生效';
+    }
+
+    if (probeBtn) {
+      probeBtn.classList.remove('hidden');
+      probeBtn.textContent = '重新探测';
+      const hiddenNote = bios.hiddenUnsupported > 0 ? `，已隐藏 ${bios.hiddenUnsupported} 项不支持项` : '，全部支持修改';
+      probeBtn.title = `已探测 BIOS ${bios.biosVersion || ''}（${bios.probedAt || ''}）${hiddenNote}`;
+    }
+
     pill.className = 'pill';
+    const liveReadOK = !bios.isAdmin && !bios.needAdmin && items.length > 0;
+    if (actBtn) actBtn.classList.remove('hidden');
     if (bios.isAdmin) {
       pill.textContent = '管理员模式';
       pill.classList.add('success');
       actBtn.textContent = '刷新状态';
       actBtn.classList.remove('btn-accent');
+    } else if (liveReadOK) {
+      const ts = bios.cachedAt || bios.probedAt;
+      pill.textContent = ts ? ('已读取 · ' + ts) : '实时读取';
+      pill.classList.add('accent');
+      actBtn.textContent = '刷新状态';
+      actBtn.classList.remove('btn-accent');
     } else {
-      pill.textContent = bios.cachedAt ? ('上次读取 · ' + bios.cachedAt) : '需管理员授权';
-      pill.classList.add(bios.cachedAt ? 'accent' : 'warn');
-      actBtn.textContent = bios.cachedAt ? '重新读取' : '授权读取';
-      actBtn.classList.add('btn-accent');
+      const ts = bios.cachedAt || bios.probedAt;
+      if (ts) {
+        pill.textContent = '上次读取 · ' + ts;
+        pill.classList.add('accent');
+      } else {
+        pill.classList.add('hidden');
+      }
+      actBtn.textContent = '重新读取';
+      actBtn.classList.remove('btn-accent');
     }
 
     infoBar.className = 'infobar';
     if (bios.error) {
       infoBar.classList.add('danger');
       infoBar.textContent = '读取 BIOS 设置失败：' + bios.error;
-    } else if (bios.isAdmin) {
-      infoBar.textContent = `仅展示 ${editableItems.length} 项常用安全开关（安全启动、TPM 等高危项已隐藏）。修改前会自动备份，保存后需重启生效。`;
-    } else if (editableItems.length > 0) {
-      infoBar.textContent = `当前展示上次读取的 ${editableItems.length} 项设置，修改开关时需管理员授权，保存后需重启生效。`;
-    } else if (items.length > 0) {
-      infoBar.textContent = '当前设备没有可安全切换的 BIOS 设置项。';
     } else {
-      infoBar.classList.add('warn');
-      infoBar.textContent = '读取 BIOS 设置需要管理员授权，点击右上角按钮授权一次即可查看。';
+      infoBar.classList.add('hidden');
+      infoBar.textContent = '';
     }
 
     if (editableItems.length === 0) {
       emptyCard.classList.remove('hidden');
-      if (bios.error) {
-        emptySub.textContent = '读取失败：' + bios.error;
-      } else if (items.length > 0) {
-        emptySub.textContent = '当前设备没有可安全切换的 BIOS 设置项。';
-      } else {
-        emptySub.textContent = '读取主板 BIOS 设置需要管理员授权，授权一次后即可在此查看和调整常用开关。';
+      if (emptyTitle) emptyTitle.textContent = bios.error ? '读取 BIOS 设置失败' : '当前设备没有可修改的 BIOS 设置项';
+      if (emptySub) {
+        emptySub.textContent = bios.error
+          ? ('读取失败：' + bios.error)
+          : '本机 BIOS 固件当前未开放可通过系统直接修改的开关，如需调整请开机按 F2 进入 BIOS 设置。';
       }
+      if (emptyProbeBtn) emptyProbeBtn.textContent = '重新探测';
       host.innerHTML = '';
       return;
     }
@@ -2808,13 +2887,14 @@
         const nextVal = it.enabled ? it.offValue : it.onValue;
         const nextEnabled = !it.enabled;
         const stateText = it.enabled
-          ? (it.value === 'ACOnly' ? '插电开启' : '已开启')
+          ? ((it.value === 'ACOnly' || it.value === 'AC Only') ? '插电开启' : '已开启')
           : '已关闭';
         return `
           <div class="card hoverable card-row">
             <div style="min-width:0;padding-right:12px;">
               <div class="card-title">
                 <span>${esc(it.label)}</span>
+                ${it.pendingReboot ? '<span class="pill accent">待重启生效</span>' : ''}
               </div>
               ${desc ? `<div class="card-subtitle">${esc(desc)}</div>` : ''}
             </div>
@@ -3104,24 +3184,40 @@
   });
 
   // Flip to Boot
-  async function handleFlip(next) {
+  async function handleFlip(next, useToggle = false) {
     try {
-      const res = await callRPC('toggleFlipToBoot', { enabled: next });
+      const res = await callRPC('toggleFlipToBoot', { enabled: next, toggle: useToggle });
       if (res.elevated) {
-        showToast('请在弹出的授权窗口中完成切换');
+        showToast('请在弹出的授权窗口中确认切换');
+        setTimeout(() => reloadState(false), 1800);
+        setTimeout(() => reloadState(false), 4500);
       } else {
         await reloadState(false);
-        showToast('开盖开机已' + (res.enabled ? '开启' : '关闭'));
+        showNoticeDialog({
+          title: '开盖开机',
+          pillText: '已更新',
+          pillTone: 'success',
+          message: `已将「开盖开机」设为${res.enabled ? '开启' : '关闭'}。`
+        });
       }
     } catch (e) {
-      showToast('开盖开机操作失败：' + e.message, true);
+      if (e.message && e.message.includes('已取消')) {
+        showToast(e.message);
+      } else {
+        showNoticeDialog({
+          title: '开盖开机',
+          pillText: '操作失败',
+          pillTone: 'danger',
+          message: e.message || '切换失败'
+        });
+      }
     }
   }
   document.getElementById('flipToggle').addEventListener('click', function () {
     if (this.disabled || !appState) return;
-    handleFlip(!appState.flip.enabled);
+    handleFlip(!appState.flip.enabled, false);
   });
-  document.getElementById('flipUacBtn').addEventListener('click', () => handleFlip(true));
+  document.getElementById('flipUacBtn').addEventListener('click', () => handleFlip(true, true));
 
   // Keyboard Backlight clicks
   document.getElementById('kblGrid').addEventListener('click', async (ev) => {
@@ -3277,7 +3373,8 @@
 
   // BIOS Firmware Center Actions
   async function handleBiosReadAction() {
-    if (appState && appState.bios && appState.bios.isAdmin) {
+    const canDirectRead = appState && appState.bios && (appState.bios.isAdmin || (!appState.bios.needAdmin && Array.isArray(appState.bios.items) && appState.bios.items.length > 0));
+    if (canDirectRead) {
       try {
         const bios = await callRPC('refreshBios');
         if (appState) {
@@ -3305,8 +3402,117 @@
       showToast('读取 BIOS 失败：' + e.message, true);
     }
   }
+  async function handleBiosProbeAction() {
+    const btn1 = document.getElementById('btnBiosProbe');
+    const btn2 = document.getElementById('btnBiosEmptyProbe');
+    if (btn1) btn1.disabled = true;
+    if (btn2) btn2.disabled = true;
+    try {
+      const res = await callRPC('probeBiosCapabilities');
+      if (res.elevated) {
+        showToast('请在弹出的授权窗口中确认探测，完成后将自动展示可调整项');
+        setTimeout(() => reloadState(false), 1800);
+        setTimeout(() => reloadState(false), 4500);
+      } else if (res.bios && appState) {
+        appState.bios = res.bios;
+        renderBiosPage(appState);
+        const hidden = res.bios.hiddenUnsupported || 0;
+        showToast(hidden > 0 ? `探测完成，已过滤 ${hidden} 项不支持修改的设置` : '探测完成，已加载可调整的 BIOS 设置');
+      }
+    } catch (e) {
+      showToast('探测可修改项失败：' + e.message, true);
+    } finally {
+      if (btn1) btn1.disabled = false;
+      if (btn2) btn2.disabled = false;
+    }
+  }
   document.getElementById('btnBiosAction').addEventListener('click', handleBiosReadAction);
-  document.getElementById('btnBiosEmptyRead').addEventListener('click', handleBiosReadAction);
+  document.getElementById('btnBiosProbe').addEventListener('click', handleBiosProbeAction);
+  document.getElementById('btnBiosEmptyProbe').addEventListener('click', handleBiosProbeAction);
+
+  let currentNoticeAction = '';
+
+  function openBiosRebootModal() {
+    const changes = (appState && appState.bios && Array.isArray(appState.bios.pendingChanges))
+      ? appState.bios.pendingChanges
+      : [];
+    const listHtml = changes.length > 0
+      ? `<div style="margin-bottom:8px;">以下 BIOS 设置已保存，重启后生效：</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${changes.map(c => `<span class="pill accent">${esc(c)}</span>`).join('')}</div>`
+      : `<div style="margin-bottom:10px;">已修改的 BIOS 设置需重启电脑后才能生效。</div>`;
+    document.getElementById('biosRebootBody').innerHTML =
+      listHtml + '<div>请先保存其他应用中的未保存内容，确认立即重启电脑吗？</div>';
+    document.getElementById('biosRebootModal').classList.add('open');
+  }
+
+  function showNoticeDialog(n) {
+    if (!n) return;
+    const modal = document.getElementById('appNoticeModal');
+    const titleEl = document.getElementById('appNoticeTitle');
+    const pillEl = document.getElementById('appNoticePill');
+    const msgEl = document.getElementById('appNoticeMessage');
+    const detailEl = document.getElementById('appNoticeDetail');
+    const actBtn = document.getElementById('btnAppNoticeAction');
+
+    titleEl.textContent = n.title || '提示';
+    if (n.pillText) {
+      pillEl.textContent = n.pillText;
+      pillEl.className = 'pill ' + (n.pillTone || 'accent');
+    } else {
+      pillEl.className = 'pill hidden';
+    }
+    msgEl.textContent = n.message || '';
+    if (n.detail) {
+      detailEl.textContent = n.detail;
+      detailEl.style.display = 'block';
+    } else {
+      detailEl.textContent = '';
+      detailEl.style.display = 'none';
+    }
+    currentNoticeAction = n.action || '';
+    if (currentNoticeAction && n.actionLabel) {
+      actBtn.textContent = n.actionLabel;
+      actBtn.classList.remove('hidden');
+    } else {
+      actBtn.classList.add('hidden');
+    }
+    modal.classList.add('open');
+  }
+
+  function closeNoticeDialog() {
+    currentNoticeAction = '';
+    document.getElementById('appNoticeModal').classList.remove('open');
+  }
+
+  function handleIncomingNotice(n) {
+    if (!n) return;
+    if (n.action === 'openBatteryModal') {
+      if (!appState) {
+        pendingStartupNotice = n;
+        return;
+      }
+      openBatteryReportModal();
+      return;
+    }
+    showNoticeDialog(n);
+  }
+
+  document.getElementById('btnCloseAppNotice').addEventListener('click', closeNoticeDialog);
+  document.getElementById('appNoticeModal').addEventListener('click', (ev) => {
+    if (ev.target.id === 'appNoticeModal') closeNoticeDialog();
+  });
+  document.getElementById('btnAppNoticeAction').addEventListener('click', () => {
+    const act = currentNoticeAction;
+    closeNoticeDialog();
+    if (act === 'biosReboot') {
+      openBiosRebootModal();
+    }
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      const noticeModal = document.getElementById('appNoticeModal');
+      if (noticeModal && noticeModal.classList.contains('open')) closeNoticeDialog();
+    }
+  });
 
   async function commitBiosEdit(edit) {
     if (!edit) return;
@@ -3314,14 +3520,52 @@
       const res = await callRPC('setBiosSetting', { name: edit.name, value: edit.nextVal });
       if (res.elevated) {
         showToast('请在弹出的授权窗口中确认修改');
+        setTimeout(() => reloadState(false), 1800);
+        setTimeout(() => reloadState(false), 4500);
       } else {
         await reloadState(false);
-        showToast(`已将「${edit.label}」设为${edit.nextEnabled ? '开启' : '关闭'}，重启电脑后生效`);
+        showNoticeDialog({
+          title: 'BIOS 设置',
+          pillText: '需重启生效',
+          pillTone: 'accent',
+          message: `已将「${edit.label}」设为${edit.nextEnabled ? '开启' : '关闭'}。`,
+          detail: '请重启电脑使设置生效。',
+          action: 'biosReboot',
+          actionLabel: '立即重启'
+        });
       }
     } catch (e) {
-      showToast('修改 BIOS 失败：' + e.message, true);
+      if (e.message && e.message.includes('已取消')) {
+        showToast(e.message);
+      } else {
+        showNoticeDialog({
+          title: '修改 BIOS 失败',
+          pillText: '操作失败',
+          pillTone: 'danger',
+          message: e.message || '修改失败'
+        });
+      }
     }
   }
+
+  document.getElementById('btnBiosReboot').addEventListener('click', openBiosRebootModal);
+  document.getElementById('btnCancelBiosReboot').addEventListener('click', () => {
+    document.getElementById('biosRebootModal').classList.remove('open');
+  });
+  document.getElementById('btnConfirmBiosReboot').addEventListener('click', async () => {
+    document.getElementById('biosRebootModal').classList.remove('open');
+    try {
+      showToast('正在重启电脑...');
+      await callRPC('rebootSystem');
+    } catch (e) {
+      showNoticeDialog({
+        title: '重启失败',
+        pillText: '操作失败',
+        pillTone: 'danger',
+        message: e.message || '无法发起系统重启'
+      });
+    }
+  });
 
   document.getElementById('biosGroupsHost').addEventListener('click', (ev) => {
     const toggle = ev.target.closest('button[data-bios-name]');
@@ -3333,32 +3577,11 @@
       nextVal: toggle.dataset.biosNext,
       nextEnabled: toggle.dataset.biosNextEn === '1'
     };
-    if (!appState.bios || !appState.bios.isAdmin) {
-      commitBiosEdit(edit);
-      return;
-    }
-    pendingBiosEdit = edit;
-    document.getElementById('biosConfirmBody').innerHTML = `
-      <div>设置项：<strong>${esc(edit.label)}</strong></div>
-      <div style="margin-top:6px;">目标状态：<strong style="color:var(--accent);">${edit.nextEnabled ? '开启' : '关闭'}</strong></div>
-      <div style="margin-top:8px;">修改前会自动备份当前配置，保存后需重启电脑生效。</div>
-    `;
-    document.getElementById('biosConfirmModal').classList.add('open');
-  });
-
-  document.getElementById('btnCancelBiosModal').addEventListener('click', () => {
-    pendingBiosEdit = null;
-    document.getElementById('biosConfirmModal').classList.remove('open');
-  });
-  document.getElementById('btnConfirmBiosModal').addEventListener('click', async () => {
-    const edit = pendingBiosEdit;
-    pendingBiosEdit = null;
-    document.getElementById('biosConfirmModal').classList.remove('open');
-    await commitBiosEdit(edit);
+    commitBiosEdit(edit);
   });
 
   // Battery Health Modal
-  document.getElementById('btnOpenBatteryReport').addEventListener('click', () => {
+  function openBatteryReportModal() {
     if (!appState) return;
     const h = appState.health || {};
     document.getElementById('modalHealthPill').textContent =
@@ -3381,7 +3604,8 @@
       `<div class="card detail-cell"><div class="detail-k">${esc(k)}</div><div class="detail-v">${esc(v)}</div></div>`
     ).join('');
     document.getElementById('batteryModal').classList.add('open');
-  });
+  }
+  document.getElementById('btnOpenBatteryReport').addEventListener('click', openBatteryReportModal);
   document.getElementById('btnCloseBatteryModal').addEventListener('click', () => {
     document.getElementById('batteryModal').classList.remove('open');
   });

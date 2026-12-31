@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"thinkbook-tools/internal/applog"
@@ -188,11 +190,17 @@ type uiOSDState struct {
 }
 
 type uiBiosState struct {
-	Items     []hw.BiosSettingItem `json:"items"`
-	IsAdmin   bool                 `json:"isAdmin"`
-	NeedAdmin bool                 `json:"needAdmin"`
-	CachedAt  string               `json:"cachedAt,omitempty"`
-	Error     string               `json:"error,omitempty"`
+	Items             []hw.BiosSettingItem `json:"items"`
+	IsAdmin           bool                 `json:"isAdmin"`
+	NeedAdmin         bool                 `json:"needAdmin"`
+	CachedAt          string               `json:"cachedAt,omitempty"`
+	Probed            bool                 `json:"probed"`
+	ProbedAt          string               `json:"probedAt,omitempty"`
+	BiosVersion       string               `json:"biosVersion,omitempty"`
+	HiddenUnsupported int                  `json:"hiddenUnsupported,omitempty"`
+	PendingReboot     bool                 `json:"pendingReboot"`
+	PendingChanges    []string             `json:"pendingChanges,omitempty"`
+	Error             string               `json:"error,omitempty"`
 }
 
 type uiHealthState struct {
@@ -621,19 +629,25 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 }
 
 func collectBiosUIState() uiBiosState {
-	items, err := hw.ListBiosSettings()
 	st := uiBiosState{
-		Items:   items,
-		IsAdmin: hw.IsCurrentProcessAdmin(),
+		Items:       []hw.BiosSettingItem{},
+		IsAdmin:     hw.IsCurrentProcessAdmin(),
+		BiosVersion: hw.CurrentBiosVersion(),
 	}
-	if err == nil {
-		if st.Items == nil {
-			st.Items = []hw.BiosSettingItem{}
-		}
-		hw.SaveBiosCache(st.Items)
+
+	// 首次探测前不展示任何 BIOS 开关，待用户点击界面中央的「立即探测」后再展示经过实测的可修改项
+	if _, probed := hw.LoadBiosCapabilities(); !probed {
 		return st
 	}
-	if errors.Is(err, hw.ErrNeedAdminPrivilege) {
+
+	items, err := hw.ListBiosSettings()
+	if err == nil {
+		if items == nil {
+			items = []hw.BiosSettingItem{}
+		}
+		st.Items = items
+		st.CachedAt = hw.SaveBiosCache(st.Items)
+	} else if errors.Is(err, hw.ErrNeedAdminPrivilege) {
 		st.NeedAdmin = true
 		if snap, cacheErr := hw.LoadBiosCache(); cacheErr == nil && len(snap.Items) > 0 {
 			st.Items = snap.Items
@@ -642,9 +656,17 @@ func collectBiosUIState() uiBiosState {
 	} else {
 		st.Error = err.Error()
 	}
-	if st.Items == nil {
-		st.Items = []hw.BiosSettingItem{}
+
+	var capSummary hw.BiosCapabilityApplySummary
+	st.Items, capSummary = hw.ApplyBiosCapabilities(st.Items)
+	st.Probed = capSummary.Probed
+	st.ProbedAt = capSummary.ProbedAt
+	if capSummary.BiosVersion != "" {
+		st.BiosVersion = capSummary.BiosVersion
 	}
+	st.HiddenUnsupported = capSummary.HiddenUnsupported
+	st.Items, st.PendingChanges = hw.ApplyBiosPendingOverlay(st.Items)
+	st.PendingReboot = len(st.PendingChanges) > 0
 	return st
 }
 
@@ -688,7 +710,13 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 	switch req.Method {
 	case "getState":
 		isComp := w.wv != nil && w.wv.IsComposition()
-		return collectUIState(w.themePref, w.currentTheme(), w.micaSupported, w.backdropPref, w.activeBackdrop, isComp, w.initialPage, w.sidebarCollapsed.Load(), w.devUIPath != "", isWindowZoomed(w.hwnd), w.getUpdateState()), nil
+		snap := collectUIState(w.themePref, w.currentTheme(), w.micaSupported, w.backdropPref, w.activeBackdrop, isComp, w.initialPage, w.sidebarCollapsed.Load(), w.devUIPath != "", isWindowZoomed(w.hwnd), w.getUpdateState())
+		if notice := consumePendingUINotice(); notice != nil {
+			w.postUI(func() {
+				w.sendJSON(rpcEvent{Event: "notice", Data: notice})
+			})
+		}
+		return snap, nil
 
 	case "windowMinimize":
 		w.postUI(func() {
@@ -903,13 +931,20 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 	case "toggleFlipToBoot":
 		var p struct {
 			Enabled bool `json:"enabled"`
+			Toggle  bool `json:"toggle"`
 		}
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		_, curErr := hw.GetFlipToBoot()
+		cur, curErr := hw.GetFlipToBoot()
 		if errors.Is(curErr, hw.ErrNeedAdminPrivilege) {
-			if err := hw.LaunchElevatedFlipDialog(); err != nil {
+			mode := "off"
+			if p.Toggle {
+				mode = "toggle"
+			} else if p.Enabled {
+				mode = "on"
+			}
+			if err := hw.LaunchElevatedFlipSet(mode); err != nil {
 				return nil, err
 			}
 			return map[string]any{"elevated": true}, nil
@@ -917,7 +952,11 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		if curErr != nil {
 			return nil, curErr
 		}
-		next, err := hw.SetFlipToBoot(p.Enabled)
+		target := p.Enabled
+		if p.Toggle {
+			target = !cur.Enabled
+		}
+		next, err := hw.SetFlipToBoot(target)
 		if err != nil {
 			return nil, err
 		}
@@ -1092,9 +1131,22 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 	case "refreshBios":
 		return collectBiosUIState(), nil
 
-	case "readBiosElevated":
+	case "probeBiosCapabilities":
 		if hw.IsCurrentProcessAdmin() {
+			if _, err := hw.ProbeBiosCapabilities(); err != nil {
+				return nil, err
+			}
 			return map[string]any{"elevated": false, "bios": collectBiosUIState()}, nil
+		}
+		if err := hw.LaunchElevatedBiosProbe(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"elevated": true}, nil
+
+	case "readBiosElevated":
+		st := collectBiosUIState()
+		if st.IsAdmin || (!st.NeedAdmin && len(st.Items) > 0) {
+			return map[string]any{"elevated": false, "bios": st}, nil
 		}
 		if err := hw.LaunchElevatedBiosSnapshot(); err != nil {
 			return nil, err
@@ -1129,6 +1181,15 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			"needReboot": true,
 			"item":       item,
 		}, nil
+
+	case "rebootSystem":
+		applog.Infof("bios", "system reboot requested from settings UI")
+		cmd := exec.Command("shutdown.exe", "/r", "/t", "0")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if err := cmd.Run(); err != nil {
+			return nil, fmt.Errorf("发起重启失败：%w", err)
+		}
+		return map[string]any{"rebooting": true}, nil
 
 	case "saveAutoScene":
 		var p struct {

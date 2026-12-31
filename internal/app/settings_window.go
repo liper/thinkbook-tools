@@ -833,8 +833,12 @@ func (w *settingsWindow) pushStateAsync() {
 	go func() {
 		defer recoverAndLogPanic("settings-push-state")
 		snap := collectUIState(themeMode, theme, mica, backdrop, activeBackdrop, isComp, page, sidebarCollapsed, devMode, maximized, upd)
+		notice := consumePendingUINotice()
 		w.postUI(func() {
 			w.sendJSON(rpcEvent{Event: "stateChanged", Data: snap})
+			if notice != nil {
+				w.sendJSON(rpcEvent{Event: "notice", Data: notice})
+			}
 		})
 	}()
 }
