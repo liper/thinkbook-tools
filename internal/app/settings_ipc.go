@@ -26,7 +26,12 @@ const (
 	reloadMaskReminders uintptr = 1 << 3
 	reloadMaskLogLevel  uintptr = 1 << 4
 	reloadMaskUpdate    uintptr = 1 << 5
-	reloadMaskAll       uintptr = reloadMaskHardware | reloadMaskAutoScene | reloadMaskTaskbar | reloadMaskReminders | reloadMaskLogLevel | reloadMaskUpdate
+	reloadMaskBios      uintptr = 1 << 6
+	reloadMaskHPD       uintptr = 1 << 7
+	reloadMaskOSD       uintptr = 1 << 8
+	reloadMaskFlip      uintptr = 1 << 9
+	reloadMaskTargeted  uintptr = reloadMaskBios | reloadMaskHPD | reloadMaskOSD | reloadMaskFlip
+	reloadMaskAll       uintptr = reloadMaskHardware | reloadMaskAutoScene | reloadMaskTaskbar | reloadMaskReminders | reloadMaskLogLevel | reloadMaskUpdate | reloadMaskTargeted
 
 	pageIDPower      uintptr = 0
 	pageIDScene      uintptr = 1

@@ -46,7 +46,7 @@
 
 ### 1. 系统托盘模式
 
-直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v2.3.2.exe`），左键点击任务栏右下角托盘图标打开独立 WinUI 3 设置窗口，右键点击弹出快捷菜单快速切换模式；右键任务栏监控区可直达「任务栏监控」配置页。
+直接双击运行编译生成的 `thinkbook-tools-<版本>.exe`（如 `thinkbook-tools-v2.3.3.exe`），左键点击任务栏右下角托盘图标打开独立 WinUI 3 设置窗口，右键点击弹出快捷菜单快速切换模式；右键任务栏监控区可直达「任务栏监控」配置页。
 
 ### 2. 命令行模式
 
@@ -109,15 +109,15 @@ $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o thinkbook-tools.exe .
 ```
 
-`build.ps1` 生成的文件名示例：`thinkbook-tools-v2.3.2.exe`。
+`build.ps1` 生成的文件名示例：`thinkbook-tools-v2.3.3.exe`。
 
 ### 发布新版本
 
 推送 `v*` 标签即触发 GitHub Actions 自动测试、构建并创建 Release，更新日志由 `release-notes.ps1` 根据「上一个版本标签..当前标签」的提交自动生成，分中英双语两段（上面中文、下面英文）：按 `feat` / `fix` / `perf` / `refactor` 等前缀分组为 新功能 / 问题修复 / 优化改进 / 其他变更（英文段对应 New Features / Bug Fixes / Improvements / Other Changes），中文段条目经免费翻译接口自动翻译（失败时保留原文），末尾附下载链接与 Full Changelog：
 
 ```powershell
-git tag -a v2.3.3 -m "本次更新摘要（可选，将显示在更新日志顶部）"
-git push origin v2.3.3
+git tag -a v2.3.4 -m "本次更新摘要（可选，将显示在更新日志顶部）"
+git push origin v2.3.4
 ```
 
 开发调试时可直接运行 `.\dev.ps1` 启动开发模式（支持 `index.html` 毫秒级热重载、Go 代码自动增量重编与内置 DevTools）。

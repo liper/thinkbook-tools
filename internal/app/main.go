@@ -67,12 +67,12 @@ func runFlipSetSilent(mode string) int {
 		info, err := hw.GetFlipToBoot()
 		if err != nil {
 			applog.Warnf("flip", "elevated read failed: %v", err)
-			publishUINotice(uiNoticePayload{
+			publishUINoticeWithMask(uiNoticePayload{
 				Title:    "开盖开机",
 				PillText: "读取失败",
 				PillTone: "danger",
 				Message:  "无法读取开盖开机状态：" + err.Error(),
-			})
+			}, reloadMaskFlip)
 			return 1
 		}
 		target = !info.Enabled
@@ -81,12 +81,12 @@ func runFlipSetSilent(mode string) int {
 	next, err := hw.SetFlipToBoot(target)
 	if err != nil {
 		applog.Warnf("flip", "elevated set target=%v failed: %v", target, err)
-		publishUINotice(uiNoticePayload{
+		publishUINoticeWithMask(uiNoticePayload{
 			Title:    "开盖开机",
 			PillText: "切换失败",
 			PillTone: "danger",
 			Message:  "切换失败：" + err.Error(),
-		})
+		}, reloadMaskFlip)
 		return 1
 	}
 	applog.Infof("flip", "elevated updated flipToBoot=%v", next.Enabled)
@@ -95,12 +95,12 @@ func runFlipSetSilent(mode string) int {
 	if next.Enabled {
 		action = "开启"
 	}
-	publishUINotice(uiNoticePayload{
+	publishUINoticeWithMask(uiNoticePayload{
 		Title:    "开盖开机",
 		PillText: "已更新",
 		PillTone: "success",
 		Message:  fmt.Sprintf("已将「开盖开机」设为%s。", action),
-	})
+	}, reloadMaskFlip)
 	return 0
 }
 
@@ -109,12 +109,12 @@ func runBiosSetGUIDialog(name, value string) int {
 	meta, err := hw.ValidateBiosEdit(name, value)
 	if err != nil {
 		applog.Warnf("bios", "elevated validate %s=%s failed: %v", name, value, err)
-		publishUINotice(uiNoticePayload{
+		publishUINoticeWithMask(uiNoticePayload{
 			Title:    "BIOS 设置",
 			PillText: "无法修改",
 			PillTone: "danger",
 			Message:  err.Error(),
-		})
+		}, reloadMaskBios)
 		return 1
 	}
 
@@ -136,16 +136,16 @@ func runBiosSetGUIDialog(name, value string) int {
 	item, err := hw.SetBiosSetting(name, value)
 	if err != nil {
 		applog.Warnf("bios", "elevated set %s=%s failed: %v", name, value, err)
-		publishUINotice(uiNoticePayload{
+		publishUINoticeWithMask(uiNoticePayload{
 			Title:    "修改 BIOS 失败",
 			PillText: "操作失败",
 			PillTone: "danger",
 			Message:  err.Error(),
-		})
+		}, reloadMaskBios)
 		return 1
 	}
 	applog.Infof("bios", "elevated updated %s: %s -> %s (pendingReboot=%v)", name, curVal, item.Value, item.PendingReboot)
-	publishUINotice(uiNoticePayload{
+	publishUINoticeWithMask(uiNoticePayload{
 		Title:       "BIOS 设置",
 		PillText:    "需重启生效",
 		PillTone:    "accent",
@@ -153,7 +153,7 @@ func runBiosSetGUIDialog(name, value string) int {
 		Detail:      "请重启电脑使设置生效。",
 		Action:      "biosReboot",
 		ActionLabel: "立即重启",
-	})
+	}, reloadMaskBios)
 	return 0
 }
 
@@ -180,12 +180,12 @@ func runCLI(args []string) int {
 		cache, err := hw.ProbeBiosCapabilities()
 		if err != nil {
 			applog.Warnf("bios", "elevated probe failed: %v", err)
-			publishUINotice(uiNoticePayload{
+			publishUINoticeWithMask(uiNoticePayload{
 				Title:    "BIOS 探测失败",
 				PillText: "探测失败",
 				PillTone: "danger",
 				Message:  err.Error(),
-			})
+			}, reloadMaskBios)
 			return 1
 		}
 		writable, unsupported := 0, 0
@@ -197,7 +197,7 @@ func runCLI(args []string) int {
 			}
 		}
 		applog.Infof("bios", "elevated probe finished version=%s writable=%d unsupported=%d", cache.BiosVersion, writable, unsupported)
-		notifySettingsWindowReload(reloadMaskHardware)
+		notifySettingsWindowReload(reloadMaskBios)
 		return 0
 	}
 	if cmd == "bios" && len(args) >= 2 && strings.ToLower(strings.TrimSpace(args[1])) == "snapshot" {
@@ -209,31 +209,45 @@ func runCLI(args []string) int {
 		}
 		hw.SaveBiosCache(items)
 		applog.Infof("bios", "elevated snapshot saved %d items", len(items))
-		notifySettingsWindowReload(reloadMaskHardware)
+		notifySettingsWindowReload(reloadMaskBios)
 		return 0
 	}
 	if cmd == "hpd" && len(args) >= 4 && strings.ToLower(strings.TrimSpace(args[1])) == "set-silent" {
+		_ = applog.Init()
 		val, err := strconv.ParseUint(strings.TrimSpace(args[3]), 10, 32)
 		if err != nil {
 			return 2
 		}
 		if _, err := hw.SetSmartSenseHPDField(args[2], uint32(val)); err != nil {
 			applog.Warnf("hpd", "elevated set %s=%d failed: %v", args[2], val, err)
+			publishUINoticeWithMask(uiNoticePayload{
+				Title:    "人体存在感应",
+				PillText: "修改失败",
+				PillTone: "danger",
+				Message:  err.Error(),
+			}, reloadMaskHPD)
 			return 1
 		}
 		applog.Infof("hpd", "elevated updated %s=%d", args[2], val)
-		notifySettingsWindowReload(reloadMaskHardware)
+		notifySettingsWindowReload(reloadMaskHPD)
 		return 0
 	}
 	if cmd == "osd" && len(args) >= 4 && strings.ToLower(strings.TrimSpace(args[1])) == "set-silent" {
+		_ = applog.Init()
 		en := strings.ToLower(strings.TrimSpace(args[3]))
 		enabled := en == "on" || en == "1" || en == "true" || en == "enable"
 		if _, err := hw.SetKeyboardOSDField(args[2], enabled); err != nil {
 			applog.Warnf("osd", "elevated set %s=%v failed: %v", args[2], enabled, err)
+			publishUINoticeWithMask(uiNoticePayload{
+				Title:    "按键状态屏幕提示",
+				PillText: "修改失败",
+				PillTone: "danger",
+				Message:  err.Error(),
+			}, reloadMaskOSD)
 			return 1
 		}
 		applog.Infof("osd", "elevated updated %s=%v", args[2], enabled)
-		notifySettingsWindowReload(reloadMaskHardware)
+		notifySettingsWindowReload(reloadMaskOSD)
 		return 0
 	}
 

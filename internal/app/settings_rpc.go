@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -381,134 +382,22 @@ func keyToItemKind(s string) (sysmon.ItemKind, bool) {
 	}
 }
 
-func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activeBackdrop string, isComposition bool, initialPage string, sidebarCollapsed, devMode, maximized bool, upd uiUpdateState) uiStateSnapshot {
-	snap := uiStateSnapshot{
-		Version:          appVersion,
-		ThemeMode:        normalizeThemeMode(themeMode),
-		Theme:            theme,
-		MicaSupported:    micaSupported,
-		Backdrop:         normalizeBackdropMode(backdrop),
-		ActiveBackdrop:   activeBackdrop,
-		IsComposition:    isComposition,
-		InitialPage:      initialPage,
-		SidebarCollapsed: sidebarCollapsed,
-		DevMode:          devMode,
-		Maximized:        maximized,
-	}
-
-	pwr := hw.GetSystemPowerInfo()
-	snap.Power = uiPowerState{PluggedIn: pwr.PluggedIn, Percent: pwr.Percent}
-
-	charge, chargeErr := hw.GetBatteryMode()
-	snap.Charge = uiChargeState{
-		Mode:           chargeModeToKey(charge.Mode),
-		Raw:            charge.Raw,
-		Conservation:   charge.Conservation,
-		RapidCharge:    charge.RapidCharge,
-		RapidSupported: charge.RapidSupported,
-	}
-	if chargeErr != nil {
-		snap.Charge.Error = chargeErr.Error()
-	}
-
-	nc, ncErr := hw.GetNightCharge()
-	snap.NightCharge = uiNightChargeState{
-		Supported:             nc.Supported,
-		Enabled:               nc.Enabled,
-		Effective:             nc.Effective,
-		ConservationExclusive: nc.ConservationExclusive,
-	}
-	if ncErr != nil {
-		snap.NightCharge.Error = ncErr.Error()
-	}
-
-	perf, perfErr := hw.GetPerformanceMode()
-	snap.Perf = uiPerfState{
-		Mode:      perfModeToKey(perf.Mode),
-		DYTCRaw:   perf.DYTCRaw,
-		DYTCAvail: perf.DYTCAvail,
-	}
-	if perfErr != nil {
-		snap.Perf.Error = perfErr.Error()
-	}
-
-	usb, usbErr := hw.GetUSBCharging()
-	snap.USB = uiUSBState{Supported: usb.Supported, Enabled: usb.Enabled}
-	if usbErr != nil {
-		snap.USB.Error = usbErr.Error()
-	}
-
+func collectFlipUIState() uiFlipState {
 	flip, flipErr := hw.GetFlipToBoot()
-	snap.Flip = uiFlipState{Enabled: flip.Enabled}
+	st := uiFlipState{Enabled: flip.Enabled}
 	if flipErr != nil {
 		if errors.Is(flipErr, hw.ErrNeedAdminPrivilege) {
-			snap.Flip.NeedAdmin = true
+			st.NeedAdmin = true
 		} else {
-			snap.Flip.Error = flipErr.Error()
+			st.Error = flipErr.Error()
 		}
 	}
+	return st
+}
 
-	kbl, kblErr := hw.GetKeyboardBacklight()
-	snap.Backlight = uiBacklightState{
-		Supported:   kbl.Supported,
-		Mode:        kbl.Mode.Key(),
-		AutoSupport: kbl.AutoSupport,
-		MaxLevel:    kbl.MaxLevel,
-		DisabledOff: kbl.DisabledOff,
-	}
-	if kblErr != nil {
-		snap.Backlight.Error = kblErr.Error()
-	}
-
-	disp, dispErr := hw.GetInternalDisplayRefresh()
-	snap.Display = uiDisplayState{
-		DeviceName:            disp.DeviceName,
-		Width:                 disp.Width,
-		Height:                disp.Height,
-		CurrentHz:             disp.CurrentHz,
-		PhysicalHz:            disp.PhysicalHz,
-		AvailableHz:           disp.AvailableHz,
-		DynamicRefreshEnabled: disp.DynamicRefreshEnabled,
-		IsInternal:            disp.IsInternal,
-		HDRSupported:          disp.HDRSupported,
-		HDREnabled:            disp.HDREnabled,
-		BitsPerColor:          disp.BitsPerColor,
-	}
-	if dispErr != nil {
-		snap.Display.Error = dispErr.Error()
-	}
-
-	clr, clrErr := hw.GetDisplayColorInfo()
-	profiles := clr.Profiles
-	if profiles == nil {
-		profiles = []hw.ColorProfileItem{}
-	}
-	snap.Color = uiColorState{
-		Available:     clr.Available,
-		MonitorName:   clr.MonitorName,
-		ActiveProfile: clr.ActiveProfile,
-		Profiles:      profiles,
-	}
-	if clrErr != nil {
-		snap.Color.Error = clrErr.Error()
-	}
-
-	dolby, dolbyErr := hw.GetDolbyStatus()
-	snap.Dolby = uiDolbyState{
-		Available:    dolby.Available,
-		Enabled:      dolby.Enabled,
-		Profile:      int(dolby.Profile),
-		ProfileKey:   dolby.ProfileKey,
-		ProfileLabel: dolby.ProfileLabel,
-		Version:      dolby.Version,
-	}
-	if dolbyErr != nil {
-		snap.Dolby.Error = dolbyErr.Error()
-	}
-
-	isAdmin := hw.IsCurrentProcessAdmin()
+func collectHPDUIState(isAdmin bool) uiHPDState {
 	hpd, hpdErr := hw.GetSmartSenseHPD()
-	snap.HPD = uiHPDState{
+	st := uiHPDState{
 		Supported:        hpd.Supported,
 		ServiceRunning:   hpd.ServiceRunning,
 		SensorType:       hpd.SensorType,
@@ -527,11 +416,14 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 		IsAdmin:          isAdmin,
 	}
 	if hpdErr != nil {
-		snap.HPD.Error = hpdErr.Error()
+		st.Error = hpdErr.Error()
 	}
+	return st
+}
 
+func collectOSDUIState(isAdmin bool) uiOSDState {
 	osd, osdErr := hw.GetKeyboardOSD()
-	snap.OSD = uiOSDState{
+	st := uiOSDState{
 		Supported:      osd.Supported,
 		ServiceRunning: osd.ServiceRunning,
 		ShowCapsLock:   osd.ShowCapsLock,
@@ -540,91 +432,310 @@ func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activ
 		IsAdmin:        isAdmin,
 	}
 	if osdErr != nil {
-		snap.OSD.Error = osdErr.Error()
+		st.Error = osdErr.Error()
+	}
+	return st
+}
+
+func collectNightChargeUIState() uiNightChargeState {
+	nc, ncErr := hw.GetNightCharge()
+	st := uiNightChargeState{
+		Supported:             nc.Supported,
+		Enabled:               nc.Enabled,
+		Effective:             nc.Effective,
+		ConservationExclusive: nc.ConservationExclusive,
+	}
+	if ncErr != nil {
+		st.Error = ncErr.Error()
+	}
+	return st
+}
+
+func collectTargetedPatch(mask uintptr) map[string]any {
+	patch := make(map[string]any, 4)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	isAdmin := hw.IsCurrentProcessAdmin()
+
+	if mask&reloadMaskBios != 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b := collectBiosUIState()
+			mu.Lock()
+			patch["bios"] = b
+			mu.Unlock()
+		}()
+	}
+	if mask&reloadMaskHPD != 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			h := collectHPDUIState(isAdmin)
+			mu.Lock()
+			patch["hpd"] = h
+			mu.Unlock()
+		}()
+	}
+	if mask&reloadMaskOSD != 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			o := collectOSDUIState(isAdmin)
+			mu.Lock()
+			patch["osd"] = o
+			mu.Unlock()
+		}()
+	}
+	if mask&reloadMaskFlip != 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f := collectFlipUIState()
+			mu.Lock()
+			patch["flip"] = f
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return patch
+}
+
+func collectUIState(themeMode, theme string, micaSupported bool, backdrop, activeBackdrop string, isComposition bool, initialPage string, sidebarCollapsed, devMode, maximized bool, upd uiUpdateState) uiStateSnapshot {
+	snap := uiStateSnapshot{
+		Version:          appVersion,
+		ThemeMode:        normalizeThemeMode(themeMode),
+		Theme:            theme,
+		MicaSupported:    micaSupported,
+		Backdrop:         normalizeBackdropMode(backdrop),
+		ActiveBackdrop:   activeBackdrop,
+		IsComposition:    isComposition,
+		InitialPage:      initialPage,
+		SidebarCollapsed: sidebarCollapsed,
+		DevMode:          devMode,
+		Maximized:        maximized,
 	}
 
-	snap.Bios = collectBiosUIState()
+	var (
+		wg        sync.WaitGroup
+		chargeErr error
+		disp      hw.DisplayRefreshInfo
+		isAdmin   = hw.IsCurrentProcessAdmin()
+	)
 
-	health, healthErr := hw.GetBatteryHealth()
-	snap.Health = uiHealthState{
-		DesignCapacityMWh:      health.DesignCapacityMWh,
-		FullChargedCapacityMWh: health.FullChargedCapacityMWh,
-		CurrentCapacityMWh:     health.CurrentCapacityMWh,
-		HealthPercent:          health.HealthPercent,
-		CycleCount:             health.CycleCount,
-		HasCycleCount:          health.HasCycleCount,
-		VoltageMV:              health.VoltageMV,
-		RateMW:                 health.RateMW,
-		HasRate:                health.HasRate,
-		TempC:                  health.TempC,
-		HasTemp:                health.HasTemp,
-		Chemistry:              health.Chemistry,
-		Manufacturer:           health.Manufacturer,
-		Serial:                 health.Serial,
-		ManufactureDate:        health.ManufactureDate,
-		FirstUseDate:           health.FirstUseDate,
-	}
-	if healthErr != nil {
-		snap.Health.Error = healthErr.Error()
-	}
+	// 组 A：EnergyDrv 相关 IOCTL（组内顺序执行避免驱动并发争抢，与其余慢速 WMI/RPC 并行）
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		pwr := hw.GetSystemPowerInfo()
+		snap.Power = uiPowerState{PluggedIn: pwr.PluggedIn, Percent: pwr.Percent}
 
-	autoCfg := hw.LoadAutoSceneConfig(disp)
-	snap.AutoScene = uiAutoSceneState{
-		Enabled:       autoCfg.Enabled,
-		ACPerf:        perfModeToKey(autoCfg.ACPerf),
-		DCPerf:        perfModeToKey(autoCfg.DCPerf),
-		ACHz:          autoCfg.ACHz,
-		DCHz:          autoCfg.DCHz,
-		AutoDynamicHz: autoCfg.AutoDynamicHz,
-		ACSummary:     autoCfg.SummaryText(true),
-		DCSummary:     autoCfg.SummaryText(false),
-	}
-
-	tbCfg := sysmon.LoadConfig().Normalize()
-	displays := listTaskbarDisplays()
-	uiDisplays := make([]uiTaskbarDisplay, 0, len(displays))
-	hasVertical := false
-	for _, d := range displays {
-		if d.IsVertical {
-			hasVertical = true
+		var charge hw.BatteryModeInfo
+		charge, chargeErr = hw.GetBatteryMode()
+		snap.Charge = uiChargeState{
+			Mode:           chargeModeToKey(charge.Mode),
+			Raw:            charge.Raw,
+			Conservation:   charge.Conservation,
+			RapidCharge:    charge.RapidCharge,
+			RapidSupported: charge.RapidSupported,
 		}
-		uiDisplays = append(uiDisplays, uiTaskbarDisplay{
-			Label:        d.DisplayLabel(),
-			IsPrimary:    d.IsPrimary,
-			SecondaryIdx: d.SecondaryIdx,
-			IsVertical:   d.IsVertical,
-		})
-	}
-	snap.Taskbar = uiTaskbarState{
-		Enabled:         tbCfg.Enabled,
-		DisplayMode:     displayModeToKey(tbCfg.DisplayMode),
-		SecondaryIndex:  tbCfg.SecondaryIndex,
-		ShowNet:         tbCfg.ShowNet,
-		ShowPerf:        tbCfg.ShowPerf,
-		ShowBattery:     tbCfg.ShowBattery,
-		BatteryAutoHide: tbCfg.BatteryAutoHide,
-		Order: []string{
-			itemKindToKey(tbCfg.Order[0]),
-			itemKindToKey(tbCfg.Order[1]),
-			itemKindToKey(tbCfg.Order[2]),
-		},
-		Displays:           uiDisplays,
-		HasVerticalTaskbar: hasVertical,
-	}
+		if chargeErr != nil {
+			snap.Charge.Error = chargeErr.Error()
+		}
 
-	snap.Reminders = loadUIReminders()
+		snap.NightCharge = collectNightChargeUIState()
 
-	snap.FileLocker = uiFileLockerState{DragDropEnabled: loadFileLockerDragDrop()}
+		perf, perfErr := hw.GetPerformanceMode()
+		snap.Perf = uiPerfState{
+			Mode:      perfModeToKey(perf.Mode),
+			DYTCRaw:   perf.DYTCRaw,
+			DYTCAvail: perf.DYTCAvail,
+		}
+		if perfErr != nil {
+			snap.Perf.Error = perfErr.Error()
+		}
 
-	snap.System = uiSystemState{
-		Autostart: autostart.IsEnabled(),
-		LogPath:   applog.DefaultPath(),
-		LogDir:    applog.DefaultDir(),
-		LogLevel:  applog.LoadConfiguredLevel().String(),
-		DriverOK:  chargeErr == nil,
-		Update:    upd,
-	}
+		usb, usbErr := hw.GetUSBCharging()
+		snap.USB = uiUSBState{Supported: usb.Supported, Enabled: usb.Enabled}
+		if usbErr != nil {
+			snap.USB.Error = usbErr.Error()
+		}
 
+		kbl, kblErr := hw.GetKeyboardBacklight()
+		snap.Backlight = uiBacklightState{
+			Supported:   kbl.Supported,
+			Mode:        kbl.Mode.Key(),
+			AutoSupport: kbl.AutoSupport,
+			MaxLevel:    kbl.MaxLevel,
+			DisabledOff: kbl.DisabledOff,
+		}
+		if kblErr != nil {
+			snap.Backlight.Error = kblErr.Error()
+		}
+	}()
+
+	// 组 B：显示刷新率、HDR、色彩配置与插拔电联动
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		var dispErr error
+		disp, dispErr = hw.GetInternalDisplayRefresh()
+		snap.Display = uiDisplayState{
+			DeviceName:            disp.DeviceName,
+			Width:                 disp.Width,
+			Height:                disp.Height,
+			CurrentHz:             disp.CurrentHz,
+			PhysicalHz:            disp.PhysicalHz,
+			AvailableHz:           disp.AvailableHz,
+			DynamicRefreshEnabled: disp.DynamicRefreshEnabled,
+			IsInternal:            disp.IsInternal,
+			HDRSupported:          disp.HDRSupported,
+			HDREnabled:            disp.HDREnabled,
+			BitsPerColor:          disp.BitsPerColor,
+		}
+		if dispErr != nil {
+			snap.Display.Error = dispErr.Error()
+		}
+
+		clr, clrErr := hw.GetDisplayColorInfo()
+		profiles := clr.Profiles
+		if profiles == nil {
+			profiles = []hw.ColorProfileItem{}
+		}
+		snap.Color = uiColorState{
+			Available:     clr.Available,
+			MonitorName:   clr.MonitorName,
+			ActiveProfile: clr.ActiveProfile,
+			Profiles:      profiles,
+		}
+		if clrErr != nil {
+			snap.Color.Error = clrErr.Error()
+		}
+
+		autoCfg := hw.LoadAutoSceneConfig(disp)
+		snap.AutoScene = uiAutoSceneState{
+			Enabled:       autoCfg.Enabled,
+			ACPerf:        perfModeToKey(autoCfg.ACPerf),
+			DCPerf:        perfModeToKey(autoCfg.DCPerf),
+			ACHz:          autoCfg.ACHz,
+			DCHz:          autoCfg.DCHz,
+			AutoDynamicHz: autoCfg.AutoDynamicHz,
+			ACSummary:     autoCfg.SummaryText(true),
+			DCSummary:     autoCfg.SummaryText(false),
+		}
+	}()
+
+	// 组 C：杜比音效 RPC
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		dolby, dolbyErr := hw.GetDolbyStatus()
+		snap.Dolby = uiDolbyState{
+			Available:    dolby.Available,
+			Enabled:      dolby.Enabled,
+			Profile:      int(dolby.Profile),
+			ProfileKey:   dolby.ProfileKey,
+			ProfileLabel: dolby.ProfileLabel,
+			Version:      dolby.Version,
+		}
+		if dolbyErr != nil {
+			snap.Dolby.Error = dolbyErr.Error()
+		}
+	}()
+
+	// 组 D：FlipToBoot / SmartSense HPD / 键盘 OSD（UEFI + 注册表 + SCM）
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		snap.Flip = collectFlipUIState()
+		snap.HPD = collectHPDUIState(isAdmin)
+		snap.OSD = collectOSDUIState(isAdmin)
+	}()
+
+	// 组 E：BIOS WMI（单次查询相对最慢，独立并发）
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		snap.Bios = collectBiosUIState()
+	}()
+
+	// 组 F：电池健康详情（SetupDi + 电池 IOCTL）
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		health, healthErr := hw.GetBatteryHealth()
+		snap.Health = uiHealthState{
+			DesignCapacityMWh:      health.DesignCapacityMWh,
+			FullChargedCapacityMWh: health.FullChargedCapacityMWh,
+			CurrentCapacityMWh:     health.CurrentCapacityMWh,
+			HealthPercent:          health.HealthPercent,
+			CycleCount:             health.CycleCount,
+			HasCycleCount:          health.HasCycleCount,
+			VoltageMV:              health.VoltageMV,
+			RateMW:                 health.RateMW,
+			HasRate:                health.HasRate,
+			TempC:                  health.TempC,
+			HasTemp:                health.HasTemp,
+			Chemistry:              health.Chemistry,
+			Manufacturer:           health.Manufacturer,
+			Serial:                 health.Serial,
+			ManufactureDate:        health.ManufactureDate,
+			FirstUseDate:           health.FirstUseDate,
+		}
+		if healthErr != nil {
+			snap.Health.Error = healthErr.Error()
+		}
+	}()
+
+	// 组 G：任务栏监控、定时提醒、文件占用配置与自启状态
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tbCfg := sysmon.LoadConfig().Normalize()
+		displays := listTaskbarDisplays()
+		uiDisplays := make([]uiTaskbarDisplay, 0, len(displays))
+		hasVertical := false
+		for _, d := range displays {
+			if d.IsVertical {
+				hasVertical = true
+			}
+			uiDisplays = append(uiDisplays, uiTaskbarDisplay{
+				Label:        d.DisplayLabel(),
+				IsPrimary:    d.IsPrimary,
+				SecondaryIdx: d.SecondaryIdx,
+				IsVertical:   d.IsVertical,
+			})
+		}
+		snap.Taskbar = uiTaskbarState{
+			Enabled:         tbCfg.Enabled,
+			DisplayMode:     displayModeToKey(tbCfg.DisplayMode),
+			SecondaryIndex:  tbCfg.SecondaryIndex,
+			ShowNet:         tbCfg.ShowNet,
+			ShowPerf:        tbCfg.ShowPerf,
+			ShowBattery:     tbCfg.ShowBattery,
+			BatteryAutoHide: tbCfg.BatteryAutoHide,
+			Order: []string{
+				itemKindToKey(tbCfg.Order[0]),
+				itemKindToKey(tbCfg.Order[1]),
+				itemKindToKey(tbCfg.Order[2]),
+			},
+			Displays:           uiDisplays,
+			HasVerticalTaskbar: hasVertical,
+		}
+
+		snap.Reminders = loadUIReminders()
+		snap.FileLocker = uiFileLockerState{DragDropEnabled: loadFileLockerDragDrop()}
+		snap.System = uiSystemState{
+			Autostart: autostart.IsEnabled(),
+			LogPath:   applog.DefaultPath(),
+			LogDir:    applog.DefaultDir(),
+			LogLevel:  applog.LoadConfiguredLevel().String(),
+			Update:    upd,
+		}
+	}()
+
+	wg.Wait()
+	snap.System.DriverOK = chargeErr == nil
 	return snap
 }
 
@@ -872,7 +983,10 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		return map[string]any{
 			"mode":         chargeModeToKey(info.Mode),
 			"matched":      info.Mode == target,
+			"raw":          info.Raw,
 			"conservation": info.Conservation,
+			"rapidCharge":  info.RapidCharge,
+			"nightCharge":  collectNightChargeUIState(),
 		}, nil
 
 	case "setNightCharge":
@@ -888,9 +1002,10 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		}
 		notifyTrayReload(reloadMaskHardware)
 		return map[string]any{
-			"enabled":   info.Enabled,
-			"effective": info.Effective,
-			"matched":   info.Enabled == p.Enabled,
+			"enabled":               info.Enabled,
+			"effective":             info.Effective,
+			"conservationExclusive": info.ConservationExclusive,
+			"matched":               info.Enabled == p.Enabled,
 		}, nil
 
 	case "setPerfMode":
@@ -975,7 +1090,11 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			return nil, err
 		}
 		notifyTrayReload(reloadMaskHardware)
-		return map[string]any{"currentHz": disp.CurrentHz}, nil
+		return map[string]any{
+			"currentHz":             disp.CurrentHz,
+			"physicalHz":            disp.PhysicalHz,
+			"dynamicRefreshEnabled": disp.DynamicRefreshEnabled,
+		}, nil
 
 	case "setDisplayDynamicHz":
 		var p struct {
@@ -989,7 +1108,10 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			return nil, err
 		}
 		notifyTrayReload(reloadMaskHardware)
-		return map[string]any{"dynamicRefreshEnabled": disp.DynamicRefreshEnabled}, nil
+		return map[string]any{
+			"currentHz":             disp.CurrentHz,
+			"dynamicRefreshEnabled": disp.DynamicRefreshEnabled,
+		}, nil
 
 	case "setBacklight":
 		var p struct {
@@ -1094,7 +1216,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		info, err := hw.SetSmartSenseHPDField(p.Field, p.Value)
+		_, err := hw.SetSmartSenseHPDField(p.Field, p.Value)
 		if errors.Is(err, hw.ErrNeedAdminPrivilege) {
 			if err := hw.LaunchElevatedHPDSet(p.Field, p.Value); err != nil {
 				return nil, err
@@ -1105,7 +1227,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			return nil, err
 		}
 		applog.Infof("hpd", "updated %s=%d", p.Field, p.Value)
-		return map[string]any{"elevated": false, "hpd": info}, nil
+		return map[string]any{"elevated": false, "hpd": collectHPDUIState(true)}, nil
 
 	case "setOSDField":
 		var p struct {
@@ -1115,7 +1237,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		info, err := hw.SetKeyboardOSDField(p.Field, p.Enabled)
+		_, err := hw.SetKeyboardOSDField(p.Field, p.Enabled)
 		if errors.Is(err, hw.ErrNeedAdminPrivilege) {
 			if err := hw.LaunchElevatedOSDSet(p.Field, p.Enabled); err != nil {
 				return nil, err
@@ -1126,7 +1248,7 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			return nil, err
 		}
 		applog.Infof("osd", "updated %s=%v", p.Field, p.Enabled)
-		return map[string]any{"elevated": false, "osd": info}, nil
+		return map[string]any{"elevated": false, "osd": collectOSDUIState(true)}, nil
 
 	case "refreshBios":
 		return collectBiosUIState(), nil
@@ -1175,11 +1297,11 @@ func (w *settingsWindow) handleRPC(req rpcRequest) (any, error) {
 			return nil, err
 		}
 		applog.Infof("bios", "updated %s -> %s", p.Name, item.Value)
-		notifyTrayReload(reloadMaskHardware)
 		return map[string]any{
 			"elevated":   false,
 			"needReboot": true,
 			"item":       item,
+			"bios":       collectBiosUIState(),
 		}, nil
 
 	case "rebootSystem":

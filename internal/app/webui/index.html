@@ -667,6 +667,18 @@
   .btn-danger { color: var(--danger); }
   .btn-sm { padding: 4px 9px; font-size: 12px; }
   .btn-icon { width: 24px; height: 21px; padding: 0; font-size: 11px; }
+  @keyframes btnSpin { to { transform: rotate(360deg); } }
+  .btn-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 1.8px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: btnSpin 0.7s linear infinite;
+    flex-shrink: 0;
+  }
+  .is-busy { opacity: 0.72; pointer-events: none; }
 
   /* Choice Grid (Segmented Cards) */
   .choice-grid {
@@ -2151,6 +2163,8 @@
       }
       if (msg.event === 'stateChanged' && msg.data) {
         applyState(msg.data, false);
+      } else if (msg.event === 'statePatch' && msg.data) {
+        applyStatePatch(msg.data);
       } else if (msg.event === 'themeChanged' && msg.data) {
         applyTheme(msg.data.theme, msg.data.activeBackdrop);
         if (appState) {
@@ -2348,8 +2362,79 @@
     btn.addEventListener('click', () => navigateTo(btn.dataset.page));
   });
 
+  function updateSidebarSummary(st) {
+    if (!st) return;
+    const verText = st.version || 'dev';
+    document.getElementById('appVerPill').textContent = verText;
+    const plugStr = st.power && st.power.pluggedIn ? '已插电' : '电池';
+    const pctStr = st.power && st.power.percent >= 0 ? (st.power.percent + '%') : '--%';
+    const subText = `${plugStr} · ${pctStr} · ${PERF_SHORT[(st.perf && st.perf.mode) || ''] || '未知'}`;
+    document.getElementById('navDeviceSub').textContent = subText;
+    const brandCard = document.getElementById('brandCard');
+    if (brandCard) brandCard.dataset.tip = `ThinkBook ${verText} · ${subText}`;
+  }
+
+  function applyStatePatch(patch) {
+    if (!appState || !patch) return;
+    let powerDirty = false;
+    let biosDirty = false;
+    if (patch.bios) {
+      appState.bios = patch.bios;
+      biosDirty = true;
+      clearBiosBusyStates();
+    }
+    if (patch.hpd) {
+      appState.hpd = patch.hpd;
+      powerDirty = true;
+    }
+    if (patch.osd) {
+      appState.osd = patch.osd;
+      powerDirty = true;
+    }
+    if (patch.flip) {
+      appState.flip = patch.flip;
+      powerDirty = true;
+      clearFlipBusyState();
+    }
+    if (powerDirty) {
+      renderPowerPage(appState);
+      syncAllWinUISelects();
+    }
+    if (biosDirty) {
+      renderBiosPage(appState);
+    }
+  }
+
+  // 保护飞行中与刚提交完稳定窗口内的乐观状态，防止后台 WM_POWERBROADCAST / 定时轮询快照造成 b -> a -> b 闪回
+  const optimisticLocks = new Map();
+  function lockOptimistic(key, patchFn) {
+    optimisticLocks.set(key, { until: Infinity, patch: patchFn });
+  }
+  function settleOptimistic(key, patchFn, holdMs = 1500) {
+    if (holdMs > 0 && patchFn) {
+      optimisticLocks.set(key, { until: Date.now() + holdMs, patch: patchFn });
+    } else {
+      optimisticLocks.delete(key);
+    }
+  }
+  function releaseOptimistic(key) {
+    optimisticLocks.delete(key);
+  }
+  function applyOptimisticLocks(st) {
+    if (!st || optimisticLocks.size === 0) return;
+    const now = Date.now();
+    for (const [key, entry] of optimisticLocks.entries()) {
+      if (now >= entry.until) {
+        optimisticLocks.delete(key);
+        continue;
+      }
+      entry.patch(st);
+    }
+  }
+
   // ---------- Render All State ----------
   function applyState(st, useInitialPage) {
+    applyOptimisticLocks(st);
     appState = st;
     applyTheme(st.theme, st.activeBackdrop || 'solid');
     applyWindowChromeState({ maximized: !!st.maximized });
@@ -2363,15 +2448,7 @@
       navigateTo(st.initialPage);
     }
 
-    // Sidebar summary
-    const verText = st.version || 'dev';
-    document.getElementById('appVerPill').textContent = verText;
-    const plugStr = st.power.pluggedIn ? '已插电' : '电池';
-    const pctStr = st.power.percent >= 0 ? (st.power.percent + '%') : '--%';
-    const subText = `${plugStr} · ${pctStr} · ${PERF_SHORT[st.perf.mode] || '未知'}`;
-    document.getElementById('navDeviceSub').textContent = subText;
-    const brandCard = document.getElementById('brandCard');
-    if (brandCard) brandCard.dataset.tip = `ThinkBook ${verText} · ${subText}`;
+    updateSidebarSummary(st);
 
     const remLen = (st.reminders || []).length;
     const remBadge = document.getElementById('navRemCount');
@@ -3117,6 +3194,7 @@
   // ---------- Actions & Event Listeners ----------
   async function reloadState(showFeedback) {
     try {
+      if (showFeedback) optimisticLocks.clear();
       const st = await callRPC('getState');
       applyState(st, false);
       if (showFeedback) showToast('已刷新状态');
@@ -3129,70 +3207,185 @@
   document.getElementById('btnRefreshDisplay').addEventListener('click', () => reloadState(true));
   document.getElementById('btnRefreshInput').addEventListener('click', () => reloadState(true));
 
-  // Charge mode clicks
+  // Charge mode clicks (optimistic UI + local patch)
   document.getElementById('chargeGrid').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('.choice');
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || !appState || !appState.charge) return;
     const mode = btn.dataset.charge;
+    if (appState.charge.mode === mode) return;
+    const prevCharge = { ...appState.charge };
+    const prevNight = appState.nightCharge ? { ...appState.nightCharge } : null;
+    const grid = document.getElementById('chargeGrid');
+    const applyOptimisticCharge = (s) => {
+      if (!s || !s.charge) return;
+      s.charge.mode = mode;
+      s.charge.conservation = mode === 'conservation';
+      s.charge.rapidCharge = mode === 'rapid';
+    };
+    lockOptimistic('charge', applyOptimisticCharge);
+    applyOptimisticCharge(appState);
+    renderPowerPage(appState);
+    grid.classList.add('is-busy');
     try {
       const res = await callRPC('setChargeMode', { mode });
-      await reloadState(false);
+      const applyConfirmedCharge = (s) => {
+        if (!s || !s.charge) return;
+        s.charge.mode = res.mode || mode;
+        s.charge.conservation = !!res.conservation;
+        if (typeof res.rapidCharge === 'boolean') s.charge.rapidCharge = res.rapidCharge;
+        if (typeof res.raw === 'number') s.charge.raw = res.raw;
+        if (res.nightCharge) s.nightCharge = res.nightCharge;
+      };
+      settleOptimistic('charge', applyConfirmedCharge, 1500);
+      applyConfirmedCharge(appState);
+      renderPowerPage(appState);
       showToast(res.matched ? ('已切换至：' + CHARGE_LABELS[mode]) : '已发送切换指令，但当前状态未变化', !res.matched);
     } catch (e) {
+      releaseOptimistic('charge');
+      appState.charge = prevCharge;
+      if (prevNight) appState.nightCharge = prevNight;
+      renderPowerPage(appState);
       showToast('充电模式切换失败：' + e.message, true);
+    } finally {
+      grid.classList.remove('is-busy');
     }
   });
 
-  // Night Charge Toggle
+  // Night Charge Toggle (optimistic UI + local patch)
   document.getElementById('nightToggle').addEventListener('click', async function () {
     if (this.disabled || !appState || !appState.nightCharge) return;
+    const prev = { ...appState.nightCharge };
     const next = !appState.nightCharge.enabled;
+    const applyOpt = (s) => {
+      if (!s || !s.nightCharge) return;
+      s.nightCharge.enabled = next;
+      s.nightCharge.effective = next && !s.nightCharge.conservationExclusive;
+    };
+    lockOptimistic('nightCharge', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    this.classList.add('is-busy');
     try {
       const res = await callRPC('setNightCharge', { enabled: next });
-      await reloadState(false);
+      const applyDone = (s) => {
+        if (!s || !s.nightCharge) return;
+        s.nightCharge.enabled = !!res.enabled;
+        s.nightCharge.effective = !!res.effective;
+        if (typeof res.conservationExclusive === 'boolean') {
+          s.nightCharge.conservationExclusive = res.conservationExclusive;
+        }
+      };
+      settleOptimistic('nightCharge', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
       showToast(res.matched ? ('夜间充电模式已' + (res.enabled ? '开启' : '关闭')) : '已发送切换指令，但当前状态未变化', !res.matched);
     } catch (e) {
+      releaseOptimistic('nightCharge');
+      appState.nightCharge = prev;
+      renderPowerPage(appState);
       showToast('夜间充电模式切换失败：' + e.message, true);
+    } finally {
+      this.classList.remove('is-busy');
     }
   });
 
-  // Perf mode clicks
+  // Perf mode clicks (optimistic UI + local patch)
   document.getElementById('perfGrid').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('.choice');
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || !appState || !appState.perf) return;
     const mode = btn.dataset.perf;
+    if (appState.perf.mode === mode) return;
+    const prev = { ...appState.perf };
+    const grid = document.getElementById('perfGrid');
+    const applyOpt = (s) => { if (s && s.perf) s.perf.mode = mode; };
+    lockOptimistic('perf', applyOpt);
+    applyOpt(appState);
+    updateSidebarSummary(appState);
+    renderPowerPage(appState);
+    grid.classList.add('is-busy');
     try {
       const res = await callRPC('setPerfMode', { mode });
-      await reloadState(false);
+      const finalMode = res.mode || mode;
+      const applyDone = (s) => { if (s && s.perf) s.perf.mode = finalMode; };
+      settleOptimistic('perf', applyDone, 1500);
+      applyDone(appState);
+      updateSidebarSummary(appState);
+      renderPowerPage(appState);
       showToast(res.matched ? ('已切换至：' + PERF_LABELS[mode]) : '已发送切换指令，但当前状态未变化', !res.matched);
     } catch (e) {
+      releaseOptimistic('perf');
+      appState.perf = prev;
+      updateSidebarSummary(appState);
+      renderPowerPage(appState);
       showToast('性能模式切换失败：' + e.message, true);
+    } finally {
+      grid.classList.remove('is-busy');
     }
   });
 
-  // USB Toggle
+  // USB Toggle (optimistic UI + local patch)
   document.getElementById('usbToggle').addEventListener('click', async function () {
-    if (this.disabled || !appState) return;
+    if (this.disabled || !appState || !appState.usb) return;
+    const prev = { ...appState.usb };
     const next = !appState.usb.enabled;
+    const applyOpt = (s) => { if (s && s.usb) s.usb.enabled = next; };
+    lockOptimistic('usb', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    this.classList.add('is-busy');
     try {
-      await callRPC('setUSBCharging', { enabled: next });
-      await reloadState(false);
-      showToast('关机 USB 供电已' + (next ? '开启' : '关闭'));
+      const res = await callRPC('setUSBCharging', { enabled: next });
+      const finalEn = !!res.enabled;
+      const applyDone = (s) => { if (s && s.usb) s.usb.enabled = finalEn; };
+      settleOptimistic('usb', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
+      showToast('关机 USB 供电已' + (finalEn ? '开启' : '关闭'));
     } catch (e) {
+      releaseOptimistic('usb');
+      appState.usb = prev;
+      renderPowerPage(appState);
       showToast('关机 USB 供电切换失败：' + e.message, true);
+    } finally {
+      this.classList.remove('is-busy');
     }
   });
 
   // Flip to Boot
+  let flipBusyTimer = null;
+  function setFlipBusyState(busy) {
+    if (flipBusyTimer) { clearTimeout(flipBusyTimer); flipBusyTimer = null; }
+    const t = document.getElementById('flipToggle');
+    const b = document.getElementById('flipUacBtn');
+    if (t) t.classList.toggle('is-busy', busy);
+    if (b) {
+      b.disabled = busy;
+      b.innerHTML = busy ? '<span class="btn-spinner"></span><span>等待授权…</span>' : '授权切换';
+    }
+    if (busy) {
+      flipBusyTimer = setTimeout(() => setFlipBusyState(false), 15000);
+    }
+  }
+  function clearFlipBusyState() { setFlipBusyState(false); }
+
   async function handleFlip(next, useToggle = false) {
+    const prev = appState && appState.flip ? { ...appState.flip } : null;
+    if (!useToggle && prev && !prev.needAdmin) {
+      appState.flip.enabled = next;
+      renderPowerPage(appState);
+    }
+    setFlipBusyState(true);
     try {
       const res = await callRPC('toggleFlipToBoot', { enabled: next, toggle: useToggle });
       if (res.elevated) {
         showToast('请在弹出的授权窗口中确认切换');
-        setTimeout(() => reloadState(false), 1800);
-        setTimeout(() => reloadState(false), 4500);
       } else {
-        await reloadState(false);
+        clearFlipBusyState();
+        if (appState && appState.flip) {
+          appState.flip.enabled = !!res.enabled;
+          appState.flip.needAdmin = false;
+          renderPowerPage(appState);
+        }
         showNoticeDialog({
           title: '开盖开机',
           pillText: '已更新',
@@ -3201,6 +3394,11 @@
         });
       }
     } catch (e) {
+      clearFlipBusyState();
+      if (prev && appState) {
+        appState.flip = prev;
+        renderPowerPage(appState);
+      }
       if (e.message && e.message.includes('已取消')) {
         showToast(e.message);
       } else {
@@ -3219,105 +3417,224 @@
   });
   document.getElementById('flipUacBtn').addEventListener('click', () => handleFlip(true, true));
 
-  // Keyboard Backlight clicks
+  // Keyboard Backlight clicks (optimistic UI + local patch)
   document.getElementById('kblGrid').addEventListener('click', async (ev) => {
     const btn = ev.target.closest('.choice');
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || !appState || !appState.backlight) return;
     const mode = btn.dataset.kbl;
+    if (appState.backlight.mode === mode) return;
+    const prev = { ...appState.backlight };
+    const grid = document.getElementById('kblGrid');
+    const applyOpt = (s) => { if (s && s.backlight) s.backlight.mode = mode; };
+    lockOptimistic('backlight', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    grid.classList.add('is-busy');
     try {
       const res = await callRPC('setBacklight', { mode });
-      await reloadState(false);
+      const finalMode = res.mode || mode;
+      const applyDone = (s) => { if (s && s.backlight) s.backlight.mode = finalMode; };
+      settleOptimistic('backlight', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
       showToast(res.matched ? ('键盘背光已切换至：' + (KBL_LABELS[mode] || mode)) : '已发送背光指令，请查看键盘状态', !res.matched);
     } catch (e) {
+      releaseOptimistic('backlight');
+      appState.backlight = prev;
+      renderPowerPage(appState);
       showToast('键盘背光切换失败：' + e.message, true);
+    } finally {
+      grid.classList.remove('is-busy');
     }
   });
 
-  // Display Hz
+  // Display Hz (local patch)
   document.getElementById('quickHzSel').addEventListener('change', async function () {
     const hz = Number(this.value);
-    if (!hz) return;
+    if (!hz || !appState || !appState.display) return;
+    const prev = { ...appState.display };
+    const applyOpt = (s) => {
+      if (!s || !s.display) return;
+      s.display.currentHz = hz;
+      s.display.dynamicRefreshEnabled = false;
+    };
+    lockOptimistic('displayHz', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    syncAllWinUISelects();
     try {
       const res = await callRPC('setDisplayHz', { hz });
-      await reloadState(false);
-      showToast(`内置屏刷新率已切换为 ${res.currentHz} Hz`);
+      const applyDone = (s) => {
+        if (!s || !s.display) return;
+        s.display.currentHz = res.currentHz || hz;
+        if (typeof res.physicalHz === 'number') s.display.physicalHz = res.physicalHz;
+        if (typeof res.dynamicRefreshEnabled === 'boolean') s.display.dynamicRefreshEnabled = res.dynamicRefreshEnabled;
+      };
+      settleOptimistic('displayHz', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
+      syncAllWinUISelects();
+      showToast(`内置屏刷新率已切换为 ${appState.display.currentHz} Hz`);
     } catch (e) {
+      releaseOptimistic('displayHz');
+      appState.display = prev;
+      renderPowerPage(appState);
+      syncAllWinUISelects();
       showToast('刷新率切换失败：' + e.message, true);
-      reloadState(false);
     }
   });
 
-  // Display HDR Toggle
+  // Display HDR Toggle (optimistic UI + local patch)
   document.getElementById('hdrToggle').addEventListener('click', async function () {
     if (this.disabled || !appState || !appState.display) return;
+    const prev = { ...appState.display };
     const next = !appState.display.hdrEnabled;
+    const applyOpt = (s) => { if (s && s.display) s.display.hdrEnabled = next; };
+    lockOptimistic('hdr', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    this.classList.add('is-busy');
     try {
       const res = await callRPC('setDisplayHDR', { enabled: next });
-      await reloadState(false);
+      const applyDone = (s) => {
+        if (!s || !s.display) return;
+        s.display.hdrEnabled = !!res.hdrEnabled;
+        if (typeof res.bitsPerColor === 'number') s.display.bitsPerColor = res.bitsPerColor;
+      };
+      settleOptimistic('hdr', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
       showToast('HDR 已' + (res.hdrEnabled ? '开启' : '关闭'));
     } catch (e) {
+      releaseOptimistic('hdr');
+      appState.display = prev;
+      renderPowerPage(appState);
       showToast('HDR 切换失败：' + e.message, true);
-      reloadState(false);
+    } finally {
+      this.classList.remove('is-busy');
     }
   });
 
-  // Color Profile Select
+  // Color Profile Select (local patch)
   document.getElementById('colorProfileSel').addEventListener('change', async function () {
     const fileName = this.value;
-    if (!fileName) return;
+    if (!fileName || !appState || !appState.color) return;
+    const prev = { ...appState.color };
     const optText = this.options[this.selectedIndex] ? this.options[this.selectedIndex].textContent : fileName;
+    const applyOpt = (s) => { if (s && s.color) s.color.activeProfile = fileName; };
+    lockOptimistic('color', applyOpt);
+    applyOpt(appState);
     try {
-      await callRPC('setColorProfile', { fileName });
-      await reloadState(false);
+      const res = await callRPC('setColorProfile', { fileName });
+      const finalProf = res.activeProfile || fileName;
+      const applyDone = (s) => { if (s && s.color) s.color.activeProfile = finalProf; };
+      settleOptimistic('color', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
+      syncAllWinUISelects();
       showToast('色彩配置已切换至：' + optText);
     } catch (e) {
+      releaseOptimistic('color');
+      appState.color = prev;
+      renderPowerPage(appState);
+      syncAllWinUISelects();
       showToast('色彩配置切换失败：' + e.message, true);
-      reloadState(false);
     }
   });
 
-  // Dolby Audio Toggle & Profile
+  // Dolby Audio Toggle & Profile (optimistic UI + local patch)
   document.getElementById('dolbyToggle').addEventListener('click', async function () {
     if (this.disabled || !appState || !appState.dolby) return;
+    const prev = { ...appState.dolby };
     const next = !appState.dolby.enabled;
+    const applyOpt = (s) => { if (s && s.dolby) s.dolby.enabled = next; };
+    lockOptimistic('dolby', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    this.classList.add('is-busy');
     try {
       const res = await callRPC('setDolbyEnabled', { enabled: next });
-      await reloadState(false);
+      const applyDone = (s) => {
+        if (!s || !s.dolby) return;
+        s.dolby.enabled = !!res.enabled;
+        if (res.profileKey) s.dolby.profileKey = res.profileKey;
+        if (res.profileLabel) s.dolby.profileLabel = res.profileLabel;
+      };
+      settleOptimistic('dolby', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
+      syncAllWinUISelects();
       showToast(res.enabled ? (`杜比音效已开启（${res.profileLabel || ''}）`) : '杜比音效已关闭');
     } catch (e) {
+      releaseOptimistic('dolby');
+      appState.dolby = prev;
+      renderPowerPage(appState);
       showToast('杜比音效切换失败：' + e.message, true);
-      reloadState(false);
+    } finally {
+      this.classList.remove('is-busy');
     }
   });
 
   document.getElementById('dolbyProfileSel').addEventListener('change', async function () {
     const profile = this.value;
-    if (!profile) return;
+    if (!profile || !appState || !appState.dolby) return;
+    const prev = { ...appState.dolby };
+    const applyOpt = (s) => {
+      if (!s || !s.dolby) return;
+      s.dolby.profileKey = profile;
+      s.dolby.profileLabel = DOLBY_LABELS[profile] || profile;
+    };
+    lockOptimistic('dolby', applyOpt);
+    applyOpt(appState);
+    renderPowerPage(appState);
+    syncAllWinUISelects();
     try {
       const res = await callRPC('setDolbyProfile', { profile });
-      await reloadState(false);
+      const applyDone = (s) => {
+        if (!s || !s.dolby) return;
+        s.dolby.enabled = !!res.enabled;
+        if (res.profileKey) s.dolby.profileKey = res.profileKey;
+        if (res.profileLabel) s.dolby.profileLabel = res.profileLabel;
+      };
+      settleOptimistic('dolby', applyDone, 1500);
+      applyDone(appState);
+      renderPowerPage(appState);
+      syncAllWinUISelects();
       showToast('杜比音效模式已切换为：' + (res.profileLabel || DOLBY_LABELS[profile] || profile));
     } catch (e) {
+      releaseOptimistic('dolby');
+      appState.dolby = prev;
+      renderPowerPage(appState);
+      syncAllWinUISelects();
       showToast('杜比音效模式切换失败：' + e.message, true);
-      reloadState(false);
     }
   });
 
   // Keyboard OSD (CapsLock / NumLock)
   async function updateOSD(field, enabled, label) {
+    const prev = appState && appState.osd ? { ...appState.osd } : null;
+    if (prev && prev.isAdmin) {
+      if (field === 'caps') appState.osd.showCapsLock = enabled;
+      if (field === 'num') appState.osd.showNumLock = enabled;
+      renderPowerPage(appState);
+    }
     try {
       const res = await callRPC('setOSDField', { field, enabled });
       if (res.elevated) {
         showToast(`请在弹出的授权窗口中确认修改「${label}」`);
-        setTimeout(() => reloadState(false), 1200);
-        setTimeout(() => reloadState(false), 3000);
       } else {
-        await reloadState(false);
+        if (res.osd && appState) {
+          appState.osd = res.osd;
+          renderPowerPage(appState);
+        }
         showToast(`${label}已` + (enabled ? '开启' : '关闭'));
       }
     } catch (e) {
+      if (prev && appState) {
+        appState.osd = prev;
+        renderPowerPage(appState);
+      }
       showToast(`修改${label}失败：` + e.message, true);
-      reloadState(false);
     }
   }
   document.getElementById('osdCapsToggle').addEventListener('click', function () {
@@ -3331,19 +3648,37 @@
 
   // SmartSense HPD
   async function updateHPD(field, value, tip) {
+    const prev = appState && appState.hpd ? { ...appState.hpd } : null;
+    const numVal = Number(value);
+    if (prev && prev.isAdmin) {
+      if (field === 'Approach') appState.hpd.approach = numVal !== 0;
+      else if (field === 'ApproachDistance') appState.hpd.approachDistance = numVal;
+      else if (field === 'PresentLeave') appState.hpd.presentLeave = numVal !== 0;
+      else if (field === 'LeaveWait') appState.hpd.leaveWait = numVal;
+      else if (field === 'LeaveDistance') appState.hpd.leaveDistance = numVal;
+      else if (field === 'Video') appState.hpd.video = numVal !== 0;
+      renderPowerPage(appState);
+      syncAllWinUISelects();
+    }
     try {
-      const res = await callRPC('setHPDField', { field, value: Number(value) });
+      const res = await callRPC('setHPDField', { field, value: numVal });
       if (res.elevated) {
         showToast(`请在弹出的授权窗口中确认修改「${tip}」`);
-        setTimeout(() => reloadState(false), 1200);
-        setTimeout(() => reloadState(false), 3000);
       } else {
-        await reloadState(false);
+        if (res.hpd && appState) {
+          appState.hpd = res.hpd;
+          renderPowerPage(appState);
+          syncAllWinUISelects();
+        }
         showToast(`已更新：${tip}`);
       }
     } catch (e) {
+      if (prev && appState) {
+        appState.hpd = prev;
+        renderPowerPage(appState);
+        syncAllWinUISelects();
+      }
       showToast(`修改人体存在感应失败：` + e.message, true);
-      reloadState(false);
     }
   }
   document.getElementById('hpdApproachToggle').addEventListener('click', function () {
@@ -3372,9 +3707,60 @@
   });
 
   // BIOS Firmware Center Actions
+  let biosProbeTimer = null;
+  let biosEditTimer = null;
+
+  function setBiosProbeBusy(busy) {
+    if (biosProbeTimer) { clearTimeout(biosProbeTimer); biosProbeTimer = null; }
+    const btn1 = document.getElementById('btnBiosProbe');
+    const btn2 = document.getElementById('btnBiosEmptyProbe');
+    if (btn1) {
+      btn1.disabled = busy;
+      btn1.innerHTML = busy ? '<span class="btn-spinner"></span><span>探测中…</span>' : '重新探测';
+    }
+    if (btn2) {
+      btn2.disabled = busy;
+      const idleLabel = (appState && appState.bios && appState.bios.probed) ? '重新探测' : '立即探测';
+      btn2.innerHTML = busy ? '<span class="btn-spinner"></span><span>探测中…</span>' : idleLabel;
+    }
+    if (busy) {
+      biosProbeTimer = setTimeout(() => setBiosProbeBusy(false), 15000);
+    }
+  }
+
+  function setBiosToggleBusy(name, busy) {
+    if (biosEditTimer) { clearTimeout(biosEditTimer); biosEditTimer = null; }
+    document.querySelectorAll('#biosGroupsHost button[data-bios-name]').forEach(btn => {
+      if (!name || btn.dataset.biosName === name) {
+        btn.classList.toggle('is-busy', busy);
+        const wrap = btn.closest('.toggle-wrap');
+        const lbl = wrap ? wrap.querySelector('.toggle-label') : null;
+        if (lbl) {
+          if (busy) {
+            if (!lbl.dataset.origText) lbl.dataset.origText = lbl.textContent;
+            lbl.textContent = '执行中…';
+          } else if (lbl.dataset.origText) {
+            lbl.textContent = lbl.dataset.origText;
+            delete lbl.dataset.origText;
+          }
+        }
+      }
+    });
+    if (busy && name) {
+      biosEditTimer = setTimeout(() => setBiosToggleBusy(name, false), 15000);
+    }
+  }
+
+  function clearBiosBusyStates() {
+    setBiosProbeBusy(false);
+    setBiosToggleBusy('', false);
+  }
+
   async function handleBiosReadAction() {
     const canDirectRead = appState && appState.bios && (appState.bios.isAdmin || (!appState.bios.needAdmin && Array.isArray(appState.bios.items) && appState.bios.items.length > 0));
     if (canDirectRead) {
+      const btn = document.getElementById('btnBiosAction');
+      if (btn) btn.classList.add('is-busy');
       try {
         const bios = await callRPC('refreshBios');
         if (appState) {
@@ -3384,6 +3770,8 @@
         showToast('已刷新 BIOS 设置');
       } catch (e) {
         showToast('刷新 BIOS 设置失败：' + e.message, true);
+      } finally {
+        if (btn) btn.classList.remove('is-busy');
       }
       return;
     }
@@ -3391,8 +3779,6 @@
       const res = await callRPC('readBiosElevated');
       if (res.elevated) {
         showToast('请在弹出的授权窗口中确认读取，完成后自动刷新');
-        setTimeout(() => reloadState(false), 1800);
-        setTimeout(() => reloadState(false), 4000);
       } else if (res.bios && appState) {
         appState.bios = res.bios;
         renderBiosPage(appState);
@@ -3403,27 +3789,21 @@
     }
   }
   async function handleBiosProbeAction() {
-    const btn1 = document.getElementById('btnBiosProbe');
-    const btn2 = document.getElementById('btnBiosEmptyProbe');
-    if (btn1) btn1.disabled = true;
-    if (btn2) btn2.disabled = true;
+    setBiosProbeBusy(true);
     try {
       const res = await callRPC('probeBiosCapabilities');
       if (res.elevated) {
         showToast('请在弹出的授权窗口中确认探测，完成后将自动展示可调整项');
-        setTimeout(() => reloadState(false), 1800);
-        setTimeout(() => reloadState(false), 4500);
       } else if (res.bios && appState) {
+        setBiosProbeBusy(false);
         appState.bios = res.bios;
         renderBiosPage(appState);
         const hidden = res.bios.hiddenUnsupported || 0;
         showToast(hidden > 0 ? `探测完成，已过滤 ${hidden} 项不支持修改的设置` : '探测完成，已加载可调整的 BIOS 设置');
       }
     } catch (e) {
+      setBiosProbeBusy(false);
       showToast('探测可修改项失败：' + e.message, true);
-    } finally {
-      if (btn1) btn1.disabled = false;
-      if (btn2) btn2.disabled = false;
     }
   }
   document.getElementById('btnBiosAction').addEventListener('click', handleBiosReadAction);
@@ -3516,14 +3896,17 @@
 
   async function commitBiosEdit(edit) {
     if (!edit) return;
+    setBiosToggleBusy(edit.name, true);
     try {
       const res = await callRPC('setBiosSetting', { name: edit.name, value: edit.nextVal });
       if (res.elevated) {
         showToast('请在弹出的授权窗口中确认修改');
-        setTimeout(() => reloadState(false), 1800);
-        setTimeout(() => reloadState(false), 4500);
       } else {
-        await reloadState(false);
+        setBiosToggleBusy(edit.name, false);
+        if (res.bios && appState) {
+          appState.bios = res.bios;
+          renderBiosPage(appState);
+        }
         showNoticeDialog({
           title: 'BIOS 设置',
           pillText: '需重启生效',
@@ -3535,6 +3918,7 @@
         });
       }
     } catch (e) {
+      setBiosToggleBusy(edit.name, false);
       if (e.message && e.message.includes('已取消')) {
         showToast(e.message);
       } else {

@@ -33,6 +33,11 @@ func uiNoticePath() string {
 
 // publishUINotice 将提权子进程或托盘触发的提示消息写入共享状态并通知设置窗口以应用内 WinUI 弹窗展示。
 func publishUINotice(n uiNoticePayload) {
+	publishUINoticeWithMask(n, reloadMaskHardware)
+}
+
+// publishUINoticeWithMask 写入提示消息并仅按指定模块掩码通知设置窗口局部刷新，避免无关硬件轮询延迟弹窗。
+func publishUINoticeWithMask(n uiNoticePayload, mask uintptr) {
 	p := uiNoticePath()
 	if p != "" {
 		uiNoticeMu.Lock()
@@ -45,7 +50,9 @@ func publishUINotice(n uiNoticePayload) {
 		}
 		uiNoticeMu.Unlock()
 	}
-	notifySettingsWindowReload(reloadMaskHardware)
+	if mask != 0 {
+		notifySettingsWindowReload(mask)
+	}
 }
 
 // consumePendingUINotice 读取并原子消费待展示的应用内提示（超过 30 秒的陈旧消息自动丢弃）。

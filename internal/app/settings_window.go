@@ -421,6 +421,7 @@ type settingsWindow struct {
 	initialPage      string
 	sidebarCollapsed atomic.Bool
 	dragDropEnabled  atomic.Bool
+	statePushSeq     atomic.Uint64
 	trackingMouse    bool
 	curCursor        uintptr
 
@@ -818,7 +819,27 @@ func (w *settingsWindow) revealWindow() {
 	procSetForegroundWindow.Call(w.hwnd)
 }
 
+func (w *settingsWindow) pushReloadAsync(mask uintptr) {
+	// 若仅为单模块提权刷新（BIOS / HPD / OSD / Flip），跳过全量硬件轮询，毫秒级局部推送与弹窗
+	if mask != 0 && (mask&reloadMaskTargeted) != 0 && (mask&^reloadMaskTargeted) == 0 {
+		go func() {
+			defer recoverAndLogPanic("settings-push-patch")
+			patch := collectTargetedPatch(mask)
+			notice := consumePendingUINotice()
+			w.postUI(func() {
+				w.sendJSON(rpcEvent{Event: "statePatch", Data: patch})
+				if notice != nil {
+					w.sendJSON(rpcEvent{Event: "notice", Data: notice})
+				}
+			})
+		}()
+		return
+	}
+	w.pushStateAsync()
+}
+
 func (w *settingsWindow) pushStateAsync() {
+	seq := w.statePushSeq.Add(1)
 	themeMode := normalizeThemeMode(w.themePref)
 	theme := w.currentTheme()
 	mica := w.micaSupported
@@ -835,12 +856,23 @@ func (w *settingsWindow) pushStateAsync() {
 		snap := collectUIState(themeMode, theme, mica, backdrop, activeBackdrop, isComp, page, sidebarCollapsed, devMode, maximized, upd)
 		notice := consumePendingUINotice()
 		w.postUI(func() {
-			w.sendJSON(rpcEvent{Event: "stateChanged", Data: snap})
 			if notice != nil {
 				w.sendJSON(rpcEvent{Event: "notice", Data: notice})
 			}
+			// 若采集期间已有更新一轮推送或发生了前端写操作，丢弃陈旧快照，避免界面出现 b -> a -> b 闪回
+			if w.statePushSeq.Load() != seq {
+				return
+			}
+			w.sendJSON(rpcEvent{Event: "stateChanged", Data: snap})
 		})
 	}()
+}
+
+func isStateMutatingRPC(method string) bool {
+	return strings.HasPrefix(method, "set") ||
+		strings.HasPrefix(method, "toggle") ||
+		strings.HasPrefix(method, "save") ||
+		strings.HasPrefix(method, "delete")
 }
 
 func (w *settingsWindow) onWebMessage(raw string) {
@@ -862,7 +894,14 @@ func (w *settingsWindow) onWebMessage(raw string) {
 	}
 	go func(r rpcRequest) {
 		defer recoverAndLogPanic("settings-rpc")
+		mut := isStateMutatingRPC(r.Method)
+		if mut {
+			w.statePushSeq.Add(1)
+		}
 		data, err := w.handleRPC(r)
+		if mut {
+			w.statePushSeq.Add(1)
+		}
 		resp := rpcResponse{ID: r.ID, OK: err == nil, Data: data}
 		if err != nil {
 			resp.Error = err.Error()
@@ -914,7 +953,7 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintp
 	w := activeSettingsWin
 	if w != nil {
 		if ipcReloadMsg != 0 && message == ipcReloadMsg {
-			w.pushStateAsync()
+			w.pushReloadAsync(wParam)
 			return 0
 		}
 		if ipcNavigateMsg != 0 && message == ipcNavigateMsg {
